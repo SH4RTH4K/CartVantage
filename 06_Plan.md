@@ -67,3 +67,19 @@ Based on inspecting the workspace root and existing architecture docs:
   1. Implement `App\Services\Dropshipping\Contracts\SupplierClient` (or configure `DropshipDriverProfile` for `ConfigurableRestClient`).
   2. Register driver key in `SupplierRegistry` and host allow-list in `SupplierImageUrlValidator`.
   3. Store sanitized fixtures under `tests/Fixtures/dropshipping/<driver>/` and cover with unit/feature tests.
+
+---
+
+## 4. Gap Remediation Roadmap (Synced with `07_Gap_Analysis.md`)
+
+- **P0 — Immediate Security & Data Integrity:**
+  - [ ] Fix `AccountController` phone-lookup IDOR (`SEC-01`): scope customer orders to `user_id` or require OTP-verified unique phone ownership.
+  - [ ] Hydrate CSP nonces on `GuestPageCache` hits (`SEC-02`) and sanitize storefront `dangerouslySetInnerHTML` payloads (`SEC-03`).
+  - [ ] Remove `role` and `permissions` from `User::$fillable` (`SEC-04`) and prevent email enumeration on `/forgot-password` (`SEC-05`).
+- **P1 — Order Parity, Inventory & Test Baseline:**
+  - [ ] Unify `CheckoutController`, `QuickOrderController`, and `LandingPageController` on shared validation (`BdPhoneValidator`), publish/stock checks, variant stock reservation, and Meta CAPI `Purchase` (`BIZ-01`, `BIZ-02`).
+  - [ ] Re-resolve catalog prices server-side in `Admin\AbandonedCheckoutController::createOrder()` (`BIZ-03`) and fix `$order->delivery_note` in `CourierController` (`BIZ-05`).
+  - [ ] Fix MySQL-only `HOUR()` / `DATE_FORMAT()` in `AnalyticsController` (`OPS-01`) and resolve the 5 PHPUnit + 3 JS component test failures (`OPS-02`).
+- **P2 — Rebrand, Localization, Styling & Hygiene:**
+  - [ ] Replace remaining `TAQI LIFE` / `SHARTHAK` / `Shopzy` hardcoded fallbacks with `CartVantage` / `site_name()` (`DES-01`) and unify EN/BN messages (`DES-02`).
+  - [ ] Consolidate `app.css` / `landing.css` / `public/theme/css/*` tokens, remove `!important` overrides (`STY-01`), replace `window.confirm()` (`DES-03`), and remove tracked `tmp/` + root scratch files (`OPS-03`).

@@ -1,0 +1,79 @@
+# 03_UI_Spec.md — User Interface & Design Specification
+
+## 1. Design System & Tokens
+
+### 1.1 Color Palette
+- **Primary Brand / Accent:** `#f15a24` / `#f2541c` (Tailwind `orange-500` / `--template-2-orange`), dark hover/pill ink `#9c2f0d`, soft highlight `#fff4ee` / `#fff3ed`.
+- **Deep Contrast Ink / Secondary CTA:** `#0b1c21` (dark slate-teal for primary Buy/Order actions), `#1e2430` (`--template-2-ink`).
+- **Muted Text & Borders:** `#687282` (`--template-2-muted`), `#747d8c` (`--template-2-charcoal` topbar), `#e6e9ee` (`--template-2-line`), `#f5f5f4` / `#f8fafc` neutral surfaces.
+- **Semantic Status Colors:**
+  - Discount / Promo badges: `#f2541c` (amount off) or `#00D06C` (`-%` badge).
+  - Free Delivery / COD / Verified / Delivered: Emerald/Green (`#16a34a`, `bg-green-100 text-green-700`).
+  - WhatsApp CTA: `#25D366`; Call CTA: `#294294`.
+  - Pending Payment / Warning: Amber (`bg-amber-100 text-amber-700`).
+  - Rejected / Cancelled / Error: Red (`bg-red-100 text-red-700`).
+  - Wishlist Liked Heart: `#ff4d6d`; idle `#8b8b93`.
+
+### 1.2 Typography
+- **Font Families:**
+  - `Inter Tight` (loaded from Google Fonts in `app.blade.php`) as `--font-sans` in Tailwind v4 (`resources/css/app.css`).
+  - `CozaPoppins` (`@font-face` TTF weights `400`, `500`, `600`, `700-900` from `/templates/template-1/fonts/Poppins/`).
+  - Template 2 defaults to `Arial, Helvetica, sans-serif` unless overridden by admin theme typography settings.
+- **Runtime CSS Variables (injected by `StorefrontLayout`):**
+  For areas `body`, `header`, `hero`, `section`, `product`, `button`, `footer`:
+  `--theme-{area}-font`, `--theme-{area}-color`, `--theme-{area}-size`, `--theme-{area}-weight`, `--theme-{area}-style`, `--theme-{area}-transform`.
+
+### 1.3 Progress & Transitions
+- Inertia progress bar: `#f15a24`.
+- Navigation loading state (`PageTransition.jsx` + `resources/css/app.css`): Displays `.storefront-navigation-status` spinner and responsive `.storefront-category-loading` shimmer skeleton (`1 col` mobile, `2 cols` >=640px, configurable tablet/desktop columns + 220px filter sidebar at >=1024px) respecting `prefers-reduced-motion`.
+
+---
+
+## 2. Storefront Architecture (`StorefrontLayout.jsx`)
+
+### 2.1 Dual Template System
+Controlled via `app.settings.storefront_template` (`template-1` | `template-2`, default `template-2`):
+- **Template 1 (`template-1`):** Classic Coza-inspired layout (`public/theme/css/template-1-storefront.css`), optional search bar (`template_1_show_search`), configurable navbar menu style (`template_1_navbar_menu`), and tabbed Product Overview counts (`All`, `Featured`, `New`, `Best`).
+- **Template 2 (`template-2`):** Marketplace layout featuring charcoal topbar, full-width white header with search bar + orange submit button, full-width `#f2541c` category navigation bar with pill active indicator and multi-level hover/focus dropdown panels (`.storefront-category-panel`), category-grouped homepage sections, and rich configurable footer (`template_2_footer_config`).
+
+### 2.2 Global Storefront Shell Components
+- **Header:** Brand logo (`header_logo_height`: 24–160px) / animated `ParticleText` & `TrueFocus` site title, `Cmd/Ctrl + K` shortcut to focus `#desktop-search`, Account link/dropdown, Cart button with live badge opening `CartDrawer`, and mobile drawer menu.
+- **Category Navigation (`CategoryNavigation.jsx`):** Desktop top-level bar with expandable nested tree panels (up to 3+ levels) and mobile accordion category links.
+- **Cart Drawer (`CartDrawer.jsx`):** Slide-over panel showing resolved `cartItems`, quantity steppers, item removal, subtotal, and direct Checkout / View Cart CTAs.
+- **Floating Chat & Back-to-Top:** Configurable bottom-right launcher (`chat_enabled`) for WhatsApp, Phone Call, and Facebook Messenger (`m.me/{page}`), paired with scroll-triggered (>480px) Back-to-Top button.
+- **Visitor Popup (`VisitorPopupModal.jsx`):** Delay-triggered (`popup_delay_seconds`) promotional modal with `once_per_session` or recurring frequency.
+- **SEO & Consent:**
+  - Server-rendered `.seo-crawler-fallback` in `app.blade.php` hidden automatically once React mounts (`document.documentElement.classList.add('js')`).
+  - Marketing consent banner (`partials/meta-pixel-consent.blade.php`) writing `taqi_marketing_consent` cookie.
+
+---
+
+## 3. Key Storefront Screens
+
+| Screen | Component (`resources/js/Pages/Storefront/`) | Key UI Elements & Interactions |
+| :--- | :--- | :--- |
+| **Home** | `Home.jsx` | Hero slider (`BlurFillImage` with 9-point `text_position`/`image_position` and portrait/square blur-fill), Feature strip (up to 5 active features), Category strip/grid, Flash Sale countdown + product row, Product Overview / Category Sections with "Load more" (`home/*/load-more`), Promo banners. |
+| **Shop / Category** | `Shop.jsx` | Breadcrumb trail, active category child-pills, desktop filter sidebar / mobile filter drawer (category tree, price range, availability, sort), configurable `product_per_row` grid of `ProductCard`s, pagination. |
+| **Product Detail** | `Product.jsx` | Breadcrumb, thumbnail + main zoomable gallery (`/media/product/{id}/960`), `ProductAvailability` badge + `SourcingNotice` (for `allow_backorder` when local stock is 0), variant chips/color swatches, quantity selector, `ADD TO CART`, `ORDER NOW`, `CodOrderModal` trigger, WhatsApp & Call buttons, structured description formatter + specifications table, `ProductRating` & review submission form, related products. |
+| **Product Card** | `ProductCard.jsx` | Square (`aspect-square`, `rounded-[14px]`) image with `srcSet` (`320w`, `640w`), top-left discount/Free Delivery badge, top-right `PulseHeart` wishlist toggle with count pill, title, star rating, price + strikethrough regular price, and dynamic CTA button (`Order Now` / `Already Ordered` / disabled `#b7bfed` when out of stock). |
+| **Cart & Checkout** | `Cart.jsx`, `Checkout.jsx` | Line-item multi-select removal, shipping zone radio (`inside_dhaka` / `outside_dhaka`), coupon apply/remove box, payment method selector (`COD`, `bKash`, `Nagad`, `Rocket` with merchant number display + sender/TxnID inputs), delivery note field, order summary (`payLater` split when `cod_delivery_upfront` is enabled), debounced abandoned-checkout ping. |
+| **Confirmation & Track** | `OrderConfirmation.jsx`, `Track.jsx` | Order number, status timeline, payment/delivery breakdown, printable invoice link (`/order/{order}/invoice?token=...`), confetti celebration; `/track` search form by order number + phone. |
+| **Customer Account & Auth** | `Account/Index.jsx`, `Account/Show.jsx`, `Auth/*.jsx` | Order list, single order detail, profile/password forms; Login, Register, OTP Verify, Forgot/Reset Password. |
+| **Landing Pages (Blade)** | `resources/views/landing/{chilora,nuraya,campaign,product}.blade.php` | Standalone high-conversion campaign pages (`resources/css/landing.css`) with embedded package selector, `partials/sourcing-notice`, and `partials/buy-now` COD order form. |
+
+---
+
+## 4. Admin Panel UI (`AdminLayout.jsx` & `Pages/Admin/*`)
+
+### 4.1 Layout & Navigation
+- **Sidebar (`AdminLayout.jsx`):** Fixed left collapsible navigation grouped into 7 domains (`OVERVIEW`, `STORE & PRODUCTS`, `SUPPLIERS`, `SALES`, `STOREFRONT UI`, `MARKETING`, `INTEGRATIONS`, `SYSTEM`). Every link is filtered client-side by `auth.user.permissions` (`hasPerm`) and feature flag (`dropshipping_enabled`) while strictly enforced server-side.
+- **Topbar:** Live badges for `pending_orders`, `pending_reviews`, `new_messages`, `abandoned_carts` (with real-time notification dropdown), `TESTING_MODE` read-only banner when active, and admin account menu.
+- **Visual Style:** Clean SaaS cards (`bg-white rounded-2xl border border-gray-100 shadow-sm`), active nav item `bg-orange-500 text-white shadow-sm shadow-orange-200`, consistent input styling (`rounded-xl border-gray-200 focus:ring-2 focus:ring-orange-300`).
+
+### 4.2 Core Admin Workspaces
+- **Dashboard (`Dashboard.jsx`) & Analytics (`Analytics.jsx`):** KPI `StatCard`s (Revenue, Fulfillment Orders, Registered Users, etc.), `FulfillmentBar` breakdown, Recharts `ComposedChart` (Revenue bars + Order line) with custom tooltip, 7-day insight cards.
+- **Orders (`Orders/Index.jsx`, `Orders/Show.jsx`, `Orders/Create.jsx`):** Segment tabs (`OrderSegments.jsx`) with live counts, BD Courier delivery success-ratio pills, inline item addition (`AddOrderProducts.jsx`), per-item discount modal (`OrderItemDiscount.jsx`), physical stock receipt modal (`ReceiveOrderStock.jsx`), `CourierShipModal.jsx` (Steadfast/Pathao/RedX), and HTML/PDF invoice views.
+- **Products & Inventory (`Products/*`, `Inventory/*`, `SkuConfiguration.jsx`):** `CategoryPicker.jsx`, `ProductPricingFields.jsx` (auto vs manual pricing bounds), `QuickSupplierDialog.jsx`, `RichTextEditor.jsx`, `InventoryDialogs.jsx` (batch stock-in/out/opening/damage + sync protection), SKU pattern builder with live preview & audit history.
+- **Dropshipping Suite (`Dropshipping/*`):** Overview, API Settings & Driver Profiles, Pricing Rules formula builder & simulator, Category Mapping, Supplier Products grid, Imported Products review queue (thumbnail preview modal, explicit Apply Filters button, 25/50/100 pagination, bulk publish/unpublish/price/sync), Sync Runs live monitor, Variation Mapping, Media Cleanup, Storage Usage, DB Migrations.
+- **People, Fraud & Security (`Customers/*`, `Roles/Index.jsx`, `FakeOrderGuard/Index.jsx`):** Customer CRM segmentation & private notes (`CustomerCrm.jsx`), searchable `PermissionMatrix.jsx` for custom roles, Fraud Guard tabbed workspace (`guards`, `limits`, `bd-courier`, `blocked-orders`), and IP/Device/Phone blocklists.
+- **System & Settings (`Settings.jsx`, `SystemHealth.jsx`, `GitRepository.jsx`, `SeoCompletion.jsx`):** Tabbed Store/Brand/Template/Typography/Footer/Payment/Shipping/Courier/Mail/SEO/Tracking settings, Backup/Restore & Cache controls, and GitHub commit diff/deploy/rollback console.

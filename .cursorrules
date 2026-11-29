@@ -1,0 +1,33 @@
+# .cursorrules — CartVantage
+
+You are working on **CartVantage**, a production Laravel 13 + Inertia.js 3 + React 19 + Tailwind CSS 4 e-commerce marketplace.
+
+## Architecture & Conventions
+- Backend: PHP 8.3+, Laravel 13 (`app/Http/Controllers`, `app/Services`, `app/Models`, `app/Support`).
+- Frontend: React 19 + Inertia.js 3 (`resources/js/Pages`, `resources/js/Components`, `resources/js/Layouts`, `resources/js/lib`). Path alias `@/` maps to `resources/js/`.
+- Blade views: `resources/views/app.blade.php` (Inertia shell + SEO crawler fallback), `resources/views/landing/*` (standalone campaign pages), `resources/views/emails/*`, and `resources/views/admin/orders/invoice.blade.php`.
+- Styling: Tailwind CSS v4 (`@import 'tailwindcss';` in `resources/css/app.css`) with storefront template classes (`storefront-template-template-1`, `storefront-template-template-2`) and CSS variables (`--theme-*`, `--template-2-orange: #f2541c`).
+
+## Strict Invariants
+1. **Admin Permissions (`app/Support/AdminPermissions.php`):**
+   - Every `/admin/*` route is fail-closed via `EnsureAdmin`.
+   - Whenever adding or modifying an admin controller action, register its exact `module.action` permission in `AdminPermissions::OPERATIONS` or `AdminPermissions::RESOURCES` and update `resources/js/Layouts/AdminLayout.jsx` (`perm` key) if adding navigation.
+   - Never rely on hidden UI links for access control.
+2. **Inventory & Order Transactions:**
+   - Wrap checkout, quick order, landing page order, order cancellation, and stock adjustments in `DB::transaction()` using `lockForUpdate()` via `InventoryStockService`.
+   - Respect `allow_backorder` and `sourced_stock_quantity`. Never allow orders with unallocated `sourcing_required` items to advance past `pending` or ship via courier.
+3. **Pricing & Dropshipping:**
+   - Never expose `Product::$hidden` fields (`purchase_price`, `selling_price`, `minimum_price`, `maximum_price`, etc.) to public storefront props.
+   - Keep `DROPSHIPPING_ENABLED` gated behind `dropshipping.enabled` middleware. Queue all supplier network work via `app/Jobs/Dropshipping/*` and `SyncRunService`.
+   - Validate remote supplier URLs with `SupplierImageUrlValidator` (HTTPS-only, allow-listed hosts, SSRF IP checks).
+4. **Fraud Prevention & Webhooks:**
+   - Route all public order creation through `FakeOrderGuardService::check()` and `BdPhoneValidator`.
+   - Keep `/webhooks/courier-status` protected by `X-Webhook-Token` (`hash_equals`) in production.
+5. **CSP & Caching:**
+   - Add `cspNonce` / `csp_nonce()` to any inline `<script>` or `<style>` blocks.
+   - Do not break `GuestPageCache` CSRF placeholder hydration (`StorefrontPageCache::CSRF_PLACEHOLDER`).
+   - Do not expose secrets in logs or Inertia shared props (`HandleInertiaRequests`).
+6. **Testing & Verification:**
+   - After backend changes: run `php artisan test` (or targeted PHPUnit test files).
+   - After frontend changes: run `npm run test:components` and `npm run build`.
+   - Never modify `database/` production dumps or commit `.env` secrets.

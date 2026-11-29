@@ -17,12 +17,7 @@ class AccountController extends Controller
 
         $orders = Order::query()
             ->with(['items.product.images'])
-            ->where(function ($q) use ($user) {
-                $q->where('user_id', $user->id);
-                if ($user->phone) {
-                    $q->orWhere('customer_phone', $user->phone);
-                }
-            })
+            ->where('user_id', $user->id)
             ->latest()
             ->get()
             ->map(fn (Order $order): array => CustomerOrderPayload::from($order));
@@ -42,8 +37,9 @@ class AccountController extends Controller
     {
         $user = Auth::user();
 
-        $owns = $order->user_id === $user->id
-            || ($user->phone && $order->customer_phone === $user->phone);
+        $owns = $user !== null
+            && $order->user_id !== null
+            && (int) $order->user_id === (int) $user->id;
 
         abort_unless($owns, 403);
     }

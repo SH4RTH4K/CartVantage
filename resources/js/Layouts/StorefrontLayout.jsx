@@ -7,6 +7,7 @@ import VisitorPopupModal from '@/Components/Storefront/VisitorPopupModal';
 import ParticleText from '@/Components/Storefront/ParticleText';
 import TrueFocus from '@/Components/Storefront/TrueFocus';
 import { imageUrl, whatsappNumber } from '@/lib/utils';
+import { sanitizeHtml } from '@/lib/sanitizeHtml';
 import { trackSearch } from '@/lib/tracking';
 import { DesktopCategoryItem, MobileCategoryLinks } from '@/Components/Storefront/CategoryNavigation';
 import PageTransition from '@/Components/Storefront/PageTransition';
@@ -260,8 +261,8 @@ export default function StorefrontLayout({ children, title, description, activeC
             <>
               {hasPromoText && (
                 promoLink
-                  ? <a href={promoLink} className="hover:text-[#717fe0] mr-auto font-medium" dangerouslySetInnerHTML={{ __html: promoText }} />
-                  : <span className="mr-auto font-medium" dangerouslySetInnerHTML={{ __html: promoText }} />
+                  ? <a href={promoLink} className="hover:text-[#717fe0] mr-auto font-medium" dangerouslySetInnerHTML={{ __html: sanitizeHtml(promoText) }} />
+                  : <span className="mr-auto font-medium" dangerouslySetInnerHTML={{ __html: sanitizeHtml(promoText) }} />
               )}
               <div className="template-1-topbar-links ml-auto">
                 <a href="/contact">Help &amp; FAQs</a>
@@ -270,8 +271,8 @@ export default function StorefrontLayout({ children, title, description, activeC
             </>
           ) : hasPromoText && (
             promoLink
-              ? <a href={promoLink} className="hover:text-[#f15a24] mr-auto font-medium" dangerouslySetInnerHTML={{ __html: promoText }} />
-              : <span className="mr-auto font-medium text-gray-700" dangerouslySetInnerHTML={{ __html: promoText }} />
+              ? <a href={promoLink} className="hover:text-[#f15a24] mr-auto font-medium" dangerouslySetInnerHTML={{ __html: sanitizeHtml(promoText) }} />
+              : <span className="mr-auto font-medium text-gray-700" dangerouslySetInnerHTML={{ __html: sanitizeHtml(promoText) }} />
           )}
         </div>
       </div>

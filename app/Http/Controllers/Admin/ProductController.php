@@ -364,6 +364,9 @@ class ProductController extends Controller
         foreach (['sku', 'brand', 'unit', 'short_description', 'description', 'meta_title', 'meta_description', 'meta_keywords'] as $field) {
             if (isset($data[$field])) {
                 $trimmed = trim((string) $data[$field]);
+                if ($trimmed !== '' && in_array($field, ['short_description', 'description'], true)) {
+                    $trimmed = (string) \App\Support\HtmlSanitizer::sanitize($trimmed);
+                }
                 $data[$field] = $trimmed !== '' ? $trimmed : null;
             }
         }

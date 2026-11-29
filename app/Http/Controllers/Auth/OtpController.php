@@ -75,10 +75,13 @@ class OtpController extends Controller
             return redirect()->route('login');
         }
 
-        $code = $otp->send($email, $purpose);
+        $code = null;
+        if ($purpose !== 'reset' || User::where('email', $email)->exists()) {
+            $code = $otp->send($email, $purpose);
+        }
 
         return back()
             ->with('status', 'A new code has been sent.')
-            ->with('dev_otp', app()->environment('local') ? $code : null);
+            ->with('dev_otp', (app()->environment('local') && ! app()->isProduction()) ? $code : null);
     }
 }

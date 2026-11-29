@@ -10,6 +10,7 @@ use App\Services\ProductMetaDescriptionService;
 use App\Services\ProductMetaTitleService;
 use App\Services\ProductOfferService;
 use App\Services\StorefrontSeoService;
+use App\Support\HtmlSanitizer;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 
@@ -33,6 +34,8 @@ class ProductController extends Controller
             return redirect()->to($canonical.($query ? '?'.$query : ''), 301);
         }
         $product->unsetRelation('supplierLinks');
+        $product->description = HtmlSanitizer::sanitize($product->description);
+        $product->short_description = HtmlSanitizer::sanitize($product->short_description);
 
         $related = Product::published()
             ->orderByRaw('CASE WHEN stock_quantity > 0 OR sourced_stock_quantity > 0 THEN 0 WHEN allow_backorder = 1 THEN 1 ELSE 2 END')

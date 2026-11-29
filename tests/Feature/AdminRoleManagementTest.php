@@ -70,7 +70,7 @@ class AdminRoleManagementTest extends TestCase
         $this->assertDatabaseHas('roles', ['id' => $role->id]);
         $this->assertStringContainsString($assigned->name, session('errors')->get('role')[0]);
 
-        $assigned->update(['role' => 'manager']);
+        $assigned->forceFill(['role' => 'manager'])->save();
         $this->delete('/admin/roles/'.$role->id)
             ->assertRedirect(route('admin.roles.index'));
         $this->assertDatabaseMissing('roles', ['id' => $role->id]);

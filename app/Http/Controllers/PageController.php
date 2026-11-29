@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use Inertia\Inertia;
 use App\Models\ContactFormField;
+use App\Support\HtmlSanitizer;
 use Illuminate\Http\Request;
 use Inertia\Response;
 
@@ -14,7 +15,7 @@ class PageController extends Controller
         return Inertia::render('Storefront/Page', [
             'title'   => 'About Us',
             'heading' => 'About Us',
-            'body'    => setting('about_content') ?: $this->defaultAbout(),
+            'body'    => HtmlSanitizer::sanitize(setting('about_content') ?: $this->defaultAbout()),
         ]);
     }
 
@@ -23,7 +24,7 @@ class PageController extends Controller
         return Inertia::render('Storefront/Page', [
             'title'   => 'Terms of Service',
             'heading' => 'Terms of Service',
-            'body'    => setting('terms_content') ?: $this->defaultTerms(),
+            'body'    => HtmlSanitizer::sanitize(setting('terms_content') ?: $this->defaultTerms()),
         ]);
     }
 
@@ -32,7 +33,7 @@ class PageController extends Controller
         return Inertia::render('Storefront/Page', [
             'title'   => 'Privacy Policy',
             'heading' => 'Privacy Policy',
-            'body'    => setting('privacy_content') ?: $this->defaultPrivacy(),
+            'body'    => HtmlSanitizer::sanitize(setting('privacy_content') ?: $this->defaultPrivacy()),
         ]);
     }
 
@@ -41,7 +42,7 @@ class PageController extends Controller
         return Inertia::render('Storefront/Page', [
             'title'   => 'Refund Policy',
             'heading' => 'Refund Policy',
-            'body'    => setting('refund_content') ?: $this->defaultRefund(),
+            'body'    => HtmlSanitizer::sanitize(setting('refund_content') ?: $this->defaultRefund()),
             'showPageTitle' => false,
         ]);
     }
@@ -53,9 +54,9 @@ class PageController extends Controller
         return Inertia::render('Storefront/Page', [
             'title'   => 'Shipping Information',
             'heading' => 'Shipping Information',
-            'body'    => $this->shippingCharges() . ($additionalInformation !== ''
+            'body'    => HtmlSanitizer::sanitize($this->shippingCharges() . ($additionalInformation !== ''
                 ? $additionalInformation
-                : $this->defaultDeliveryInformation()),
+                : $this->defaultDeliveryInformation())),
         ]);
     }
 

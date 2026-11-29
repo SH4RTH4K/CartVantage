@@ -39,7 +39,7 @@ class AdminUserController extends Controller
         $defaultRole = $roles->firstWhere('key', 'manager') ?? $roles->first();
 
         return Inertia::render('Admin/Admins/Form', [
-            'admin'                => new User([
+            'admin'                => (new User())->forceFill([
                 'role' => $defaultRole?->key ?? 'manager',
                 'permissions' => $defaultRole?->permissions ?? [],
             ]),
@@ -62,17 +62,18 @@ class AdminUserController extends Controller
 
         $this->guardAssignment($request, $data);
 
-        User::create([
-            'name'              => $data['name'],
-            'username'          => $data['username'],
-            'email'             => $data['email'],
-            'password'          => $data['password'],
+        (new User([
+            'name'     => $data['name'],
+            'username' => $data['username'],
+            'email'    => $data['email'],
+            'password' => $data['password'],
+        ]))->forceFill([
             'role'              => $data['role'],
             'permissions'       => $data['role'] === 'admin'
                 ? null
                 : ($data['permissions'] ?? (Role::findByKey($data['role'])?->permissions ?? [])),
             'email_verified_at' => now(),
-        ]);
+        ])->save();
 
         return redirect()->route('admin.admins.index')->with('status', 'User account created successfully.');
     }

@@ -1,5 +1,6 @@
 import StorefrontLayout from '@/Layouts/StorefrontLayout';
 import { Head, usePage } from '@inertiajs/react';
+import { sanitizeHtml } from '@/lib/sanitizeHtml';
 
 function InlinePolicyText({ text }) {
   return String(text || '').split(/(\*\*[^*]+\*\*)/g).map((part, index) => (
@@ -44,7 +45,7 @@ function PolicyContent({ body }) {
     [&>a]:font-semibold [&>a]:text-[#f15a24] [&>a]:underline`;
 
   return containsHtml
-    ? <div className={contentClass} dangerouslySetInnerHTML={{ __html: body }} />
+    ? <div className={contentClass} dangerouslySetInnerHTML={{ __html: sanitizeHtml(body) }} />
     : <div className={contentClass}><PlainPolicyContent body={body} /></div>;
 }
 

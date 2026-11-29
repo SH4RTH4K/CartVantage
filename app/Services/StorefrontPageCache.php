@@ -14,6 +14,8 @@ class StorefrontPageCache
 
     public const CSRF_PLACEHOLDER = '__STOREFRONT_CSRF_TOKEN__';
 
+    public const CSP_NONCE_PLACEHOLDER = '__STOREFRONT_CSP_NONCE__';
+
     private const PUBLIC_ROUTES = [
         'home', 'home.two', 'home.three', 'shop', 'shop.category',
         'product.show', 'blog', 'blog.detail', 'about', 'terms', 'privacy',

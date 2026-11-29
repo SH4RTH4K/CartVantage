@@ -21,18 +21,21 @@ class PasswordResetController extends Controller
     {
         $request->validate(['email' => ['required', 'email']]);
 
-        $user = User::where('email', $request->input('email'))->first();
-        if (! $user) {
-            return back()->withErrors(['email' => 'No account found with that email address.'])->onlyInput('email');
+        $email = (string) $request->input('email');
+        $user = User::where('email', $email)->first();
+        $code = null;
+        if ($user) {
+            $code = $otp->send($user->email, 'reset', $user->name);
         }
 
-        $code = $otp->send($user->email, 'reset', $user->name);
-        $request->session()->put('otp_email', $user->email);
+        // Always redirect identically whether or not the email exists to prevent
+        // account enumeration on password reset.
+        $request->session()->put('otp_email', $user?->email ?? $email);
         $request->session()->put('otp_purpose', 'reset');
 
         return redirect()->route('verify')
-            ->with('status', 'We sent a password reset code to your email.')
-            ->with('dev_otp', app()->environment('local') ? $code : null);
+            ->with('status', 'If an account matches that email, a password reset code has been sent.')
+            ->with('dev_otp', (app()->environment('local') && ! app()->isProduction()) ? $code : null);
     }
 
     public function showReset(Request $request)

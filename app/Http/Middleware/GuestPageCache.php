@@ -32,7 +32,7 @@ class GuestPageCache
 
         if (is_array($cached) && isset($cached['content'], $cached['status'], $cached['headers'])) {
             $response = new Response(
-                $this->hydrateCsrfToken((string) $cached['content'], $request),
+                $this->hydrateCachedContent((string) $cached['content'], $request),
                 (int) $cached['status'],
                 $cached['headers'],
             );
@@ -56,11 +56,11 @@ class GuestPageCache
         unset($headers['content-length']);
 
         $content = (string) $response->getContent();
-        $cachedContent = $this->dehydrateCsrfToken($content);
+        $cachedContent = $this->dehydrateCachedContent($content, $request);
 
-        // Never persist a session-bound token if the response format changes
-        // and the placeholder could not be produced.
-        if (str_contains($content, 'csrf-token') && ! str_contains($cachedContent, StorefrontPageCache::CSRF_PLACEHOLDER)) {
+        // Never persist a session-bound token or static CSP nonce if the
+        // response format changed and placeholders could not be produced.
+        if ($cachedContent === null) {
             $this->markPrivate($response);
 
             return $response;
@@ -138,18 +138,42 @@ class GuestPageCache
         return $session === [];
     }
 
-    private function dehydrateCsrfToken(string $content): string
+    private function dehydrateCachedContent(string $content, Request $request): ?string
     {
-        return preg_replace(
+        $dehydrated = preg_replace(
             '/(<meta\s+name=["\']csrf-token["\']\s+content=["\'])[^"\']*(["\'])/i',
             '$1'.StorefrontPageCache::CSRF_PLACEHOLDER.'$2',
             $content,
         ) ?? $content;
+
+        if (str_contains($content, 'csrf-token') && ! str_contains($dehydrated, StorefrontPageCache::CSRF_PLACEHOLDER)) {
+            return null;
+        }
+
+        $nonce = (string) $request->attributes->get('csp_nonce', '');
+        if ($nonce !== '') {
+            $hasNonceAttr = preg_match('/\bnonce=["\']'.preg_quote($nonce, '/').'["\']/i', $dehydrated) === 1;
+            $dehydrated = preg_replace(
+                '/\bnonce=(["\'])'.preg_quote($nonce, '/').'\1/i',
+                'nonce=$1'.StorefrontPageCache::CSP_NONCE_PLACEHOLDER.'$1',
+                $dehydrated,
+            ) ?? $dehydrated;
+
+            if ($hasNonceAttr && ! str_contains($dehydrated, StorefrontPageCache::CSP_NONCE_PLACEHOLDER)) {
+                return null;
+            }
+        }
+
+        return $dehydrated;
     }
 
-    private function hydrateCsrfToken(string $content, Request $request): string
+    private function hydrateCachedContent(string $content, Request $request): string
     {
-        return str_replace(StorefrontPageCache::CSRF_PLACEHOLDER, $request->session()->token(), $content);
+        return str_replace(
+            [StorefrontPageCache::CSRF_PLACEHOLDER, StorefrontPageCache::CSP_NONCE_PLACEHOLDER],
+            [$request->session()->token(), (string) $request->attributes->get('csp_nonce', '')],
+            $content,
+        );
     }
 
     private function markCached(Response $response, string $status): void

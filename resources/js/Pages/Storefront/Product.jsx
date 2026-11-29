@@ -7,6 +7,7 @@ import ProductCard from '@/Components/Storefront/ProductCard';
 import ProductRating from '@/Components/Storefront/ProductRating';
 import CodOrderModal from '@/Components/Storefront/CodOrderModal';
 import { money, imageUrl, whatsappNumber } from '@/lib/utils';
+import { sanitizeHtml } from '@/lib/sanitizeHtml';
 import { trackViewItem, trackAddToCart } from '@/lib/tracking';
 
 const productGalleryImageUrl = (image, width = 960) => (
@@ -156,7 +157,7 @@ const formatDescriptionHtml = (value) => {
   const shouldFormatCompactText = (!hasHtmlMarkup && fieldCount >= 3)
     || benefitCount >= 2
     || (!structuredHtml && (hasSpecificationHeading(plainText) || compactFieldCount >= 5));
-  if (hasHtmlMarkup && !shouldFormatCompactText) return text;
+  if (hasHtmlMarkup && !shouldFormatCompactText) return sanitizeHtml(text);
 
   return formatPlainDescription(plainText);
 };
@@ -899,7 +900,7 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
             {product.short_description && (
               <div 
                 className="mt-2 mb-6 text-gray-700 leading-relaxed text-sm prose prose-sm max-w-none [&_p]:mb-2 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:my-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:my-2 [&_strong]:text-gray-900 [&_blockquote]:border-l-4 [&_blockquote]:border-orange-400 [&_blockquote]:pl-3 [&_blockquote]:italic [&_h2]:text-lg [&_h2]:font-bold [&_h3]:text-base [&_h3]:font-bold"
-                dangerouslySetInnerHTML={{ __html: product.short_description }}
+                dangerouslySetInnerHTML={{ __html: sanitizeHtml(product.short_description) }}
               />
             )}
 

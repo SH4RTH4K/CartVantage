@@ -265,7 +265,7 @@ class HandleInertiaRequests extends Middleware
                 : setting('homepage_flash_sale_enabled', '1') === '1'
                     && $this->flashSaleTimerActive()
                     && \App\Models\Product::published()->where('is_flash_sale', true)->exists(),
-            'promoText' => fn () => $isAdmin ? '' : setting('header_promo_text', ''),
+            'promoText' => fn () => $isAdmin ? '' : (string) \App\Support\HtmlSanitizer::sanitize((string) setting('header_promo_text', '')),
             'promoLink' => fn () => $isAdmin ? '' : setting('header_promo_link', ''),
             'popup' => fn () => $isAdmin ? ['enabled' => false] : [
                 'enabled'       => setting('popup_enabled', '0') === '1',

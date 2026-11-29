@@ -38,7 +38,7 @@ class DatabaseSeeder extends Seeder
     private function seedUsers(): void
     {
         $admin = User::firstOrNew(['email' => 'admin@sharthak.test']);
-        $admin->fill([
+        $admin->forceFill([
             'name'              => 'Store Admin',
             'username'          => 'admin',
             'role'              => 'admin',
@@ -53,19 +53,17 @@ class DatabaseSeeder extends Seeder
 
         $admin->save();
 
-        User::updateOrCreate(
-            ['email' => 'customer@sharthak.test'],
-            [
-                'name'              => 'Rahim Uddin',
-                'password'          => Hash::make('password'),
-                'role'              => 'customer',
-                'phone'             => '01711-111111',
-                'address'           => 'House 12, Road 5, Dhanmondi',
-                'city'              => 'Dhaka',
-                'postal_code'       => '1205',
-                'email_verified_at' => now(),
-            ]
-        );
+        $customer = User::firstOrNew(['email' => 'customer@sharthak.test']);
+        $customer->forceFill([
+            'name'              => 'Rahim Uddin',
+            'password'          => Hash::make('password'),
+            'role'              => 'customer',
+            'phone'             => '01711-111111',
+            'address'           => 'House 12, Road 5, Dhanmondi',
+            'city'              => 'Dhaka',
+            'postal_code'       => '1205',
+            'email_verified_at' => now(),
+        ])->save();
     }
 
     private function seedSettings(): void

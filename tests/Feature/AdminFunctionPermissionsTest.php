@@ -57,7 +57,7 @@ class AdminFunctionPermissionsTest extends TestCase
         $this->get('/admin/products/'.$product->id.'/edit')->assertForbidden();
         $this->patch('/admin/products/'.$product->id, [])->assertForbidden();
         $this->delete('/admin/products/'.$product->id)->assertForbidden();
-        $staff->update(['permissions' => ['products.edit']]);
+        $staff->forceFill(['permissions' => ['products.edit']])->save();
         $this->get('/admin/products/'.$product->id.'/edit')->assertOk();
         $this->post('/admin/products', [])->assertForbidden();
         $this->post('/admin/products/bulk', ['ids' => [$product->id], 'bulk_action' => 'delete'])->assertForbidden();
@@ -112,7 +112,7 @@ class AdminFunctionPermissionsTest extends TestCase
         $this->assertTrue($staff->hasPermission('inventory.view'));
         $this->assertTrue($staff->hasPermission('git_repository.execute'));
         $this->assertNotContains('settings.manage', $staff->permissions);
-        $staff->update(['permissions' => ['products.view', 'products.add']]);
+        $staff->forceFill(['permissions' => ['products.view', 'products.add']])->save();
         $this->assertFalse($staff->hasPermission('products.edit'));
         $this->assertFalse($staff->hasPermission('inventory.view'));
     }
@@ -133,7 +133,7 @@ class AdminFunctionPermissionsTest extends TestCase
         $staff = User::factory()->create(['role' => 'staff', 'permissions' => ['supplier_reports.view']]);
         $this->actingAs($staff)->get('/admin/suppliers/report')->assertOk();
         $this->get('/admin/suppliers/report?format=csv')->assertForbidden();
-        $staff->update(['permissions' => ['supplier_reports.view', 'supplier_reports.execute']]);
+        $staff->forceFill(['permissions' => ['supplier_reports.view', 'supplier_reports.execute']])->save();
         $this->get('/admin/suppliers/report?format=csv')->assertOk();
     }
 

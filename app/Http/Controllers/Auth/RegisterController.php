@@ -26,14 +26,14 @@ class RegisterController extends Controller
             'password' => ['required', 'confirmed', Password::min(8)],
         ]);
 
-        $user = User::create([
-            'name'     => $data['name'],
-            'email'    => $data['email'],
-            'phone'    => $data['phone'] ?? null,
-            'password' => $data['password'],   // hashed by the model cast
-            'role'     => 'customer',
+        $user = new User([
+            'name'      => $data['name'],
+            'email'     => $data['email'],
+            'phone'     => $data['phone'] ?? null,
+            'password'  => $data['password'],   // hashed by the model cast
             'is_active' => ! customer_approval_required(),
         ]);
+        $user->forceFill(['role' => 'customer'])->save();
 
         if (otp_enabled()) {
             $code = $otp->send($user->email, 'register', $user->name);

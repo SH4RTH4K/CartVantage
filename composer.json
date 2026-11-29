@@ -1,8 +1,8 @@
 {
     "$schema": "https://getcomposer.org/schema.json",
-    "name": "laravel/laravel",
+    "name": "sharthak/cartvantage",
     "type": "project",
-    "description": "The skeleton application for the Laravel framework.",
+    "description": "CartVantage — A complete Laravel & React commerce platform.",
     "keywords": ["laravel", "framework"],
     "license": "MIT",
     "require": {

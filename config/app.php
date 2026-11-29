@@ -13,7 +13,7 @@ return [
     |
     */
 
-    'name' => env('APP_NAME', 'e_commerce_marketplace'),
+    'name' => env('APP_NAME', 'CartVantage'),
 
     /*
     |--------------------------------------------------------------------------

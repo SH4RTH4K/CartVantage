@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="public/theme/logo.svg" width="92" alt="e_commerce_marketplace logo">
+  <img src="public/theme/logo.svg" width="92" alt="CartVantage logo">
 </p>
 
-<h1 align="center">e_commerce_marketplace</h1>
+<h1 align="center">CartVantage</h1>
 
 <p align="center">
   <strong>A complete commerce workspace for selling, managing, and scaling online.</strong><br>
@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/SH4RTH4K/e_commerce_marketplace"><img src="https://img.shields.io/badge/owner-SHARTHAK-f15a24?style=for-the-badge" alt="Owner SHARTHAK"></a>
+  <a href="https://github.com/SH4RTH4K/CartVantage"><img src="https://img.shields.io/badge/owner-SHARTHAK-f15a24?style=for-the-badge" alt="Owner SHARTHAK"></a>
   <img src="https://img.shields.io/badge/Laravel-13-ff2d20?style=for-the-badge&logo=laravel&logoColor=white" alt="Laravel 13">
   <img src="https://img.shields.io/badge/React-19-61dafb?style=for-the-badge&logo=react&logoColor=111827" alt="React 19">
   <img src="https://img.shields.io/badge/cPanel-ready-ff6c2c?style=for-the-badge&logo=cpanel&logoColor=white" alt="cPanel ready">
@@ -118,7 +118,7 @@ php artisan key:generate
 Configure the database in `.env`:
 
 ```dotenv
-APP_NAME="e_commerce_marketplace"
+APP_NAME="CartVantage"
 APP_ENV=local
 APP_DEBUG=false
 APP_URL=http://127.0.0.1:8000
@@ -168,13 +168,13 @@ The full cPanel runbook is in [DEPLOY.md](DEPLOY.md). The short version follows.
 
 ### 1. Clone the repository
 
-Clone the `main` branch from [e_commerce_marketplace](https://github.com/SH4RTH4K/e_commerce_marketplace) using cPanel Git Version Control, or upload an archive created from the repository.
+Clone the `main` branch from [CartVantage](https://github.com/SH4RTH4K/CartVantage) using cPanel Git Version Control, or upload an archive created from the repository.
 
 Use this layout whenever the host allows it:
 
 ```text
-/home/CPANEL_USER/apps/e_commerce_marketplace/        Application root
-/home/CPANEL_USER/apps/e_commerce_marketplace/public/ Domain document root
+/home/CPANEL_USER/apps/CartVantage/        Application root
+/home/CPANEL_USER/apps/CartVantage/public/ Domain document root
 ```
 
 The domain must point to Laravel's `public` directory. Do not expose the complete application root.
@@ -229,7 +229,7 @@ For an existing store, import the database backup privately through phpMyAdmin o
 - Add the scheduler to cPanel Cron once per minute:
 
 ```cron
-* * * * * cd /home/CPANEL_USER/apps/e_commerce_marketplace && php artisan schedule:run >> /dev/null 2>&1
+* * * * * cd /home/CPANEL_USER/apps/CartVantage && php artisan schedule:run >> /dev/null 2>&1
 ```
 
 Keep `DROPSHIPPING_ENABLED=false` until supplier credentials and sync drivers are tested with production data.

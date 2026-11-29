@@ -1,8 +1,8 @@
 <div align="center">
 
-# 🚀 e_commerce_marketplace Production Deployment
+# 🚀 CartVantage Production Deployment
 
-### A complete cPanel deployment guide for the e_commerce_marketplace Laravel application
+### A complete cPanel deployment guide for the CartVantage Laravel application
 
 ![Laravel](https://img.shields.io/badge/Laravel-13-FF2D20?style=flat-square&logo=laravel&logoColor=white)
 ![PHP](https://img.shields.io/badge/PHP-8.3%2B-777BB4?style=flat-square&logo=php&logoColor=white)
@@ -113,7 +113,7 @@ tables in the database you created above.
 In File Manager, copy `.env.production.example` to `.env`. Open it and replace every value marked `← EDIT`.
 
 ```dotenv
-APP_NAME="e_commerce_marketplace"
+APP_NAME="CartVantage"
 APP_ENV=production
 APP_DEBUG=false
 APP_URL=https://yourdomain.com

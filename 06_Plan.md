@@ -73,9 +73,9 @@ Based on inspecting the workspace root and existing architecture docs:
 ## 4. Gap Remediation Roadmap (Synced with `07_Gap_Analysis.md`)
 
 - **P0 — Immediate Security & Data Integrity:**
-  - [ ] Fix `AccountController` phone-lookup IDOR (`SEC-01`): scope customer orders to `user_id` or require OTP-verified unique phone ownership.
-  - [ ] Hydrate CSP nonces on `GuestPageCache` hits (`SEC-02`) and sanitize storefront `dangerouslySetInnerHTML` payloads (`SEC-03`).
-  - [ ] Remove `role` and `permissions` from `User::$fillable` (`SEC-04`) and prevent email enumeration on `/forgot-password` (`SEC-05`).
+  - [x] Fix `AccountController` phone-lookup IDOR (`SEC-01`): scope customer orders strictly to `user_id`.
+  - [x] Hydrate CSP nonces on `GuestPageCache` hits (`SEC-02`) and sanitize storefront `dangerouslySetInnerHTML` payloads (`SEC-03`).
+  - [x] Remove `role` and `permissions` from `User::$fillable` (`SEC-04`) and prevent email enumeration on `/forgot-password` (`SEC-05`).
 - **P1 — Order Parity, Inventory & Test Baseline:**
   - [ ] Unify `CheckoutController`, `QuickOrderController`, and `LandingPageController` on shared validation (`BdPhoneValidator`), publish/stock checks, variant stock reservation, and Meta CAPI `Purchase` (`BIZ-01`, `BIZ-02`).
   - [ ] Re-resolve catalog prices server-side in `Admin\AbandonedCheckoutController::createOrder()` (`BIZ-03`) and fix `$order->delivery_note` in `CourierController` (`BIZ-05`).

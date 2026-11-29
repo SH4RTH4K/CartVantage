@@ -22,7 +22,7 @@ class ApplicationUpdateTest extends TestCase
         $response->assertOk();
         $response->assertInertia(fn ($page) => $page
             ->component('Admin/GitRepository')
-            ->where('settings.repository_url', 'https://github.com/SH4RTH4K/e_commerce_marketplace.git')
+            ->where('settings.repository_url', 'https://github.com/SH4RTH4K/CartVantage.git')
             ->where('settings.enabled', false));
     }
 
@@ -33,7 +33,7 @@ class ApplicationUpdateTest extends TestCase
             ->post('/admin/system/git-repository', [
                 'enabled' => '1',
                 'repository_type' => 'public',
-                'repository_url' => 'https://github.com/SH4RTH4K/e_commerce_marketplace.git',
+                'repository_url' => 'https://github.com/SH4RTH4K/CartVantage.git',
                 'branch' => 'main',
                 'remote_name' => 'origin',
                 'authentication' => 'none',
@@ -44,7 +44,7 @@ class ApplicationUpdateTest extends TestCase
 
         $response->assertRedirect();
         $this->assertDatabaseHas('application_update_settings', [
-            'repository_url' => 'https://github.com/SH4RTH4K/e_commerce_marketplace.git',
+            'repository_url' => 'https://github.com/SH4RTH4K/CartVantage.git',
             'branch' => 'main',
             'remote_name' => 'origin',
             'enabled' => 1,
@@ -59,7 +59,7 @@ class ApplicationUpdateTest extends TestCase
             ->post('/admin/system/git-repository', [
                 'enabled' => '1',
                 'repository_type' => 'public',
-                'repository_url' => 'https://github.com/SH4RTH4K/e_commerce_marketplace.git',
+                'repository_url' => 'https://github.com/SH4RTH4K/CartVantage.git',
                 'branch' => 'main',
                 'remote_name' => 'origin',
                 'authentication' => 'none',
@@ -103,7 +103,7 @@ class ApplicationUpdateTest extends TestCase
             'enabled' => true,
             'provider' => 'github',
             'repository_type' => 'public',
-            'repository_url' => 'https://github.com/SH4RTH4K/e_commerce_marketplace.git',
+            'repository_url' => 'https://github.com/SH4RTH4K/CartVantage.git',
             'branch' => 'main',
             'remote_name' => 'origin',
             'authentication' => 'none',

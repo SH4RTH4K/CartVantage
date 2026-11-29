@@ -48,7 +48,7 @@ export default function GitRepository({ settings = {}, status = null, error = nu
   const form = useForm({
     enabled: Boolean(settings.enabled),
     repository_type: settings.repository_type || 'public',
-    repository_url: settings.repository_url || 'https://github.com/SH4RTH4K/e_commerce_marketplace.git',
+    repository_url: settings.repository_url || 'https://github.com/SH4RTH4K/CartVantage.git',
     branch: settings.branch || 'main',
     remote_name: settings.remote_name || 'origin',
     authentication: settings.authentication || 'none',

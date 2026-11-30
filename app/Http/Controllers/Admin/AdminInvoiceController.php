@@ -686,18 +686,18 @@ class AdminInvoiceController extends Controller
                 $validated->resolvedIps,
             );
 
-            $response = Http::withOptions([
-                'allow_redirects' => false,
-                'stream'          => true,
-                'handler'         => new CurlHandler(),
-                'verify'          => CaBundle::getBundledCaBundlePath(),
-                'curl'            => [CURLOPT_RESOLVE => [$validated->host . ':443:' . implode(',', $ips)]],
-                'progress'        => static function (int $total, int $received): void {
-                    if ($total > 5 * 1024 * 1024 || $received > 5 * 1024 * 1024) {
-                        throw new \RuntimeException('Invoice image exceeds size limit.');
-                    }
-                },
-            ])->connectTimeout(4)->timeout(6)->get($validated->url);
+            $response = Http::setHandler(new CurlHandler())
+                ->withOptions([
+                    'allow_redirects' => false,
+                    'stream'          => true,
+                    'verify'          => CaBundle::getBundledCaBundlePath(),
+                    'curl'            => [CURLOPT_RESOLVE => [$validated->host . ':443:' . implode(',', $ips)]],
+                    'progress'        => static function (int $total, int $received): void {
+                        if ($total > 5 * 1024 * 1024 || $received > 5 * 1024 * 1024) {
+                            throw new \RuntimeException('Invoice image exceeds size limit.');
+                        }
+                    },
+                ])->connectTimeout(4)->timeout(6)->get($validated->url);
 
             if (! $response->successful() || (int) $response->header('Content-Length') > 5 * 1024 * 1024) {
                 return null;

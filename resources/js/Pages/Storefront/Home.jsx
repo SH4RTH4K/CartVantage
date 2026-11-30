@@ -1225,7 +1225,7 @@ export default function HomePage({
                     <span aria-hidden="true" className="template-two-category-tile-overlay absolute inset-0 pointer-events-none" style={{ backgroundColor: templateTwoCategoryOverlayColor, '--category-overlay-opacity': templateTwoCategoryOverlayOpacity, '--category-hover-overlay-opacity': templateTwoCategoryHoverOverlayOpacity }} />
                     {/* Legacy image/emoji fallback retained for migration reference.
                     {cat.image ? (
-                       <img src={imageUrl(cat.image)} alt={cat.name} className="w-full h-full object-contain" />
+                       <img src={imageUrl(cat.image)} alt={cat.name} width="160" height="160" loading="lazy" decoding="async" className="w-full h-full object-contain" />
                     ) : (
                        <div className="w-full h-full flex items-center justify-center text-3xl sm:text-4xl bg-gray-50 text-gray-300 rounded-xl group-hover/item:text-[#f15a24] transition-colors">
                          {cat.icon ? <span dangerouslySetInnerHTML={{__html: cat.icon}} className="flex items-center justify-center w-10 h-10"/> : '📦'}

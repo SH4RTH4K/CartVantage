@@ -121,30 +121,73 @@ class StorefrontImageService
 
     private function download(string $source): string
     {
-        $source = image_url($source);
-        $host = parse_url($source, PHP_URL_HOST);
-        $validated = app(SupplierImageUrlValidator::class)->validate($source, [(string) $host]);
-        $ips = array_map(fn ($ip) => str_contains($ip, ':') ? '['.$ip.']' : $ip, $validated->resolvedIps);
-        $response = Http::withOptions([
-            'allow_redirects' => false, 'stream' => true,
-            // Guzzle otherwise switches streaming requests to StreamHandler,
-            // which ignores CURLOPT_RESOLVE and would undo DNS pinning.
-            'handler' => new \GuzzleHttp\Handler\CurlHandler,
-            'progress' => static function ($total, $received) {
-                if ($total > 12 * 1024 * 1024 || $received > 12 * 1024 * 1024) throw new RuntimeException('Image exceeds size limit.');
-            },
-            'verify' => \Composer\CaBundle\CaBundle::getBundledCaBundlePath(),
-            'curl' => [CURLOPT_RESOLVE => [$validated->host.':443:'.implode(',', $ips)]],
-        ])->connectTimeout(5)->timeout(20)->get($source);
-        if (! $response->successful() || (int) $response->header('Content-Length') > 12 * 1024 * 1024) throw new RuntimeException('Image fetch failed.');
-        $stream = $response->toPsrResponse()->getBody();
-        $bytes = '';
-        try {
-            while (! $stream->eof()) {
-                $bytes .= $stream->read(65536);
-                if (strlen($bytes) > 12 * 1024 * 1024) throw new RuntimeException('Image exceeds size limit.');
+        $currentUrl = image_url($source);
+        $validator = app(SupplierImageUrlValidator::class);
+
+        for ($hop = 0; $hop <= 3; $hop++) {
+            $host = parse_url($currentUrl, PHP_URL_HOST);
+            $validated = $validator->validate($currentUrl, [(string) $host]);
+            $ips = array_map(fn ($ip) => str_contains($ip, ':') ? '['.$ip.']' : $ip, $validated->resolvedIps);
+
+            $response = Http::setHandler(new \GuzzleHttp\Handler\CurlHandler)
+                ->withOptions([
+                    'allow_redirects' => false, 'stream' => true,
+                    'progress' => static function ($total, $received) {
+                        if ($total > 12 * 1024 * 1024 || $received > 12 * 1024 * 1024) throw new RuntimeException('Image exceeds size limit.');
+                    },
+                    'verify' => \Composer\CaBundle\CaBundle::getBundledCaBundlePath(),
+                    'curl' => [CURLOPT_RESOLVE => [$validated->host.':443:'.implode(',', $ips)]],
+                ])->connectTimeout(5)->timeout(20)->get($currentUrl);
+
+            if (in_array($response->status(), [301, 302, 303, 307, 308], true)) {
+                $location = trim((string) $response->header('Location'));
+                if ($location === '' || $hop === 3) {
+                    throw new RuntimeException('Image redirect failed.');
+                }
+                $currentUrl = $this->resolveRedirectUrl($currentUrl, $location);
+                continue;
             }
-        } finally { $stream->close(); }
-        return $bytes;
+
+            if (! $response->successful() || (int) $response->header('Content-Length') > 12 * 1024 * 1024) {
+                throw new RuntimeException('Image fetch failed.');
+            }
+
+            $stream = $response->toPsrResponse()->getBody();
+            $bytes = '';
+            try {
+                while (! $stream->eof()) {
+                    $bytes .= $stream->read(65536);
+                    if (strlen($bytes) > 12 * 1024 * 1024) throw new RuntimeException('Image exceeds size limit.');
+                }
+            } finally {
+                $stream->close();
+            }
+
+            return $bytes;
+        }
+
+        throw new RuntimeException('Image fetch failed.');
+    }
+
+    private function resolveRedirectUrl(string $baseUrl, string $location): string
+    {
+        if (preg_match('~^https?://~i', $location)) {
+            return $location;
+        }
+
+        $parts = parse_url($baseUrl);
+        $scheme = $parts['scheme'] ?? 'https';
+        $host = $parts['host'] ?? '';
+        if (str_starts_with($location, '//')) {
+            return $scheme.':'.$location;
+        }
+        if (str_starts_with($location, '/')) {
+            return $scheme.'://'.$host.$location;
+        }
+
+        $basePath = $parts['path'] ?? '/';
+        $dir = rtrim(str_replace('\\', '/', dirname($basePath)), '/');
+
+        return $scheme.'://'.$host.$dir.'/'.$location;
     }
 }

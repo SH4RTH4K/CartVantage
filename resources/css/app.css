@@ -434,8 +434,9 @@
     color: #fff !important;
     font-size: 19px;
 }
-.template-2-category-section > div:first-child a { color: #fff; }
-.template-2-category-section > div:first-child a:hover { color: #ffd8c7; }
+.storefront-template-template-2 .template-2-category-section > div:first-child a.text-\[\#f15a24\],
+.storefront-template-template-2 .template-2-category-section > div:first-child a { color: #fff; }
+.storefront-template-template-2 .template-2-category-section > div:first-child a:hover { color: #ffd8c7; }
 .template-2-category-product-grid .storefront-product-card {
     height: 100%;
 }

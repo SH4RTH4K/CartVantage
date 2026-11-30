@@ -149,9 +149,9 @@ Requires `DROPSHIPPING_ENABLED=true` and `dropshipping.manage` / granular `drops
 ## 9. Known Workflow & Control Gaps (Tracked in `07_Gap_Analysis.md`)
 
 1. **Storefront Caching vs CSP (`SEC-02` — Resolved):** `GuestPageCache` now dehydrates and hydrates both `CSRF_PLACEHOLDER` and `CSP_NONCE_PLACEHOLDER` on cache `HIT`.
-2. **Order Entry-Point Divergence (`BIZ-01`, `BIZ-02`):** `QuickOrderController` and `LandingPageController` use regex phone validation without `BdPhoneValidator::normalize()`; `LandingPageController::order()` skips `is_published` / `canOrderQuantity()` checks (`allowPartial: true`) and both bypass `MetaConversionsApiService::sendPurchase()`. Per-variant stock (`product_variants.stock`) is not checked or deducted across any entry point.
-3. **Abandoned Checkout Price Trust (`BIZ-03`):** `Admin\AbandonedCheckoutController::createOrder()` reuses client-submitted `cart_items` prices if `> 0` instead of always resolving current server-authoritative `Product::unitPriceForVariant()` pricing.
+2. **Order Entry-Point Parity & Variant Stock (`BIZ-01`, `BIZ-02` — Resolved):** `QuickOrderController` and `LandingPageController` now validate/normalize phones via `BdPhoneValidator` and invoke `MetaConversionsApiService::sendPurchase()`; `LandingPageController::order()` requires active landing pages and published products; `Product::canOrderQuantityForVariant()` and `InventoryStockService` enforce, decrement, and restore `product_variants.stock` via `order_items.reserved_variant_quantities` when variant stock is configured.
+3. **Abandoned Checkout Pricing (`BIZ-03` — Resolved):** `Admin\AbandonedCheckoutController::createOrder()` now always resolves authoritative catalog prices via `Product::unitPriceForVariant()`.
 4. **Customer Order Access (`SEC-01` — Resolved):** `AccountController` now scopes customer order history and order details strictly to `user_id`.
-5. **Courier Dispatch Note Field (`BIZ-05`):** `CourierController::sendToCourier()` reads `$order->note` instead of `$order->delivery_note`.
+5. **Courier Dispatch Note (`BIZ-05` — Resolved):** `CourierController::sendToCourier()` now forwards `$order->delivery_note`.
 6. **Contact Attachment Config Mismatch (`BIZ-04`):** `ContactController` ignores `contact_form_fields.accept` while `PublicUploader` restricts uploads to image extensions only.
 7. **Missing Post-Purchase Customer Self-Service (`BIZ-06`):** Customer `/account/orders/{order}` supports read-only inspection and invoice download, with no pre-dispatch cancellation or return/RMA request flow.

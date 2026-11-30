@@ -72,7 +72,7 @@ dropship_suppliers ──< dropship_supplier_categories ──> dropship_categor
 - Courier & Tracking: `courier_provider` (`steadfast|pathao|redx`), `courier_tracking_code`, `courier_consignment_id`, `courier_status`, `ip_address` (45), `user_agent` (text), `device_hash` (64), `meta_purchase_capi_sent_at` (timestamp), `timestamps`.
 
 ### `order_items`
-- `id` (PK), `order_id` (FK `orders.id`, `cascadeOnDelete`), `product_id` (FK `products.id`, `nullOnDelete`), `product_name`, `image`, `variant`, `unit_price` (12,2), `unit_discount` (12,2 default `0`), `quantity` (uint `1`), `line_total` (12,2), `sourcing_required` (bool `false`), `reserved_stock_quantity` (uint nullable), `reserved_sourced_quantity` (uint `0`), `timestamps`.
+- `id` (PK), `order_id` (FK `orders.id`, `cascadeOnDelete`), `product_id` (FK `products.id`, `nullOnDelete`), `product_name`, `image`, `variant`, `unit_price` (12,2), `unit_discount` (12,2 default `0`), `quantity` (uint `1`), `line_total` (12,2), `sourcing_required` (bool `false`), `reserved_stock_quantity` (uint nullable), `reserved_sourced_quantity` (uint `0`), `reserved_variant_quantities` (json nullable), `timestamps`.
 
 ### `abandoned_checkouts`
 - `id` (PK), `session_id` (unique), `customer_name`, `customer_phone`, `customer_email`, `shipping_address`, `cart_total` (12,2), `cart_items` (json), `is_recovered` (bool `false`), `admin_note` (text), `last_active_at`, `timestamps`.

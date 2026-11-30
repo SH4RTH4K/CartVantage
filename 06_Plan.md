@@ -77,9 +77,9 @@ Based on inspecting the workspace root and existing architecture docs:
   - [x] Hydrate CSP nonces on `GuestPageCache` hits (`SEC-02`) and sanitize storefront `dangerouslySetInnerHTML` payloads (`SEC-03`).
   - [x] Remove `role` and `permissions` from `User::$fillable` (`SEC-04`) and prevent email enumeration on `/forgot-password` (`SEC-05`).
 - **P1 — Order Parity, Inventory & Test Baseline:**
-  - [ ] Unify `CheckoutController`, `QuickOrderController`, and `LandingPageController` on shared validation (`BdPhoneValidator`), publish/stock checks, variant stock reservation, and Meta CAPI `Purchase` (`BIZ-01`, `BIZ-02`).
-  - [ ] Re-resolve catalog prices server-side in `Admin\AbandonedCheckoutController::createOrder()` (`BIZ-03`) and fix `$order->delivery_note` in `CourierController` (`BIZ-05`).
-  - [ ] Fix MySQL-only `HOUR()` / `DATE_FORMAT()` in `AnalyticsController` (`OPS-01`) and resolve the 5 PHPUnit + 3 JS component test failures (`OPS-02`).
+  - [x] Unify `CheckoutController`, `QuickOrderController`, and `LandingPageController` on `BdPhoneValidator`, publish checks, variant stock reservation (`order_items.reserved_variant_quantities`), and Meta CAPI `Purchase` (`BIZ-01`, `BIZ-02`).
+  - [x] Re-resolve catalog prices server-side in `Admin\AbandonedCheckoutController::createOrder()` (`BIZ-03`) and fix `$order->delivery_note` in `CourierController` (`BIZ-05`).
+  - [x] Fix MySQL-only `HOUR()` / `DATE_FORMAT()` in `AnalyticsController` (`OPS-01`) and resolve all 5 PHPUnit + 3 JS component test failures (`OPS-02`: 582 PHPUnit & 117 JS tests passing).
 - **P2 — Rebrand, Localization, Styling & Hygiene:**
   - [ ] Replace remaining `TAQI LIFE` / `SHARTHAK` / `Shopzy` hardcoded fallbacks with `CartVantage` / `site_name()` (`DES-01`) and unify EN/BN messages (`DES-02`).
   - [ ] Consolidate `app.css` / `landing.css` / `public/theme/css/*` tokens, remove `!important` overrides (`STY-01`), replace `window.confirm()` (`DES-03`), and remove tracked `tmp/` + root scratch files (`OPS-03`).

@@ -1,14 +1,17 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from '@inertiajs/react';
+import { useModalAccessibility } from '@/lib/useModalAccessibility';
 import { readBrowserStorage, writeBrowserStorage } from '@/lib/utils';
 
 export default function VisitorPopupModal({ popup }) {
-  if (!popup || !popup.enabled) return null;
-
   const [isOpen, setIsOpen] = useState(false);
   const [animating, setAnimating] = useState(false);
+  const dialogRef = useRef(null);
+  const enabled = Boolean(popup && popup.enabled);
 
   useEffect(() => {
+    if (!enabled) return undefined;
+
     // Check frequency restriction
     const frequency = popup.frequency || 'once_per_session';
     const sessionSeen = readBrowserStorage('sessionStorage', 'shopzy_popup_seen');
@@ -33,7 +36,7 @@ export default function VisitorPopupModal({ popup }) {
     }, delay);
 
     return () => clearTimeout(timer);
-  }, [popup]);
+  }, [enabled, popup]);
 
   const handleClose = () => {
     setAnimating(false);
@@ -46,7 +49,9 @@ export default function VisitorPopupModal({ popup }) {
     writeBrowserStorage('localStorage', 'shopzy_popup_seen_time', Date.now());
   };
 
-  if (!isOpen) return null;
+  useModalAccessibility({ open: enabled && isOpen, containerRef: dialogRef, onClose: handleClose });
+
+  if (!enabled || !isOpen) return null;
 
   const hasImage = !!popup.image;
   const hasTitle = !!popup.title;
@@ -71,6 +76,8 @@ export default function VisitorPopupModal({ popup }) {
 
       {/* Modal Box */}
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         className={`relative z-10 w-full max-w-md bg-white rounded-3xl shadow-2xl overflow-hidden border border-gray-100 transform transition-all duration-300 ${
           animating ? 'scale-100 translate-y-0' : 'scale-95 translate-y-4'
         }`}

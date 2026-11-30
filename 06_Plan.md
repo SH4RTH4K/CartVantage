@@ -40,7 +40,7 @@ npm audit
 Based on inspecting the workspace root and existing architecture docs:
 
 ### Phase 1: Workspace Hygiene & Pre-Launch Checks
-- [ ] **Clean Root Scratch Artifacts:** Review and remove or archive temporary root scripts/artifacts (`temp_*.php`, `temp_*.cjs`, `temp_ImportedProducts.jsx`, `check_*.php`, `fix_*.php`, `tmp_*`, `trigger.php`, `*.zip`, `test.jpg`) so production archives and Git commits stay clean.
+- [x] **Clean Root Scratch Artifacts:** Removed temporary root scripts/archives (`check_*.php`, `fix_*.php`, `fix-*.cjs`, `fix.ps1`, `temp_*`, `test_*`, `test.jpg`, `tmp_*`, `tmp/`, `__MACOSX/`, `trigger.php`, `update_tables2.cjs`, `*.zip`) so the workspace stays clean.
 - [ ] **Verify PHP `pdo_sqlite` in Local Dev:** Ensure local dev machines/CI have `pdo_sqlite` enabled so `php artisan test` runs smoothly alongside MySQL.
 - [ ] **Production Security Audit (`README.md` / `DEPLOY.md`):**
   - Confirm `APP_ENV=production`, `APP_DEBUG=false`, unique `APP_KEY`.
@@ -82,6 +82,6 @@ Based on inspecting the workspace root and existing architecture docs:
   - [x] Fix MySQL-only `HOUR()` / `DATE_FORMAT()` in `AnalyticsController` (`OPS-01`) and resolve all 5 PHPUnit + 3 JS component test failures (`OPS-02`: 582 PHPUnit & 117 JS tests passing).
 - **P2 — Rebrand, Localization, UX & Hygiene:**
   - [x] Replace remaining `TAQI LIFE` / `SHARTHAK` / `Shopzy` hardcoded fallbacks with `CartVantage` / `site_name()` (`DES-01`) and unify EN/BN messages via `lang/{en,bn}/storefront.php` (`DES-02`).
-  - [x] Replace `window.confirm()` in `Checkout.jsx` with an accessible inline confirmation dialog (`DES-03`), align invoice palette (`DES-04`), add CSP nonce to `welcome.blade.php` (`SEC-06` partial), and remove tracked `tmp/` + ignore `/tmp/` (`OPS-03`).
+  - [x] Replace `window.confirm()` in `Checkout.jsx` / `Account/Show.jsx` and add focus-trapping & `Escape` handling across `CartDrawer`, `CodOrderModal`, and `VisitorPopupModal` (`DES-03`), align invoice palette (`DES-04`), add CSP nonce to `welcome.blade.php` (`SEC-06` partial), and remove tracked `tmp/` + root scratch artifacts (`OPS-03`).
   - [x] Clean up redundant `!important` overrides in `resources/css/app.css` and extract static inline styles in `About.jsx` / `Cart.jsx` while keeping active `template-1` / `template-2` & theme CSS variables intact (`STY-01`, `STY-02`).
   - [x] Harden Hotjar CSP origins (`SEC-06`), DomPDF SSRF protection (`SEC-07`), contact attachment validation (`BIZ-04`), customer pre-dispatch cancellation (`BIZ-06`), and GitHub Actions CI (`OPS-04`).

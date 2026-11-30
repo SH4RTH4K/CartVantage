@@ -1,6 +1,7 @@
 import SourcingNotice from '@/Components/Storefront/SourcingNotice';
 import { requiresSourcing } from '@/lib/productAvailability';
-import { Fragment, useState } from 'react';
+import { useModalAccessibility } from '@/lib/useModalAccessibility';
+import { useRef, useState } from 'react';
 import { Link, router, usePage } from '@inertiajs/react';
 import { money, imageUrl } from '@/lib/utils';
 import { trackAddToCart } from '@/lib/tracking';
@@ -9,6 +10,9 @@ export default function CartDrawer({ isOpen, onClose }) {
   const { props } = usePage();
   const { cartItems = [], cartSubtotal = 0 } = props;
   const [processingKey, setProcessingKey] = useState(null);
+  const drawerRef = useRef(null);
+
+  useModalAccessibility({ open: isOpen, containerRef: drawerRef, onClose });
 
   const updateQuantity = (item, qty) => {
     if (qty < 1) {
@@ -44,7 +48,15 @@ export default function CartDrawer({ isOpen, onClose }) {
       )}
 
       {/* Drawer */}
-      <div className={`fixed inset-y-0 right-0 z-50 w-full max-w-sm bg-white shadow-2xl flex flex-col transition-transform duration-300 ease-in-out transform ${isOpen ? 'translate-x-0' : 'translate-x-full'}`}>
+      <div
+        ref={drawerRef}
+        role="dialog"
+        aria-modal={isOpen ? 'true' : undefined}
+        aria-hidden={!isOpen}
+        aria-label="Shopping Cart"
+        tabIndex={-1}
+        className={`fixed inset-y-0 right-0 z-50 w-full max-w-sm bg-white shadow-2xl flex flex-col transition-transform duration-300 ease-in-out transform ${isOpen ? 'translate-x-0' : 'translate-x-full'}`}
+      >
         
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">

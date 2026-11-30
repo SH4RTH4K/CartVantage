@@ -122,6 +122,7 @@ test('COD ordering permits sourcing and blocks submission after sourcing is disa
   const requests = [];
   ctx.document = { body: { style: {} }, documentElement: { style: {} }, querySelector: () => null };
   ctx.trackInitiateCheckout = () => {};
+  ctx.useModalAccessibility = () => {};
   ctx.fetch = async (url, options) => {
     requests.push({ url, data: JSON.parse(options.body) });
     return { ok: false, json: async () => ({ errors: { qty: 'Availability changed. Please try again.' } }) };

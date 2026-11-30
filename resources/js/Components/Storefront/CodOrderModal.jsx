@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { usePage, router } from '@inertiajs/react';
 import { trackInitiateCheckout } from '@/lib/tracking';
+import { useModalAccessibility } from '@/lib/useModalAccessibility';
 import ProductAvailability from './ProductAvailability';
 import { orderQuantityLimit, productAvailability } from '@/lib/productAvailability';
 
@@ -88,6 +89,7 @@ export default function CodOrderModal({ open, onClose, product, qty = 1, variant
   const [fields, setFields] = useState({ customer_name: '', customer_phone: '', shipping_address: '', delivery_note: '' });
   const [errors, setErrors] = useState({});
   const firstInputRef = useRef(null);
+  const dialogRef = useRef(null);
 
   const isDeliveryNoteEnabled = s.checkout_delivery_note_enabled !== false && s.checkout_delivery_note_enabled !== '0';
   const deliveryNoteLabel     = s.checkout_delivery_note_label || 'ডেলিভারি সংক্রান্ত বিশেষ নোট (ঐচ্ছিক)';
@@ -157,13 +159,6 @@ export default function CodOrderModal({ open, onClose, product, qty = 1, variant
     };
   }, [open]);
 
-  // Close on Escape
-  useEffect(() => {
-    const handler = (e) => { if (e.key === 'Escape') handleClose(); };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, []);
-
   const handleClose = () => {
     if (submitting) return;
     onClose();
@@ -177,6 +172,13 @@ export default function CodOrderModal({ open, onClose, product, qty = 1, variant
       setFields({ customer_name: '', customer_phone: '', shipping_address: '', delivery_note: '' });
     }, 300);
   };
+
+  useModalAccessibility({
+    open,
+    containerRef: dialogRef,
+    initialFocusRef: firstInputRef,
+    onClose: handleClose,
+  });
 
   const applyCoupon = async () => {
     if (!couponInput.trim()) return;
@@ -255,6 +257,8 @@ export default function CodOrderModal({ open, onClose, product, qty = 1, variant
 
       {/* Modal / Drawer */}
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label="Quick COD Order"

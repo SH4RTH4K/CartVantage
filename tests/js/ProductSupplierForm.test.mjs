@@ -79,3 +79,45 @@ test('sourcing switch is independent of supplier ownership and does not change a
     assert.equal(toggle().props.checked, false);
   } finally { await app.close(); }
 });
+
+test('form gates Delete controls by canDelete, supports variable stock sum, supplier filter, and auto-fill SEO', async () => {
+  const manySuppliers = Array.from({ length: 6 }, (_, i) => ({
+    id: i + 1,
+    name: i === 5 ? 'Delta Wholesale' : `Supplier ${i + 1}`,
+    supplier_code: `SUP-0${i + 1}`,
+    is_active: true,
+  }));
+  const app = await mount({
+    canDelete: false,
+    suppliers: manySuppliers,
+    categories: [{ id: 5, name: 'Audio', label: 'Audio' }],
+    product: {
+      id: 9,
+      name: 'Studio Headphones',
+      brand: 'Sonic',
+      category_id: 5,
+      stock_quantity: 0,
+      source_type: 'manual',
+      images: [{ id: 10, path: 'products/hp.jpg', is_primary: true }],
+      variants: [],
+    },
+  });
+  try {
+    assert.equal(app.renderer.root.findAllByType('button').some(btn => btn.children[0] === 'Delete Product'), false);
+    assert.equal(app.renderer.root.findAllByProps({ 'aria-label': 'Remove existing image' }).length, 0);
+
+    await act(async () => app.renderer.root.findByProps({ 'aria-label': 'Filter suppliers' }).props.onChange({ target: { value: 'Delta' } }));
+    const supplierOpts = app.renderer.root.findByProps({ 'aria-label': 'Product supplier' }).findAllByType('option');
+    assert.equal(supplierOpts.length, 2);
+    assert.match(supplierOpts[1].children.join(''), /Delta Wholesale/);
+
+    const autoSeo = app.renderer.root.findAllByType('button').find(btn => btn.children[0] === 'Auto-fill SEO');
+    await act(async () => autoSeo.props.onClick());
+    assert.match(app.renderer.root.findByProps({ placeholder: 'Custom SEO Title' }).props.value, /Studio Headphones/);
+
+    const variableBtn = app.renderer.root.findAllByType('button').find(btn => JSON.stringify(btn.toJSON?.() ?? '').includes('Variable Product') || btn.findAllByType('span').some(span => String(span.children[0] || '').includes('Variable Product')));
+    await act(async () => variableBtn.props.onClick());
+    assert.ok(app.renderer.root.findByProps({ 'aria-label': 'Total stock quantity' }));
+    assert.ok(app.renderer.root.findAllByType('button').some(btn => btn.children.join('').includes('Use variant sum')));
+  } finally { await app.close(); }
+});

@@ -272,3 +272,69 @@ test('server sourcing changes clear stale selections and reset clears the sourci
     assert.deepEqual(app.calls[0].data, { sort: 'newest', per_page: 15 });
   } finally { await app.close(); }
 });
+
+test('catalog gates Inventory, SEO audit, Export CSV, Duplicate, and Stock links by RBAC and supports promo and health filters', async () => {
+  const hidden = await mount({
+    canAdd: false,
+    canEdit: false,
+    canDelete: false,
+    canExport: false,
+    canViewInventory: false,
+    canViewSeo: false,
+  });
+  try {
+    const links = hidden.renderer.root.findAllByType('a').map(link => link.children.join(''));
+    assert.equal(links.includes('Inventory'), false);
+    assert.equal(links.includes('SEO audit'), false);
+    assert.equal(links.includes('Export CSV'), false);
+    assert.equal(links.includes('Add product'), false);
+    assert.equal(links.includes('Duplicate'), false);
+    assert.equal(links.includes('Stock'), false);
+  } finally { await hidden.close(); }
+
+  const permitted = await mount({
+    products: {
+      ...defaults.products,
+      data: [{
+        ...product,
+        regular_price: '500.00',
+        sale_price: '400.00',
+        price: '400.00',
+        discount_percent: 20,
+        is_flash_sale: true,
+        is_featured: true,
+        has_seo: false,
+        images_count: 0,
+      }],
+    },
+    filters: { ...defaults.filters, flag: 'flash_sale', health: 'missing_seo', min_price: '100', max_price: '900' },
+    canAdd: true,
+    canExport: true,
+    canViewInventory: true,
+    canViewSeo: true,
+  });
+  try {
+    const renderedLinks = permitted.renderer.root.findAllByType('a');
+    assert.ok(renderedLinks.some(link => link.children.includes('SEO audit')));
+    assert.ok(renderedLinks.some(link => link.children.includes('Duplicate')));
+    assert.ok(renderedLinks.some(link => link.children.includes('Stock')));
+    const exporter = renderedLinks.find(link => link.children.includes('Export CSV'));
+    assert.ok(exporter);
+    const exportUrl = new URL(exporter.props.href, 'https://store.example');
+    assert.equal(exportUrl.searchParams.get('flag'), 'flash_sale');
+    assert.equal(exportUrl.searchParams.get('health'), 'missing_seo');
+    assert.equal(exportUrl.searchParams.get('min_price'), '100');
+    assert.equal(exportUrl.searchParams.get('max_price'), '900');
+
+    const treeText = JSON.stringify(permitted.renderer.toJSON());
+    assert.match(treeText, /-20%/);
+    assert.match(treeText, /Flash Sale/);
+    assert.match(treeText, /Missing SEO/);
+    assert.match(treeText, /No image/);
+
+    const promoChip = permitted.renderer.root.findAllByType('button').find(btn => btn.findAllByType('span').some(span => span.children[0] === 'Promo: flash sale'));
+    assert.ok(promoChip);
+    await permitted.click(promoChip);
+    assert.equal(Object.hasOwn(permitted.calls[0].data, 'flag'), false);
+  } finally { await permitted.close(); }
+});

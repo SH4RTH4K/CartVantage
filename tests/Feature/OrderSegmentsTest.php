@@ -132,7 +132,7 @@ class OrderSegmentsTest extends TestCase
     public function test_invalid_filters_are_normalized_and_invalid_dates_are_rejected(): void
     {
         Order::factory()->create();
-        $this->get('/admin/orders?status=unknown&method=other&sort=bad&per_page=1000&date_filter=invalid')->assertOk()
+        $this->get('/admin/orders?status=unknown&method=unsupported_method&sort=bad&per_page=1000&date_filter=invalid')->assertOk()
             ->assertInertia(fn (Assert $page) => $page->where('status', 'all')->where('method', '')
                 ->where('sort', 'newest')->where('per_page', 15)->where('dateFilter', 'all')->has('orders.data', 1));
         $this->getJson('/admin/orders?date_filter=custom&from_date=not-a-date')->assertUnprocessable()->assertJsonValidationErrors('from_date');

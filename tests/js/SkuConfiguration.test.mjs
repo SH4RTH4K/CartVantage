@@ -11,10 +11,10 @@ const filename = new URL('../../resources/js/Pages/Admin/SkuConfiguration.jsx', 
 const source = (await readFile(filename, 'utf8')).replace(/^import .*;\r?\n/gm, '').replace('export default function', 'function');
 const { code } = await transformWithOxc(source, filename.pathname, { jsx: { runtime: 'classic' } });
 const config = { enabled: true, components: ['category', 'sequence'], static_prefix: '', suffix: '', separator: '-', case: 'upper', sequence_start: 1, sequence_padding: 4, category_codes: { 1: 'MEN', 2: 'SHIRT', 3: 'CASUAL' } };
-async function mount(fetcher) {
+async function mount(fetcher, extraProps = {}) {
     const requests = [];
     const context = vm.createContext({ React, useState, useEffect, useMemo, useRef,
-        router: { patch: (...args) => requests.push(['patch', ...args]), post: (...args) => requests.push(['post', ...args]) },
+        router: { patch: (...args) => requests.push(['patch', ...args]), post: (...args) => requests.push(['post', ...args]), get: (...args) => requests.push(['get', ...args]) },
         usePage: () => ({ props: { errors: {} } }), Head: () => null, Link: ({children, ...props}) => React.createElement('a', props, children),
         AdminLayout: ({children}) => React.createElement('main', {}, children),
         document: { querySelector: () => ({ content: 'test-csrf' }) }, fetch: fetcher,
@@ -23,7 +23,7 @@ async function mount(fetcher) {
     let rendered;
     await act(async () => { rendered = create(React.createElement(context.Component, { config, categories: [
         {id: 1, name: 'Men', parent_id: null}, {id: 2, name: 'Shirts', parent_id: 1}, {id: 3, name: 'Casual', parent_id: 2},
-    ], totals: { products: 3, missing: 1 } })); });
+    ], totals: { products: 3, missing: 1 }, ...extraProps })); });
     return { rendered, requests, close: async () => act(async () => rendered.unmount()) };
 }
 function button(app, text) { return app.rendered.root.findAllByType('button').find(item => item.props.children === text); }
@@ -63,5 +63,32 @@ test('existing SKUs require preview and review; changing scope invalidates its t
         await act(async () => app.requests[0][3].onFinish());
         await act(async () => app.rendered.root.findAllByType('select')[0].props.onChange({ target: { value: 'all' } }));
         assert.equal(button(app, 'Save configuration & update SKUs'), undefined);
+    } finally { await app.close(); }
+});
+
+test('read-only RBAC hides save and execute tabs and history inspect modal loads change items', async () => {
+    const app = await mount(async url => ({
+        ok: true,
+        json: async () => ({
+            run: { id: 7, actor_name: 'Admin', action: 'existing_updated', scope: 'missing:all', changed_count: 1, created_at: '2026-12-01T00:00:00Z' },
+            items: [{ id: 1, product_id: 42, product_name: 'Oxford Shirt', old_sku: 'OLD-42', new_sku: 'MEN-0001' }],
+            pagination: { current_page: 1, last_page: 1, total: 1 },
+        }),
+    }), {
+        canEdit: false,
+        canExecute: false,
+        canViewCategories: false,
+        history: { data: [{ id: 7, actor_name: 'Admin', action: 'existing_updated', scope: 'missing:all', changed_count: 1, created_at: '2026-12-01T00:00:00Z' }], current_page: 1, last_page: 1, total: 1 },
+    });
+    try {
+        assert.equal(button(app, 'Update existing products'), undefined);
+        assert.equal(button(app, 'Save configuration'), undefined);
+        await act(async () => button(app, 'Change history').props.onClick());
+        await act(async () => button(app, 'Inspect').props.onClick());
+        const modal = app.rendered.root.findByProps({ role: 'dialog' });
+        assert.ok(modal);
+        const treeJson = JSON.stringify(app.rendered.toJSON());
+        assert.ok(treeJson.includes('Oxford Shirt'));
+        assert.ok(treeJson.includes('MEN-0001'));
     } finally { await app.close(); }
 });

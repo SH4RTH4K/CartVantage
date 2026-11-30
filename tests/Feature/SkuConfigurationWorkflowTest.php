@@ -158,4 +158,61 @@ class SkuConfigurationWorkflowTest extends TestCase
         $this->assertSame('men0051', $second->sku);
         $this->assertSame(52, app(SkuConfigurationService::class)->nextSequence($config));
     }
+
+    public function test_granular_rbac_gating_preview_category_search_filters_and_history_drilldown(): void
+    {
+        $otherRoot = Category::create(['name' => 'Women', 'slug' => 'women']);
+        $menProduct = $this->product(null, ['name' => 'Oxford Blue Shirt']);
+        $womenProduct = $this->product(null, ['name' => 'Silk Scarf', 'category_id' => $otherRoot->id]);
+
+        // Targeted preview filters only Men subtree + search query "Oxford"
+        $config = $this->config(['category_codes' => [
+            $this->root->id => 'MEN', $this->sub->id => 'SHIRT', $this->leaf->id => 'CASUAL', $otherRoot->id => 'WOM',
+        ]]);
+        $filteredPreview = $this->postJson('/admin/sku-configuration/preview', [
+            'config' => $config,
+            'scope' => 'missing',
+            'source' => 'all',
+            'category_id' => $this->root->id,
+            'q' => 'Oxford',
+        ])->assertOk()->assertJsonPath('total', 1)->assertJsonPath('changed_count', 1)->json();
+
+        $this->post('/admin/sku-configuration/apply', ['token' => $filteredPreview['token'], 'confirm' => true])->assertSessionHasNoErrors();
+        $this->assertSame('MEN-SHIRT-CASUAL-0001', $menProduct->fresh()->sku);
+        $this->assertNull($womenProduct->fresh()->sku);
+
+        $runId = (int) DB::table('sku_configuration_runs')->latest('id')->value('id');
+
+        // Search history by generated SKU and open run details
+        $this->get('/admin/sku-configuration?tab=history&hq=MEN-SHIRT-CASUAL-0001&haction=existing_updated')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('canEdit', true)
+                ->where('canExecute', true)
+                ->where('totals.products', 2)
+                ->where('totals.missing', 1)
+                ->has('history.data', 1)
+                ->where('history.data.0.id', $runId));
+
+        $this->getJson("/admin/sku-configuration/runs/{$runId}?q=Oxford")
+            ->assertOk()
+            ->assertJsonPath('run.id', $runId)
+            ->assertJsonPath('items.0.product_id', $menProduct->id)
+            ->assertJsonPath('items.0.new_sku', 'MEN-SHIRT-CASUAL-0001');
+
+        // View-only user can inspect config and audit runs, but cannot edit or execute
+        $viewer = User::factory()->create(['role' => 'inventory', 'permissions' => ['sku_configuration.view']]);
+        $this->actingAs($viewer)
+            ->get('/admin/sku-configuration')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->where('canEdit', false)->where('canExecute', false));
+        $this->actingAs($viewer)->getJson("/admin/sku-configuration/runs/{$runId}")->assertOk();
+        $this->actingAs($viewer)->patch('/admin/sku-configuration', $config)->assertForbidden();
+        $this->actingAs($viewer)->postJson('/admin/sku-configuration/preview', ['config' => $config, 'scope' => 'missing', 'source' => 'all'])->assertForbidden();
+
+        // Editor without execute can save format, but cannot preview/apply
+        $editor = User::factory()->create(['role' => 'inventory', 'permissions' => ['sku_configuration.view', 'sku_configuration.edit']]);
+        $this->actingAs($editor)->patch('/admin/sku-configuration', $config)->assertSessionHasNoErrors();
+        $this->actingAs($editor)->postJson('/admin/sku-configuration/preview', ['config' => $config, 'scope' => 'missing', 'source' => 'all'])->assertForbidden();
+    }
 }

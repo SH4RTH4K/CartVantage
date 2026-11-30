@@ -162,4 +162,174 @@ class ProductCatalogWorkflowTest extends TestCase
         $this->put('/admin/products/'.$product->id, ['name' => $product->name, 'category_id' => $category->id, 'regular_price' => 100, 'stock_quantity' => 1, 'return_to' => $return])
             ->assertRedirect(route('admin.products.edit', ['product' => $product->id, 'return_to' => $return]));
     }
+
+    public function test_search_matches_storefront_urls_slug_aliases_variants_category_and_explicit_id(): void
+    {
+        $wearables = Category::create(['name' => 'Wearables', 'slug' => 'wearables']);
+        $watch = $this->product([
+            'name' => 'Chrono Watch',
+            'slug' => 'chrono-watch',
+            'sku' => 'CW-90',
+            'category_id' => $wearables->id,
+        ]);
+        $watch->variants()->create(['type' => 'Color', 'value' => 'Midnight', 'stock' => 2]);
+        \Illuminate\Support\Facades\DB::table('product_slug_aliases')->insert([
+            'product_id' => $watch->id,
+            'slug' => 'legacy-watch-url',
+        ]);
+        $other = $this->product(['name' => 'Studio Lamp', 'sku' => 'LP-1']);
+
+        $this->get('/admin/products?q='.urlencode('https://shop.test/product/chrono-watch-CW-90'))
+            ->assertOk()->assertInertia(fn (Assert $page) => $page->has('products.data', 1)->where('products.data.0.id', $watch->id));
+        $this->get('/admin/products?q=legacy-watch-url')
+            ->assertOk()->assertInertia(fn (Assert $page) => $page->has('products.data', 1)->where('products.data.0.id', $watch->id));
+        $this->get('/admin/products?q=Midnight')
+            ->assertOk()->assertInertia(fn (Assert $page) => $page->has('products.data', 1)->where('products.data.0.id', $watch->id));
+        $this->get('/admin/products?q=Wearables')
+            ->assertOk()->assertInertia(fn (Assert $page) => $page->has('products.data', 1)->where('products.data.0.id', $watch->id));
+        $this->get('/admin/products?q='.urlencode('#'.$other->id))
+            ->assertOk()->assertInertia(fn (Assert $page) => $page->has('products.data', 1)->where('products.data.0.id', $other->id));
+    }
+
+    public function test_promotion_health_and_price_range_filters_and_discount_sort(): void
+    {
+        $bestDiscount = $this->product([
+            'name' => 'Mega Deal', 'regular_price' => 1000, 'sale_price' => 500,
+            'is_featured' => true, 'is_flash_sale' => true, 'is_free_shipping' => true,
+            'meta_title' => 'Deal SEO', 'meta_description' => 'Deal SEO description',
+        ]);
+        $bestDiscount->images()->create(['path' => 'products/deal.jpg', 'position' => 0]);
+
+        $smallDiscount = $this->product(['name' => 'Small Deal', 'regular_price' => 500, 'sale_price' => 450]);
+        $zeroPrice = $this->product(['name' => 'Free Sample', 'regular_price' => 0, 'stock_quantity' => 0, 'is_published' => true]);
+
+        $this->get('/admin/products?flag=on_sale&sort=discount_desc')->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->has('products.data', 2)->where('products.data.0.id', $bestDiscount->id)->where('products.data.0.discount_percent', 50));
+        $this->get('/admin/products?flag=flash_sale')->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->has('products.data', 1)->where('products.data.0.id', $bestDiscount->id));
+        $this->get('/admin/products?health=missing_seo')->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->has('products.data', 2));
+        $this->get('/admin/products?health=zero_price')->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->has('products.data', 1)->where('products.data.0.id', $zeroPrice->id));
+        $this->get('/admin/products?health=missing_image&min_price=400&max_price=500')->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->has('products.data', 1)->where('products.data.0.id', $smallDiscount->id));
+    }
+
+    public function test_filtered_csv_export_respects_filters_rbac_and_excludes_purchase_price(): void
+    {
+        $exported = $this->product(['name' => '=SUM(A1) Exported Item', 'sku' => 'EXP-1', 'regular_price' => 800, 'sale_price' => 600, 'purchase_price' => 315]);
+        $this->product(['name' => 'Excluded Draft', 'is_published' => false]);
+
+        $response = $this->get('/admin/products/export?status=published');
+        $response->assertOk();
+        $this->assertStringContainsString('text/csv', (string) $response->headers->get('Content-Type'));
+        $csv = $response->streamedContent();
+        $this->assertStringContainsString("'=SUM(A1) Exported Item", $csv);
+        $this->assertStringContainsString('EXP-1', $csv);
+        $this->assertStringNotContainsString('Excluded Draft', $csv);
+        $this->assertStringNotContainsString('315', $csv);
+        $this->assertStringNotContainsString('purchase_price', strtolower($csv));
+
+        $noAccess = User::factory()->create(['role' => 'staff', 'permissions' => ['orders.view']]);
+        $this->actingAs($noAccess)->get('/admin/products/export')->assertForbidden();
+    }
+
+    public function test_duplicating_product_preloads_non_unique_catalog_fields_in_draft_for_add_staff(): void
+    {
+        $source = $this->product([
+            'name' => 'Original Backpack',
+            'sku' => 'BP-100',
+            'regular_price' => 1200,
+            'is_published' => true,
+            'is_featured' => true,
+            'stock_quantity' => 25,
+        ]);
+        $source->variants()->create(['type' => 'Color', 'value' => 'Olive', 'color_code' => '#556b2f', 'stock' => 5]);
+
+        $addOnly = User::factory()->create(['role' => 'staff', 'permissions' => ['products.view', 'products.add']]);
+        $this->actingAs($addOnly)->get('/admin/products/create?duplicate='.$source->id)
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('product.name', 'Original Backpack (Copy)')
+                ->where('product.sku', '')
+                ->where('product.slug', '')
+                ->where('product.is_published', false)
+                ->where('product.is_featured', true)
+                ->where('product.stock_quantity', 0)
+                ->where('product.variants.0.value', 'Olive')
+                ->where('product.variants.0.id', null));
+    }
+
+    public function test_bulk_merchandising_flags_toggle_featured_and_free_shipping_with_edit_permission(): void
+    {
+        $product = $this->product(['is_featured' => false, 'is_free_shipping' => false]);
+        $editor = User::factory()->create(['role' => 'staff', 'permissions' => ['products.edit']]);
+
+        $this->actingAs($editor)->post('/admin/products/bulk', ['ids' => [$product->id], 'bulk_action' => 'feature'])
+            ->assertSessionHas('status', '1 product(s) marked as Featured.');
+        $this->assertTrue($product->fresh()->is_featured);
+
+        $this->post('/admin/products/bulk', ['ids' => [$product->id], 'bulk_action' => 'free_shipping_on'])
+            ->assertSessionHas('status', 'Free shipping enabled for 1 product(s).');
+        $this->assertTrue($product->fresh()->is_free_shipping);
+
+        $viewOnly = User::factory()->create(['role' => 'staff', 'permissions' => ['products.view']]);
+        $this->actingAs($viewOnly)->post('/admin/products/bulk', ['ids' => [$product->id], 'bulk_action' => 'unfeature'])
+            ->assertForbidden();
+    }
+
+    public function test_create_supports_category_preselection_save_and_new_and_safe_add_only_redirect(): void
+    {
+        $category = Category::create(['name' => 'Gadgets', 'slug' => 'gadgets']);
+        $addOnly = User::factory()->create(['role' => 'staff', 'permissions' => ['products.view', 'products.add']]);
+
+        $this->actingAs($addOnly)->get('/admin/products/create?category='.$category->id.'&return_to='.urlencode('/admin/products?category='.$category->id))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('product.category_id', $category->id)
+                ->where('canDelete', false)
+                ->has('skuConfig.enabled'));
+
+        $this->post('/admin/products', [
+            'category_id' => $category->id,
+            'name' => 'Add Only Item',
+            'regular_price' => 350,
+            'stock_quantity' => 4,
+            'return_to' => '/admin/products?category='.$category->id,
+        ])->assertRedirect('/admin/products?category='.$category->id)->assertSessionHasNoErrors();
+
+        $this->post('/admin/products', [
+            'category_id' => $category->id,
+            'name' => 'Second Item',
+            'regular_price' => 450,
+            'stock_quantity' => 5,
+            'save_action' => 'save_and_new',
+            'return_to' => '/admin/products?category='.$category->id,
+        ])->assertRedirect(route('admin.products.create', ['return_to' => '/admin/products?category='.$category->id]));
+
+        $created = Product::where('name', 'Add Only Item')->firstOrFail();
+        $editOnly = User::factory()->create(['role' => 'staff', 'permissions' => ['products.edit']]);
+        $this->actingAs($editOnly)->get('/admin/products/'.$created->id.'/edit')
+            ->assertOk()->assertInertia(fn (Assert $page) => $page->where('canDelete', false));
+    }
+
+    public function test_variable_product_saves_all_variant_groups_cleanly(): void
+    {
+        $category = Category::create(['name' => 'Apparel', 'slug' => 'apparel']);
+        $this->post('/admin/products', [
+            'category_id' => $category->id,
+            'name' => 'Hoodie',
+            'regular_price' => 950,
+            'product_type' => 'variable',
+            'stock_quantity' => 12,
+            'color_variants' => [['value' => 'Charcoal', 'color_code' => '#333333', 'price_delta' => 50, 'stock' => 7]],
+            'size_variants' => [['value' => 'XL', 'price_delta' => 0, 'stock' => 5]],
+            'custom_variant_groups' => [['name' => 'Edition', 'options' => [['value' => 'Winter', 'price_delta' => 100, 'stock' => 3]]]],
+        ])->assertSessionHasNoErrors();
+
+        $product = Product::where('name', 'Hoodie')->with('variants')->firstOrFail();
+        $this->assertSame(12, (int) $product->stock_quantity);
+        $this->assertCount(3, $product->variants);
+        $this->assertSame(['Color:Charcoal', 'Size:XL', 'Edition:Winter'], $product->variants->map(fn ($v) => $v->type.':'.$v->value)->all());
+    }
 }

@@ -252,4 +252,65 @@ class InventoryWorkflowTest extends TestCase
     {
         return [[['quantity' => 1.5], 'quantity'], [['quantity' => 0], 'quantity'], [['quantity' => -1], 'quantity'], [['quantity' => 4294967296], 'quantity'], [['reason' => ''], 'reason'], [['items' => []], 'items']];
     }
+
+    public function test_inventory_exposes_granular_module_capabilities(): void
+    {
+        $viewer = User::factory()->create(['role' => 'inventory', 'permissions' => ['inventory.view']]);
+        $this->actingAs($viewer)->get('/admin/inventory')->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('can_adjust', false)
+            ->where('can_resume', false)
+            ->where('can_export', false)
+            ->where('can_view_history', false)
+            ->where('can_add_product', false)
+            ->where('can_edit_product', false)
+            ->where('can_toggle_sourcing', false));
+
+        $warehouseOnly = User::factory()->create(['role' => 'inventory', 'permissions' => ['inventory.view', 'inventory.edit']]);
+        $this->actingAs($warehouseOnly)->get('/admin/inventory')->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('can_adjust', true)
+            ->where('can_resume', false)
+            ->where('can_toggle_sourcing', false)
+            ->where('can_add_product', false)
+            ->where('can_edit_product', false));
+    }
+
+    public function test_inventory_supports_category_hierarchy_sync_state_demand_and_variant_search(): void
+    {
+        $root = Category::create(['name' => 'Apparel', 'slug' => 'apparel', 'is_active' => true]);
+        $child = Category::create(['name' => 'Jackets', 'slug' => 'jackets', 'parent_id' => $root->id, 'is_active' => true]);
+        $direct = Product::create(['name' => 'Direct Root Tee', 'slug' => 'direct-root-tee', 'category_id' => $root->id, 'regular_price' => 300, 'stock_quantity' => 8, 'is_published' => true]);
+        $nested = Product::create(['name' => 'Winter Parka', 'slug' => 'winter-parka', 'sku' => 'PRK-1', 'category_id' => $child->id, 'regular_price' => 1500, 'stock_quantity' => 0, 'allow_backorder' => true, 'is_published' => true]);
+        $nested->variants()->create(['type' => 'Color', 'value' => 'Mustard', 'stock' => 2]);
+
+        $order = \App\Models\Order::factory()->create(['status' => 'pending']);
+        $order->items()->create(['product_id' => $nested->id, 'product_name' => $nested->name, 'quantity' => 4, 'reserved_stock_quantity' => 1, 'sourcing_required' => true, 'unit_price' => 1500, 'line_total' => 6000]);
+
+        $paused = $this->product(['name' => 'Paused Supplier Item', 'category_id' => $root->id]);
+        $source = $this->supplierSource($paused);
+        $source->productLink->update(['field_sync_rules' => ['stock' => false]]);
+
+        $this->get('/admin/inventory?category='.$root->id)
+            ->assertOk()->assertInertia(fn (AssertableInertia $page) => $page->where('products.total', 3));
+
+        $this->get('/admin/inventory?category='.$root->id.'&category_scope=direct')
+            ->assertOk()->assertInertia(fn (AssertableInertia $page) => $page->where('products.total', 2));
+
+        $this->get('/admin/inventory?category='.$root->id.'&exclude_category='.$child->id)
+            ->assertOk()->assertInertia(fn (AssertableInertia $page) => $page->where('products.total', 2));
+
+        $this->get('/admin/inventory?q=Mustard')
+            ->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
+                ->has('products.data', 1)
+                ->where('products.data.0.id', $nested->id)
+                ->where('products.data.0.awaiting_sourcing_units', 3)
+                ->where('products.data.0.variant_stocks.0.value', 'Mustard'));
+
+        $this->get('/admin/inventory?demand=awaiting_sourcing')
+            ->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
+                ->has('products.data', 1)->where('products.data.0.id', $nested->id));
+
+        $this->get('/admin/inventory?sync_state=paused')
+            ->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
+                ->has('products.data', 1)->where('products.data.0.id', $paused->id));
+    }
 }

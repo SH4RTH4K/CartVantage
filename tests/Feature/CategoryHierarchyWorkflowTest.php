@@ -183,4 +183,47 @@ class CategoryHierarchyWorkflowTest extends TestCase
         $this->assertFalse($options[0]['hierarchy_valid']);
         $this->assertSame([], Category::storefrontMenuTree());
     }
+
+    public function test_categories_search_filters_toggle_menu_bulk_save_and_new_and_rbac(): void
+    {
+        [$root, $child, $leaf] = $this->tree();
+        $leaf->update(['is_active' => false, 'show_in_menu' => false]);
+        $other = Category::create(['name' => 'Sports', 'slug' => 'sports', 'is_active' => true, 'show_in_menu' => true]);
+        $this->product($other);
+
+        $viewOnly = User::factory()->create(['role' => 'staff', 'permissions' => ['categories.view']]);
+        $this->actingAs($viewOnly)->get('/admin/categories')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('canAdd', false)
+                ->where('canEdit', false)
+                ->where('canDelete', false)
+                ->where('canReorder', false)
+                ->where('canViewProducts', false)
+                ->where('summary.total', 4)
+                ->where('summary.roots', 2)
+                ->where('summary.active', 3)
+                ->where('summary.hidden', 1)
+                ->where('summary.empty', 3));
+
+        $this->patch('/admin/categories/'.$leaf->id.'/toggle', ['is_active' => true])->assertForbidden();
+        $this->post('/admin/categories/bulk', ['ids' => [$leaf->id], 'bulk_action' => 'show_in_menu'])->assertForbidden();
+
+        $editor = User::factory()->create(['role' => 'staff', 'permissions' => ['categories.view', 'categories.edit']]);
+        $this->actingAs($editor)->get('/admin/categories/'.$leaf->id.'/edit')
+            ->assertOk()->assertInertia(fn (Assert $page) => $page->where('canDelete', false));
+        $this->patch('/admin/categories/'.$leaf->id.'/toggle', ['is_active' => true])->assertSessionHasNoErrors();
+        $this->assertTrue($leaf->fresh()->is_active);
+        $this->post('/admin/categories/bulk', ['ids' => [$leaf->id], 'bulk_action' => 'show_in_menu'])->assertSessionHasNoErrors();
+        $this->assertTrue($leaf->fresh()->show_in_menu);
+
+        $this->admin();
+        $this->get('/admin/categories?q=Earbuds')->assertOk()->assertInertia(fn (Assert $page) => $page->has('categories', 1)->where('categories.0.id', $leaf->id));
+        $this->get('/admin/categories?depth=2')->assertOk()->assertInertia(fn (Assert $page) => $page->has('categories', 1)->where('categories.0.id', $child->id));
+        $this->get('/admin/categories?root_id='.$root->id.'&products=empty')->assertOk()->assertInertia(fn (Assert $page) => $page->has('categories', 3));
+        $this->get('/admin/categories?sort=products_desc')->assertOk()->assertInertia(fn (Assert $page) => $page->where('categories.0.id', $other->id));
+
+        $this->post('/admin/categories', ['name' => 'Batch Sub', 'parent_id' => $root->id, 'save_action' => 'save_and_new', 'is_active' => true, 'show_in_menu' => true])
+            ->assertRedirect(route('admin.categories.create', ['parent_id' => $root->id]));
+    }
 }

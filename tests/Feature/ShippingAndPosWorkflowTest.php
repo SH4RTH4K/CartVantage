@@ -215,4 +215,116 @@ class ShippingAndPosWorkflowTest extends TestCase
         $this->assertSame(1000.0, (float) $recoveredOrder->subtotal);
         $this->assertSame(1, $variant->fresh()->stock);
     }
+
+    public function test_admin_order_create_supports_card_bank_other_payments_and_filters(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $category = Category::create(['name' => 'POS Gear', 'slug' => 'pos-gear', 'is_active' => true]);
+        $product = Product::create([
+            'category_id' => $category->id,
+            'name' => 'Thermal Receipt Printer',
+            'sku' => 'TRP-100',
+            'regular_price' => 3500,
+            'stock_quantity' => 20,
+            'is_published' => true,
+        ]);
+
+        // Create page exposes centralized paymentMethods including card, bank, other
+        $this->actingAs($admin)
+            ->get('/admin/orders/create')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Admin/Orders/Create')
+                ->where('paymentMethods.card', 'Card (POS / Bank Card)')
+                ->where('paymentMethods.bank', 'Bank Transfer')
+                ->where('paymentMethods.other', 'Other'));
+
+        // Exact SKU search puts exact match first
+        $this->actingAs($admin)
+            ->getJson('/admin/orders/product-search?q=TRP-100')
+            ->assertOk()
+            ->assertJsonPath('0.sku', 'TRP-100');
+
+        // 1. Card payment with stay_invoice + processing status + sender/auth metadata
+        $cardResponse = $this->actingAs($admin)
+            ->from('/admin/orders/create')
+            ->post('/admin/orders', [
+                'customer_name' => 'Counter Buyer',
+                'customer_phone' => '01711112222',
+                'shipping_zone' => 'pickup',
+                'payment_method' => 'card',
+                'payment_txn_id' => 'AUTH-4821',
+                'payment_sender_number' => 'Visa *4242',
+                'status' => 'processing',
+                'after_action' => 'stay_invoice',
+                'items' => [['product_id' => $product->id, 'qty' => 1]],
+            ]);
+
+        $cardOrder = Order::latest('id')->firstOrFail();
+        $cardResponse
+            ->assertRedirect('/admin/orders/create')
+            ->assertSessionHas('created_order.order_number', $cardOrder->order_number)
+            ->assertSessionHas('created_order.open_invoice', true);
+        $this->assertSame('card', $cardOrder->payment_method);
+        $this->assertSame('Card (POS / Bank Card)', $cardOrder->paymentMethodLabel());
+        $this->assertSame('verified', $cardOrder->payment_status);
+        $this->assertSame('processing', $cardOrder->status);
+        $this->assertSame('AUTH-4821', $cardOrder->payment_txn_id);
+        $this->assertSame('Visa *4242', $cardOrder->payment_sender_number);
+
+        // 2. Bank Transfer defaults to pending verification if omitted
+        $this->actingAs($admin)->post('/admin/orders', [
+            'customer_name' => 'Corporate Client',
+            'customer_phone' => '01711113333',
+            'shipping_address' => 'Banani, Dhaka',
+            'city' => 'Dhaka',
+            'shipping_zone' => 'inside_dhaka',
+            'payment_method' => 'bank',
+            'payment_txn_id' => 'FT261130001',
+            'payment_sender_number' => 'BRAC *7890',
+            'items' => [['product_id' => $product->id, 'qty' => 1]],
+        ])->assertRedirect(route('admin.orders.index'));
+
+        $bankOrder = Order::latest('id')->firstOrFail();
+        $this->assertSame('bank', $bankOrder->payment_method);
+        $this->assertSame('Bank Transfer', $bankOrder->paymentMethodLabel());
+        $this->assertSame('pending', $bankOrder->payment_status);
+
+        // 3. Other payment method
+        $this->actingAs($admin)->post('/admin/orders', [
+            'customer_name' => 'Walk-in Voucher',
+            'customer_phone' => '01711114444',
+            'shipping_zone' => 'pickup',
+            'payment_method' => 'other',
+            'payment_status' => 'verified',
+            'payment_txn_id' => 'VOUCHER-99',
+            'payment_sender_number' => 'Store Credit',
+            'items' => [['product_id' => $product->id, 'qty' => 1]],
+        ])->assertRedirect(route('admin.orders.index'));
+
+        $otherOrder = Order::latest('id')->firstOrFail();
+        $this->assertSame('other', $otherOrder->payment_method);
+        $this->assertSame('Other', $otherOrder->paymentMethodLabel());
+        $this->assertSame('verified', $otherOrder->payment_status);
+
+        // Orders list filters accurately by card & bank & exposes paymentMethods
+        $this->actingAs($admin)
+            ->get('/admin/orders?method=card')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('method', 'card')
+                ->where('paymentMethods.card', 'Card (POS / Bank Card)')
+                ->has('orders.data', 1)
+                ->where('orders.data.0.order_number', $cardOrder->order_number));
+
+        // Analytics report maps card, bank, other labels cleanly
+        $this->actingAs($admin)
+            ->get('/admin/analytics')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Admin/Analytics')
+                ->where('paymentMethods', fn ($methods) => collect($methods)->firstWhere('method', 'card')['label'] === 'Card (POS / Bank Card)'
+                    && collect($methods)->firstWhere('method', 'bank')['label'] === 'Bank Transfer'
+                    && collect($methods)->firstWhere('method', 'other')['label'] === 'Other'));
+    }
 }

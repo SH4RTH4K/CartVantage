@@ -198,3 +198,43 @@ test('read-only inventory has no sourcing or selection controls', async () => {
     assert.match(JSON.stringify(app.renderer.toJSON()), /Current stock/);
   } finally { await app.close(); }
 });
+
+test('inventory gates Stock history, Export CSV, Add product, Edit link, Sourcing, and Resume sync by permissions and renders demand & variant breakdown', async () => {
+  const gated = await mount({
+    can_adjust: true,
+    can_resume: false,
+    can_export: false,
+    can_view_history: false,
+    can_add_product: false,
+    can_edit_product: false,
+    can_toggle_sourcing: false,
+    products: {
+      ...defaults.products,
+      data: [{
+        ...clock,
+        can_resume_sync: true,
+        awaiting_sourcing_units: 5,
+        variant_stocks: [{ id: 1, type: 'Size', value: 'XL', stock: 0 }],
+      }],
+    },
+    sync_state: 'paused',
+  });
+  try {
+    const anchors = gated.renderer.root.findAllByType('a').map(link => link.props.href);
+    assert.equal(anchors.includes('/admin/inventory/history'), false);
+    assert.equal(anchors.some(href => String(href).startsWith('/admin/inventory/export')), false);
+    assert.equal(anchors.includes('/admin/products/create'), false);
+    assert.equal(anchors.includes(`/admin/products/${clock.id}/edit`), false);
+    assert.equal(gated.button('History'), undefined);
+    assert.equal(gated.button('Resume supplier sync'), undefined);
+
+    await gated.select('Clock');
+    assert.ok(gated.button('Adjust selected stock'));
+    assert.equal(gated.button('Enable sourcing'), undefined);
+
+    const html = JSON.stringify(gated.renderer.toJSON());
+    assert.match(html, /Awaiting sourcing orders: 5 units/);
+    assert.match(html, /Variant stock/);
+    assert.match(html, /Sync: paused/);
+  } finally { await gated.close(); }
+});

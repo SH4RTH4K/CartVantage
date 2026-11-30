@@ -99,3 +99,23 @@ test('category links prefetch on hover with short-lived data and dismiss the dro
     assert.equal(app.renderer.root.findByType('button').props['aria-expanded'], false);
   } finally { await app.close(); }
 });
+
+test('category picker quick search locates deep branches while keeping 3 cascading selects', async () => {
+  const enriched = [
+    { ...options[0], label: 'Electronics' },
+    { ...options[1], label: 'Electronics / Audio' },
+    { ...options[2], label: 'Electronics / Audio / Earbuds' },
+    { ...options[3], label: 'Home' },
+  ];
+  const changes = [];
+  const app = await mount('CategoryPicker', { categories: enriched, value: '', onChange: value => changes.push(value) });
+  try {
+    assert.equal(app.renderer.root.findAllByType('select').length, 3);
+    const search = app.renderer.root.findByProps({ 'aria-label': 'Quick search categories' });
+    await act(async () => search.props.onChange({ target: { value: 'Earbuds' } }));
+    const match = app.renderer.root.findAllByType('button').find(btn => btn.children.join('').includes('Electronics / Audio / Earbuds'));
+    assert.ok(match);
+    await act(async () => match.props.onClick());
+    assert.equal(changes.pop(), '3');
+  } finally { await app.close(); }
+});

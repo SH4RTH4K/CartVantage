@@ -155,4 +155,73 @@ class SupplierInventoryTrackingTest extends TestCase
         $this->post('/admin/inventory/'.$product->id.'/resume-sync')->assertSessionHasErrors('stock_sync');
         $this->assertTrue($link->fresh()->field_sync_rules['stock']);
     }
+
+    public function test_stock_history_enforces_rbac_calculates_summary_and_resolves_order_links(): void
+    {
+        $product = $this->product(['stock_quantity' => 20]);
+        $order = \App\Models\Order::factory()->create(['status' => 'pending', 'order_number' => 'ORD-HIST9']);
+        $item = $order->items()->create(['product_id' => $product->id, 'product_name' => $product->name, 'quantity' => 3, 'unit_price' => 100, 'line_total' => 300]);
+        app(InventoryStockService::class)->reserveOrderStock(auth()->user(), $product, $order, $item);
+        $this->receive($product->fresh())->assertSessionHasNoErrors();
+
+        $viewOnly = User::factory()->create(['role' => 'staff', 'permissions' => ['stock_history.view']]);
+        $this->actingAs($viewOnly)->get('/admin/inventory/history')
+            ->assertOk()
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->where('can_export', false)
+                ->where('can_view_inventory', false)
+                ->where('can_edit_product', false)
+                ->where('can_view_orders', false)
+                ->where('summary.total', 2)
+                ->where('summary.units_in', 5)
+                ->where('summary.units_out', 3)
+                ->where('summary.net_change', 2)
+                ->where('movements.data.1.order_number', 'ORD-HIST9')
+                ->where('movements.data.1.order_id', $order->id));
+
+        $this->get('/admin/inventory/history/export')->assertForbidden();
+
+        $exporter = User::factory()->create(['role' => 'staff', 'permissions' => ['stock_history.view', 'stock_history.execute']]);
+        $csv = $this->actingAs($exporter)->get('/admin/inventory/history/export')->assertOk()->streamedContent();
+        $this->assertStringContainsString('Supplier sync paused', $csv);
+        $this->assertStringContainsString('ORD-HIST9', $csv);
+    }
+
+    public function test_stock_history_supports_escaped_search_direction_actor_date_sync_paused_and_sort(): void
+    {
+        $supplier = $this->supplier('ledger');
+        $supplier->update(['supplier_code' => 'LDG-9']);
+        $alice = User::factory()->create(['name' => 'Alice Counter', 'role' => 'admin']);
+        $bob = User::factory()->create(['name' => 'Bob Picker', 'role' => 'admin']);
+
+        $first = $this->product(['name' => '50% Discount Mug', 'sku' => 'MUG-50', 'supplier_id' => $supplier->id, 'stock_quantity' => 10]);
+        $second = $this->product(['name' => 'Plain Bottle', 'sku' => 'BTL-1', 'stock_quantity' => 15]);
+        $external = DropshipSupplierProduct::create(['supplier_id' => $supplier->id, 'supplier_product_id' => 'ext-mug', 'name' => $first->name, 'currency' => 'BDT', 'raw_payload' => [], 'stock_qty' => 10, 'is_available' => true, 'fetched_at' => now()]);
+        DropshipProductLink::create(['supplier_product_row_id' => $external->id, 'product_id' => $first->id, 'product_created_by_integration' => true, 'sync_status' => 'active', 'field_sync_rules' => ['stock' => true]]);
+
+        $this->actingAs($alice);
+        $this->receive($first, ['quantity' => 8, 'reason' => 'Supplier batch restock', 'protect_supplier_stock' => true])->assertSessionHasNoErrors();
+        $this->actingAs($bob);
+        $this->post('/admin/inventory/adjust', [
+            'items' => [['product_id' => $second->id, 'expected_stock' => 15]],
+            'operation' => 'remove', 'quantity' => 4, 'movement_type' => 'damaged', 'reason' => 'Damaged in transit', 'protect_supplier_stock' => false,
+        ])->assertSessionHasNoErrors();
+        $this->post('/admin/inventory/'.$first->id.'/resume-sync')->assertSessionHasNoErrors();
+
+        $targetId = InventoryAdjustment::where('product_id', $first->id)->orderBy('id')->firstOrFail()->id;
+        $today = now('Asia/Dhaka')->format('Y-m-d');
+
+        $this->get('/admin/inventory/history?q='.urlencode('50% Alice'))->assertOk()
+            ->assertInertia(fn (AssertableInertia $page) => $page->has('movements.data', 1)->where('movements.data.0.id', $targetId));
+        $this->get('/admin/inventory/history?q='.urlencode('#'.$targetId))->assertOk()
+            ->assertInertia(fn (AssertableInertia $page) => $page->has('movements.data', 1));
+        $this->get('/admin/inventory/history?direction=out')->assertOk()
+            ->assertInertia(fn (AssertableInertia $page) => $page->has('movements.data', 1)->where('movements.data.0.change', -4));
+        $this->get('/admin/inventory/history?sync_paused=1')->assertOk()
+            ->assertInertia(fn (AssertableInertia $page) => $page->has('movements.data', 1)->where('movements.data.0.supplier_sync_paused', true));
+        $this->get('/admin/inventory/history?movement_type=sync_resume')->assertOk()
+            ->assertInertia(fn (AssertableInertia $page) => $page->has('movements.data', 1)->where('movements.data.0.operation', 'sync_resume'));
+        $this->get('/admin/inventory/history?actor='.$bob->id.'&product_id='.$second->id.'&date_from='.$today.'&date_to='.$today.'&order=largest_drop&per_page=50')->assertOk()
+            ->assertInertia(fn (AssertableInertia $page) => $page->has('movements.data', 1)->where('per_page', 50));
+    }
 }

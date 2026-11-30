@@ -29,13 +29,14 @@ const product = { id: 9, name: 'Test Clock', sku: 'TEST-9', slug: 'clock', regul
 
 function context(settings = {}) {
   const ctx = vm.createContext({ React, useState, useEffect, useMemo, useRef, useForm, router, URLSearchParams,
-    orderQuantityLimit, productAvailability, requiresSourcing, sourcingMessage, money: value => `BDT ${value}`, imageUrl: () => '', whatsappNumber: () => '',
+    orderQuantityLimit, productAvailability, requiresSourcing, sourcingMessage, money: value => `BDT ${value}`, imageUrl: () => '', whatsappNumber: () => '', isValidBdMobile: () => true,
     usePage: () => ({ props: { app: { settings }, cartItems: [] } }),
     Head: () => null, StorefrontLayout: ({ children }) => React.createElement('main', {}, children),
     AdminLayout: ({ children }) => React.createElement('main', {}, children),
     Link: ({ children, ...props }) => React.createElement('a', props, children),
     ProductRating: () => null, ProductCard: () => null, CodOrderModal: () => null, PulseHeart: () => null,
     trackViewItem() {}, trackAddToCart() {}, localStorage: { getItem: () => null },
+    setTimeout: () => 0, clearTimeout: () => {},
     window: { addEventListener() {}, removeEventListener() {}, location: { origin: 'http://localhost', pathname: '/product/clock' } },
   });
   vm.runInContext(availabilityCode, ctx);
@@ -48,7 +49,8 @@ test('sourcing availability hides quantities at zero and positive stock while no
   const render = value => renderToStaticMarkup(React.createElement(ctx.Component, { product: value, showMessage: true }));
   assert.match(render(product), /Available to order/);
   assert.match(render(product), /We source this item after receiving your order/);
-  assert.doesNotMatch(render({ ...product, stock_quantity: 12345 }), /12,345|12345/);
+  assert.match(render({ ...product, stock_quantity: 12345 }), /In Stock: 12,345/);
+  assert.doesNotMatch(render({ ...product, stock_quantity: 12345 }), /Available to order/);
   assert.doesNotMatch(render({ ...product, stock_quantity: 12345 }), /We source this item/);
   assert.equal(requiresSourcing({ ...product, stock_quantity: 1 }, 2), true);
   assert.match(render({ ...product, allow_backorder: false, stock_quantity: 8 }), /In Stock: 8/);

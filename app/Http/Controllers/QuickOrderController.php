@@ -8,9 +8,12 @@ use App\Models\Product;
 use App\Services\CouponService;
 use App\Services\FakeOrderGuardService;
 use App\Services\InventoryStockService;
+use App\Services\MetaConversionsApiService;
+use App\Support\BdPhoneValidator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
@@ -19,6 +22,7 @@ class QuickOrderController extends Controller
     public function __construct(
         private CouponService $coupons,
         private FakeOrderGuardService $fraudGuard,
+        private MetaConversionsApiService $metaConversions,
     ) {}
 
     public function store(Request $request)
@@ -35,13 +39,15 @@ class QuickOrderController extends Controller
             'delivery_note' => ['nullable', 'string', 'max:500'],
         ]);
 
-        // ─── Basic phone format check ─────────────────────────────────────────
+        // ─── Phone validation & normalization ─────────────────────────────────
         $rawPhone = trim((string) ($validated['customer_phone'] ?? ''));
-        if (! preg_match('/^[\+\d][\d\s\-]{7,19}$/', $rawPhone)) {
+        if (! BdPhoneValidator::isValid($rawPhone)) {
             return response()->json(['errors' => [
-                'customer_phone' => 'একটি সঠিক ফোন নম্বর দিন। বাংলাদেশী নম্বর হতে হবে (যেমন: 01712345678)।',
+                'customer_phone' => 'Enter a valid Bangladesh mobile number (01XXXXXXXXX).',
             ]], 422);
         }
+        $validated['customer_phone'] = BdPhoneValidator::normalize($rawPhone);
+        $rawPhone = $validated['customer_phone'];
 
         // ─── Fake Order Guard ─────────────────────────────────────────────────
         $blockError = $this->fraudGuard->check($request, $rawPhone);
@@ -96,9 +102,9 @@ class QuickOrderController extends Controller
         $total = $taxable + $shipping + $tax;
 
         // ─── Stock check ──────────────────────────────────────────────────────
-        if (! $product->canOrderQuantity($qty)) {
+        if (! $product->canOrderQuantityForVariant($qty, $variant)) {
             return response()->json(['errors' => [
-                'form' => "দুঃখিত, এই পণ্যের স্টকে মাত্র {$product->availableStockQuantity()}টি আছে।",
+                'form' => "দুঃখিত, এই পণ্যের স্টকে মাত্র {$product->availableStockForVariant($variant)}টি আছে।",
             ]], 422);
         }
 
@@ -106,11 +112,11 @@ class QuickOrderController extends Controller
         try {
             $order = DB::transaction(function () use (
                 $validated, $product, $price, $qty, $subtotal, $discount,
-                $shipping, $tax, $total, $coupon, $clientIp, $deviceHash, $request, $shippingZone
+                $shipping, $tax, $total, $coupon, $clientIp, $deviceHash, $request, $shippingZone, $variant
             ) {
                 $product = Product::published()->whereKey($product->id)->lockForUpdate()->firstOrFail();
-                if (! $product->canOrderQuantity($qty)) {
-                    throw new \RuntimeException("দুঃখিত, এই পণ্যের স্টকে মাত্র {$product->availableStockQuantity()}টি আছে।");
+                if (! $product->canOrderQuantityForVariant($qty, $variant)) {
+                    throw new \RuntimeException("দুঃখিত, এই পণ্যের স্টকে মাত্র {$product->availableStockForVariant($variant)}টি আছে।");
                 }
 
                 $order = Order::create([
@@ -162,8 +168,16 @@ class QuickOrderController extends Controller
             return response()->json(['errors' => ['form' => $e->getMessage()]], 422);
         }
 
-        // Emails
+        // Emails & Conversions API
         $order->load('items');
+        try {
+            $this->metaConversions->sendPurchase($order, $request);
+        } catch (\Throwable $exception) {
+            Log::warning('Meta CAPI Purchase processing failed on quick order.', [
+                'order_id' => $order->getKey(),
+                'exception' => get_class($exception),
+            ]);
+        }
         send_order_email($order, 'emails.order_placed', 'Order received — '.$order->order_number.' | '.site_name());
         send_admin_order_alert($order);
 

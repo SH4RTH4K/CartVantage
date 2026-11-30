@@ -187,9 +187,10 @@ class CheckoutController extends Controller
 
                 foreach ($items as $item) {
                     $product = Product::where('id', $item->product_id)->lockForUpdate()->first();
-                    if (! $product || ! $product->is_published || ! $product->canOrderQuantity((int) $item->qty)) {
+                    $itemVariant = is_string($item->variant ?? null) ? $item->variant : null;
+                    if (! $product || ! $product->is_published || ! $product->canOrderQuantityForVariant((int) $item->qty, $itemVariant)) {
                         $name = $product ? "\"{$product->name}\"" : "\"{$item->name}\"";
-                        $avail = $product ? $product->availableStockQuantity() : 0;
+                        $avail = $product ? $product->availableStockForVariant($itemVariant) : 0;
                         throw new \RuntimeException("{$name} only has {$avail} in stock. Please update your cart.");
                     }
 

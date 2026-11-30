@@ -73,7 +73,8 @@ class BulkProductSourcingTest extends TestCase
         $this->assertSame($ledgerBefore, InventoryAdjustment::orderBy('id')->get()->map->getRawOriginal()->all());
         $this->assertNull(Cache::get('sitemap_urls_v2'));
         $this->assertSame($enabled, $waiting->fresh()->can_order);
-        $this->assertSame($enabled, $stocked->fresh()->hide_stock_quantity);
+        $this->assertSame($enabled, $waiting->fresh()->hide_stock_quantity);
+        $this->assertFalse($stocked->fresh()->hide_stock_quantity);
     }
 
     public static function sourcingActions(): array

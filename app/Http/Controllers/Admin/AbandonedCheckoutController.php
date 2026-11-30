@@ -112,13 +112,14 @@ class AbandonedCheckoutController extends Controller
                 }
 
                 if ($product) {
-                    if (! $product->canOrderQuantity($qty)) {
-                        throw ValidationException::withMessages(['items' => "{$product->name} only has {$product->availableStockQuantity()} in stock."]);
+                    $variant = isset($item['variant']) && is_string($item['variant']) && trim($item['variant']) !== ''
+                        ? trim($item['variant'])
+                        : null;
+                    if (! $product->canOrderQuantityForVariant($qty, $variant)) {
+                        throw ValidationException::withMessages(['items' => "{$product->name} only has {$product->availableStockForVariant($variant)} in stock."]);
                     }
 
-                    $unitPrice = isset($item['price']) && (float) $item['price'] > 0
-                        ? (float) $item['price']
-                        : (float) ($product->sale_price > 0 ? $product->sale_price : $product->regular_price);
+                    $unitPrice = $product->unitPriceForVariant($variant);
                     $lineTotal = $unitPrice * $qty;
                     $subtotal += $lineTotal;
 
@@ -126,6 +127,7 @@ class AbandonedCheckoutController extends Controller
                         'product_id' => $product->id,
                         'product_name' => $product->name,
                         'image' => $product->primaryImage()?->path,
+                        'variant' => $variant,
                         'unit_price' => $unitPrice,
                         'quantity' => $qty,
                         'line_total' => $lineTotal,
@@ -202,6 +204,7 @@ class AbandonedCheckoutController extends Controller
                     'product_id' => $itemData['product_id'],
                     'product_name' => $itemData['product_name'],
                     'image' => $itemData['image'],
+                    'variant' => $itemData['variant'] ?? null,
                     'unit_price' => $itemData['unit_price'],
                     'quantity' => $itemData['quantity'],
                     'line_total' => $itemData['line_total'],

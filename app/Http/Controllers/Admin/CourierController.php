@@ -56,7 +56,7 @@ class CourierController extends Controller
             'item_weight' => $validated['item_weight'] ?? 0.5,
             'item_quantity' => $order->items->sum('quantity'),
             'item_description' => $order->items->map(fn ($i) => "{$i->product_name} x{$i->quantity}")->join(', '),
-            'note' => $validated['note'] ?? $order->note ?? null,
+            'note' => $validated['note'] ?? $order->delivery_note ?? null,
         ];
 
         // BUG-1: Catch courier API errors and return structured JSON instead of HTML 500

@@ -9,6 +9,7 @@ use App\Models\InventoryAdjustment;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
+use App\Models\ProductVariant;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -94,6 +95,26 @@ class InventoryStockService
             }
             $localReserved = min($quantity, $localBefore);
             $standardReserved = $quantity - $localReserved;
+            $reservedVariantQuantities = [];
+
+            if ($item->variant && $product->tracksVariantStock()) {
+                $variantIds = $product->resolveSelectedVariants($item->variant)->pluck('id')->all();
+                if ($variantIds !== []) {
+                    $lockedVariants = ProductVariant::whereIn('id', $variantIds)->orderBy('id')->lockForUpdate()->get();
+                    foreach ($lockedVariants as $variantModel) {
+                        $variantAvail = max(0, (int) $variantModel->stock);
+                        if (! $allowPartial && ! $product->allow_backorder && (int) $item->quantity > $variantAvail) {
+                            throw new \RuntimeException("{$product->name} ({$variantModel->value}) only has {$variantAvail} in stock.");
+                        }
+                        $take = min($quantity, $variantAvail);
+                        if ($take > 0) {
+                            $variantModel->decrement('stock', $take);
+                            $reservedVariantQuantities[(string) $variantModel->id] = $take;
+                        }
+                    }
+                }
+            }
+
             if ($standardReserved > 0) {
                 $product->decrement('stock_quantity', $standardReserved);
             }
@@ -103,6 +124,7 @@ class InventoryStockService
             $item->forceFill([
                 'reserved_stock_quantity' => $quantity,
                 'reserved_sourced_quantity' => $localReserved,
+                'reserved_variant_quantities' => $reservedVariantQuantities !== [] ? $reservedVariantQuantities : null,
                 'sourcing_required' => $product->allow_backorder && $quantity < (int) $item->quantity,
             ])->save();
             $this->record($actor, $product, 'remove', $before, $before - $standardReserved, $quantity > 0 ? 'Order stock reserved' : 'Order placed without reserved stock', false, [
@@ -192,6 +214,16 @@ class InventoryStockService
                     $this->record($actor, $product, 'add', $localBefore, $localBefore + $localQuantity, 'Locally received allocation released', false, [
                         'movement_type' => 'return_in', 'reference' => $reference.' / sourced', 'stock_scope' => 'local',
                     ]);
+                }
+                if (is_array($item->reserved_variant_quantities) && $item->reserved_variant_quantities !== []) {
+                    $variantIds = array_map('intval', array_keys($item->reserved_variant_quantities));
+                    $lockedVariants = ProductVariant::whereIn('id', $variantIds)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+                    foreach ($item->reserved_variant_quantities as $variantId => $reservedQty) {
+                        $variantModel = $lockedVariants->get((int) $variantId);
+                        if ($variantModel && (int) $reservedQty > 0) {
+                            $variantModel->increment('stock', (int) $reservedQty);
+                        }
+                    }
                 }
             }
         });

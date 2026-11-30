@@ -237,7 +237,12 @@ class ProductUrlTest extends TestCase
         $this->assertSame($product->meta_title, $xpath->evaluate('string(//meta[@property="og:title"]/@content)'));
         $generatedDescription = app(ProductMetaDescriptionService::class)->generate($product->load('category', 'variants'));
         $this->assertSame($generatedDescription, $xpath->evaluate('string(//meta[@name="description"]/@content)'));
-        $this->assertSame(image_url($imageUrl, $product->slug), $xpath->evaluate('string(//meta[@property="og:image"]/@content)'));
+        $primaryImage = $product->primaryImage();
+        $this->assertNotNull($primaryImage);
+        $this->assertSame(
+            route('storefront.image', ['kind' => 'product', 'id' => $primaryImage->id, 'width' => 1280]),
+            $xpath->evaluate('string(//meta[@property="og:image"]/@content)'),
+        );
         $this->assertSame('product', $xpath->evaluate('string(//meta[@property="og:type"]/@content)'));
     }
 

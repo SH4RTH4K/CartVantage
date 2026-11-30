@@ -185,10 +185,13 @@ class AnalyticsController extends Controller
         $chartData = [];
         $diffDays = $start->diffInDays($end);
 
+        $driver = DB::connection()->getDriverName();
+
         if ($range === 'today') {
+            $hourExpr = $driver === 'sqlite' ? "CAST(strftime('%H', created_at) AS INTEGER)" : 'HOUR(created_at)';
             $hourlyMetrics = Order::whereBetween('created_at', [$start, $end])
-                ->selectRaw('HOUR(created_at) as period_key, SUM(total) as revenue, COUNT(*) as orders, SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) as delivered', ['delivered'])
-                ->groupBy(DB::raw('HOUR(created_at)'))
+                ->selectRaw("{$hourExpr} as period_key, SUM(total) as revenue, COUNT(*) as orders, SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) as delivered", ['delivered'])
+                ->groupBy(DB::raw($hourExpr))
                 ->get()
                 ->keyBy('period_key');
 
@@ -224,16 +227,18 @@ class AnalyticsController extends Controller
             }
         } else {
             // Group by month/week for larger ranges (e.g. YTD, All time)
+            $monthExpr = $driver === 'sqlite' ? "strftime('%Y-%m', created_at)" : "DATE_FORMAT(created_at, '%Y-%m')";
             $ordersGrouped = Order::whereBetween('created_at', [$start, $end])
-                ->selectRaw("DATE_FORMAT(created_at, '%Y-%m') as m_key, DATE_FORMAT(created_at, '%b %Y') as label, SUM(total) as revenue, COUNT(*) as orders, SUM(CASE WHEN status = 'delivered' THEN 1 ELSE 0 END) as delivered")
-                ->groupBy('m_key', 'label')
+                ->selectRaw("{$monthExpr} as m_key, SUM(total) as revenue, COUNT(*) as orders, SUM(CASE WHEN status = 'delivered' THEN 1 ELSE 0 END) as delivered")
+                ->groupBy(DB::raw($monthExpr))
                 ->orderBy('m_key')
                 ->get();
 
             foreach ($ordersGrouped as $row) {
+                $label = Carbon::createFromFormat('Y-m', (string) $row->m_key)->format('M Y');
                 $chartData[] = [
-                    'label' => $row->label,
-                    'full_date' => $row->label,
+                    'label' => $label,
+                    'full_date' => $label,
                     'revenue' => (float) $row->revenue,
                     'orders' => (int) $row->orders,
                     'delivered' => (int) $row->delivered,

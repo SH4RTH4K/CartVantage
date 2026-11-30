@@ -52,12 +52,12 @@ class HtmlSanitizer
 
         $trimmed = trim($html);
         if ($trimmed === '') {
-            return $trimmed;
+            return $html;
         }
 
         // Preserve plain-text values untouched when no markup tags exist.
         if (! preg_match('/<[a-z\/!?]/i', $trimmed)) {
-            return $trimmed;
+            return $html;
         }
 
         $previousUseErrors = libxml_use_internal_errors(true);

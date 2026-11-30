@@ -59,6 +59,9 @@ class OptimizedImageCleanupTest extends TestCase
     public function test_recovery_trash_is_purged_only_after_retention_period(): void
     {
         $trashRoot = storage_path('app/private/optimized-image-trash');
+        if (is_dir($trashRoot)) {
+            File::deleteDirectory($trashRoot);
+        }
         $oldDirectory = $trashRoot.'/old-batch';
         $recentDirectory = $trashRoot.'/recent-batch';
         File::ensureDirectoryExists($oldDirectory, 0700);
@@ -88,6 +91,7 @@ class OptimizedImageCleanupTest extends TestCase
         $path = $directory.DIRECTORY_SEPARATOR.$filename;
         file_put_contents($path, 'orphan');
 
+        $batch = null;
         try {
             $this->post('/admin/system/optimized-images/delete', ['filenames' => [$filename]])
                 ->assertSessionHasNoErrors();
@@ -108,6 +112,10 @@ class OptimizedImageCleanupTest extends TestCase
             $this->assertFileDoesNotExist($trashPath);
         } finally {
             if (is_file($path)) unlink($path);
+            if ($batch) {
+                $batchDir = storage_path('app/private/optimized-image-trash/'.$batch);
+                if (is_dir($batchDir)) File::deleteDirectory($batchDir);
+            }
             foreach (glob(storage_path('app/private/optimized-image-trash/*/'.$filename)) ?: [] as $trashPath) {
                 if (is_file($trashPath)) unlink($trashPath);
                 $batchDirectory = dirname($trashPath);

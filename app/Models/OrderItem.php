@@ -13,6 +13,7 @@ class OrderItem extends Model
         'sourcing_required' => 'boolean',
         'reserved_stock_quantity' => 'integer',
         'reserved_sourced_quantity' => 'integer',
+        'reserved_variant_quantities' => 'array',
         'unit_price' => 'decimal:2',
         'unit_discount' => 'decimal:2',
         'line_total' => 'decimal:2',

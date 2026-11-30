@@ -7,15 +7,21 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
 use App\Services\FakeOrderGuardService;
+use App\Services\MetaConversionsApiService;
+use App\Support\BdPhoneValidator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 class LandingPageController extends Controller
 {
-    public function __construct(private FakeOrderGuardService $fraudGuard) {}
+    public function __construct(
+        private FakeOrderGuardService $fraudGuard,
+        private MetaConversionsApiService $metaConversions,
+    ) {}
 
     public function show(Request $request, string $slug)
     {
@@ -50,8 +56,8 @@ class LandingPageController extends Controller
         $page = LandingPage::with('product')->where('slug', $slug)->firstOrFail();
         $product = $page->product;
 
-        if (! $product) {
-            return $this->errorResponse($request, 'এই ক্যাম্পেইনের সাথে কোনো প্রোডাক্ট সংযুক্ত নেই।');
+        if (! $page->is_active || ! $product || ! $product->is_published) {
+            return $this->errorResponse($request, 'এই ক্যাম্পেইনের সাথে কোনো সক্রিয় প্রোডাক্ট সংযুক্ত নেই।');
         }
 
         $validated = $request->validate([
@@ -84,9 +90,11 @@ class LandingPageController extends Controller
         }
 
         $rawPhone = trim((string) ($validated['customer_phone'] ?? ''));
-        if (! preg_match('/^[\+\d][\d\s\-]{7,19}$/', $rawPhone)) {
-            return $this->errorResponse($request, 'একটি সঠিক বাংলাদেশী ফোন নম্বর দিন (যেমন: 01712345678)।', 'customer_phone');
+        if (! BdPhoneValidator::isValid($rawPhone)) {
+            return $this->errorResponse($request, 'Enter a valid Bangladesh mobile number (01XXXXXXXXX).', 'customer_phone');
         }
+        $validated['customer_phone'] = BdPhoneValidator::normalize($rawPhone);
+        $rawPhone = $validated['customer_phone'];
 
         $clientIp   = $request->ip();
         $userAgent  = $request->userAgent() ?? '';
@@ -178,9 +186,17 @@ class LandingPageController extends Controller
             return $this->errorResponse($request, 'অর্ডার প্রসেস করার সময় সমস্যা হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।');
         }
 
-        // Transactional alerts
+        // Transactional alerts & Conversions API
         try {
             $order->load('items');
+            try {
+                $this->metaConversions->sendPurchase($order, $request);
+            } catch (\Throwable $exception) {
+                Log::warning('Meta CAPI Purchase processing failed on landing page order.', [
+                    'order_id' => $order->getKey(),
+                    'exception' => get_class($exception),
+                ]);
+            }
             send_order_email($order, 'emails.order_placed', 'Order received — ' . $order->order_number . ' | ' . site_name());
             send_admin_order_alert($order);
         } catch (\Throwable) {}

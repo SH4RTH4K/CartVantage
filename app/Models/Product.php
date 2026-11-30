@@ -266,16 +266,20 @@ class Product extends Model
         return $pairs;
     }
 
-    /** Sum of price_delta for selected options (server-authoritative). */
-    public function variantPriceAdjustment(?string $variantLabel): float
+    /**
+     * Resolve matching ProductVariant models for a cart/storefront variant label.
+     *
+     * @return \Illuminate\Support\Collection<int, ProductVariant>
+     */
+    public function resolveSelectedVariants(?string $variantLabel): \Illuminate\Support\Collection
     {
         if ($variantLabel === null || trim($variantLabel) === '') {
-            return 0.0;
+            return collect();
         }
 
         $pairs = self::parseVariantSelection($variantLabel);
         if ($pairs === []) {
-            return 0.0;
+            return collect();
         }
 
         $variants = $this->relationLoaded('variants')
@@ -283,10 +287,10 @@ class Product extends Model
             : $this->variants()->get();
 
         if ($variants->isEmpty()) {
-            return 0.0;
+            return collect();
         }
 
-        $delta = 0.0;
+        $matched = collect();
         foreach ($pairs as $type => $value) {
             if (str_starts_with($type, '__val_')) {
                 $match = $variants->first(
@@ -298,18 +302,65 @@ class Product extends Model
                         && strcasecmp((string) $v->value, $value) === 0
                 );
                 if (! $match) {
-                    // Fallback to match just by value
                     $match = $variants->first(
                         fn (ProductVariant $v) => strcasecmp((string) $v->value, $value) === 0
                     );
                 }
             }
-            if ($match) {
-                $delta += (float) $match->price_delta;
+            if ($match && ! $matched->contains('id', $match->id)) {
+                $matched->push($match);
             }
         }
 
-        return $delta;
+        return $matched;
+    }
+
+    /** Whether per-variant stock limits are actively configured on this product. */
+    public function tracksVariantStock(): bool
+    {
+        $variants = $this->relationLoaded('variants')
+            ? $this->variants
+            : $this->variants()->get(['id', 'stock']);
+
+        return $variants->contains(fn (ProductVariant $v) => (int) $v->stock > 0);
+    }
+
+    /** Available stock considering selected variant limits when per-variant stock is tracked. */
+    public function availableStockForVariant(?string $variantLabel = null): int
+    {
+        $available = $this->availableStockQuantity();
+        if (! $this->tracksVariantStock()) {
+            return $available;
+        }
+
+        $selected = $this->resolveSelectedVariants($variantLabel);
+        if ($selected->isEmpty()) {
+            return $available;
+        }
+
+        $variantMin = $selected->min(fn (ProductVariant $v) => max(0, (int) $v->stock));
+
+        return min($available, (int) $variantMin);
+    }
+
+    public function canOrderQuantityForVariant(int $quantity, ?string $variantLabel = null): bool
+    {
+        if (! $this->canOrderQuantity($quantity)) {
+            return false;
+        }
+
+        if ($this->allow_backorder || ! $this->tracksVariantStock()) {
+            return true;
+        }
+
+        return $quantity <= $this->availableStockForVariant($variantLabel);
+    }
+
+    /** Sum of price_delta for selected options (server-authoritative). */
+    public function variantPriceAdjustment(?string $variantLabel): float
+    {
+        return (float) $this->resolveSelectedVariants($variantLabel)
+            ->sum(fn (ProductVariant $v) => (float) $v->price_delta);
     }
 
     /** Selling unit price for a selected variant combination. */

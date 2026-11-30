@@ -8,7 +8,7 @@ import { router } from '@inertiajs/react';
 import { transformWithOxc } from 'vite';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-globalThis.window = { showConfirm() {}, open() {} };
+globalThis.window = { showConfirm() {}, open() {}, setInterval: () => 0, clearInterval: () => {} };
 const segmentSource = (await readFile(new URL('../../resources/js/lib/orderSegments.js', import.meta.url), 'utf8')).replaceAll('export ', '');
 const customerSource = (await readFile(new URL('../../resources/js/lib/customerCrm.js', import.meta.url), 'utf8')).replaceAll('export ', '');
 

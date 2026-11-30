@@ -34,7 +34,7 @@ class CartController extends Controller
             : null;
         $inCart = $this->cart->qtyInCart($product->id, $variant);
 
-        if (! $product->canOrderQuantity(1)) {
+        if (! $product->canOrderQuantityForVariant(1, $variant)) {
             $message = "\"{$product->name}\" is out of stock.";
             if (! $request->header('X-Inertia') && ($request->wantsJson() || $request->ajax())) {
                 return response()->json(['ok' => false, 'message' => $message], 422);
@@ -43,8 +43,8 @@ class CartController extends Controller
             return back()->withInput()->withErrors(['cart' => $message])->with('error', $message);
         }
 
-        if (! $product->canOrderQuantity($inCart + $qty)) {
-            $message = "Only {$product->availableStockQuantity()} of \"{$product->name}\" available.";
+        if (! $product->canOrderQuantityForVariant($inCart + $qty, $variant)) {
+            $message = "Only {$product->availableStockForVariant($variant)} of \"{$product->name}\" available.";
             if (! $request->header('X-Inertia') && ($request->wantsJson() || $request->ajax())) {
                 return response()->json(['ok' => false, 'message' => $message], 422);
             }
@@ -81,8 +81,9 @@ class CartController extends Controller
         $line = $lines[$data['key']] ?? null;
         if ($line && (int) $data['qty'] > 0) {
             $product = Product::published()->find($line['product_id']);
-            if ($product && ! $product->canOrderQuantity((int) $data['qty'])) {
-                $message = "Only {$product->availableStockQuantity()} of \"{$product->name}\" available.";
+            $lineVariant = isset($line['variant']) && is_string($line['variant']) ? $line['variant'] : null;
+            if ($product && ! $product->canOrderQuantityForVariant((int) $data['qty'], $lineVariant)) {
+                $message = "Only {$product->availableStockForVariant($lineVariant)} of \"{$product->name}\" available.";
                 if (! $request->header('X-Inertia') && ($request->wantsJson() || $request->ajax())) {
                     return response()->json(['ok' => false, 'message' => $message], 422);
                 }
@@ -124,7 +125,7 @@ class CartController extends Controller
             ? trim((string) $data['variant'])
             : null;
 
-        if (! $product->canOrderQuantity(1)) {
+        if (! $product->canOrderQuantityForVariant(1, $variant)) {
             $message = "\"{$product->name}\" is out of stock.";
             if (! $request->header('X-Inertia') && ($request->wantsJson() || $request->ajax())) {
                 return response()->json(['ok' => false, 'message' => $message], 422);
@@ -133,8 +134,8 @@ class CartController extends Controller
             return back()->withInput()->withErrors(['cart' => $message])->with('error', $message);
         }
 
-        if (! $product->canOrderQuantity($qty)) {
-            $message = "Only {$product->availableStockQuantity()} of \"{$product->name}\" available.";
+        if (! $product->canOrderQuantityForVariant($qty, $variant)) {
+            $message = "Only {$product->availableStockForVariant($variant)} of \"{$product->name}\" available.";
             if (! $request->header('X-Inertia') && ($request->wantsJson() || $request->ajax())) {
                 return response()->json(['ok' => false, 'message' => $message], 422);
             }

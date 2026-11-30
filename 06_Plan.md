@@ -51,7 +51,7 @@ Based on inspecting the workspace root and existing architecture docs:
 ### Phase 2: Operational Readiness (cPanel / Production)
 - [ ] **Queue Worker Supervision:** Configure a persistent queue worker (`php artisan queue:work --tries=3`) or cron-managed queue runner before enabling automated dropshipping syncs or heavy background backups.
 - [ ] **Cron Scheduler:** Ensure `* * * * * cd /path/to/app && php artisan schedule:run >> /dev/null 2>&1` is active for daily DB backups (`02:00`), sitemaps (`03:00`), cache pruning (`03:15`), image cleanup/purge (`04:00`/`04:30`), and dropshipping syncs.
-- [ ] **CI Pipeline (Optional Enhancement):** Add a GitHub Actions workflow running `php artisan test`, `npm run test:components`, and `npm run build` on pull requests to `main`.
+- [x] **CI Pipeline:** Added `.github/workflows/ci.yml` running `composer validate`, `php artisan test`, `npm run test:components`, `npm run build`, and `public/hot` hygiene verification on push and pull requests to `main`.
 
 ### Phase 3: Feature & Architecture Evolution Guidelines
 - **Adding New Admin Endpoints:**
@@ -83,4 +83,5 @@ Based on inspecting the workspace root and existing architecture docs:
 - **P2 — Rebrand, Localization, UX & Hygiene:**
   - [x] Replace remaining `TAQI LIFE` / `SHARTHAK` / `Shopzy` hardcoded fallbacks with `CartVantage` / `site_name()` (`DES-01`) and unify EN/BN messages via `lang/{en,bn}/storefront.php` (`DES-02`).
   - [x] Replace `window.confirm()` in `Checkout.jsx` with an accessible inline confirmation dialog (`DES-03`), align invoice palette (`DES-04`), add CSP nonce to `welcome.blade.php` (`SEC-06` partial), and remove tracked `tmp/` + ignore `/tmp/` (`OPS-03`).
-  - [ ] Consolidate `app.css` / `landing.css` / `public/theme/css/*` tokens & eliminate `!important` overrides (`STY-01`, `STY-02`).
+  - [x] Clean up redundant `!important` overrides in `resources/css/app.css` and extract static inline styles in `About.jsx` / `Cart.jsx` while keeping active `template-1` / `template-2` & theme CSS variables intact (`STY-01`, `STY-02`).
+  - [x] Harden Hotjar CSP origins (`SEC-06`), DomPDF SSRF protection (`SEC-07`), contact attachment validation (`BIZ-04`), customer pre-dispatch cancellation (`BIZ-06`), and GitHub Actions CI (`OPS-04`).

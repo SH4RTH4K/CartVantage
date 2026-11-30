@@ -5,9 +5,13 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Order;
 use App\Models\Setting;
+use App\Services\Dropshipping\Security\SupplierImageUrlValidator;
+use Composer\CaBundle\CaBundle;
 use Dompdf\Dompdf;
 use Dompdf\Options;
+use GuzzleHttp\Handler\CurlHandler;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Http;
 use Throwable;
 
 class AdminInvoiceController extends Controller
@@ -36,16 +40,18 @@ class AdminInvoiceController extends Controller
 
         try {
             $options = new Options();
-            $options->setIsRemoteEnabled(true);
+            $options->setIsRemoteEnabled(false);
+            $options->setChroot([public_path(), storage_path('app/public')]);
             $options->setDefaultFont('DejaVu Sans');
 
             try {
                 $html = view('admin.orders.invoice', [
-                    'orders'    => collect([$order]),
-                    'store'     => $store,
-                    'isBulk'    => false,
-                    'isPdf'     => true,
-                    'printMode' => $printMode,
+                    'orders'           => collect([$order]),
+                    'store'            => $store,
+                    'isBulk'           => false,
+                    'isPdf'            => true,
+                    'printMode'        => $printMode,
+                    'pdfImageDataUris' => $this->buildPdfImageDataUris($order),
                 ])->render();
 
                 $output = $this->renderPdf($html, $options);
@@ -192,7 +198,7 @@ class AdminInvoiceController extends Controller
             $lineTotal = $item->effectiveLineTotal();
             $productName = e($item->product_name ?: ($item->product?->name ?? 'Product'));
             $productImage = $item->image ?: $item->product?->primaryImage()?->path;
-            $productImageUrl = $productImage ? e(image_url($productImage, $item->product_name ?: ($item->product?->name ?? 'Product'))) : null;
+            $productImageUrl = $productImage ? e($this->pdfImageDataUri($productImage) ?? '') : null;
             $image = $productImageUrl
                 ? '<img class="product-image" src="' . $productImageUrl . '" alt="' . $productName . '">'
                 : '<span class="image-box">Image</span>';
@@ -608,6 +614,45 @@ class AdminInvoiceController extends Controller
         ];
     }
 
+    /** @return array<int, string> */
+    private function buildPdfImageDataUris(Order $order): array
+    {
+        $uris = [];
+        foreach ($order->items as $item) {
+            $source = $item->image ?: $item->product?->primaryImage()?->path;
+            $dataUri = $this->pdfImageDataUri($source);
+            if ($dataUri !== null) {
+                $uris[$item->id] = $dataUri;
+            }
+        }
+
+        return $uris;
+    }
+
+    private function pdfImageDataUri(?string $source): ?string
+    {
+        if (! $source) {
+            return null;
+        }
+
+        $jpeg = $this->pdfJpegImage($source, 168);
+        if ($jpeg !== null) {
+            return 'data:image/jpeg;base64,' . base64_encode($jpeg['data']);
+        }
+
+        $bytes = $this->readPdfImageBytes($source);
+        if (! $bytes) {
+            return null;
+        }
+
+        $mime = (new \finfo(FILEINFO_MIME_TYPE))->buffer($bytes) ?: '';
+        if (! in_array($mime, ['image/jpeg', 'image/png', 'image/gif', 'image/webp'], true)) {
+            return null;
+        }
+
+        return 'data:' . $mime . ';base64,' . base64_encode($bytes);
+    }
+
     private function readPdfImageBytes(?string $source): ?string
     {
         $source = trim((string) $source);
@@ -616,29 +661,77 @@ class AdminInvoiceController extends Controller
         }
 
         $path = $this->localPathFromImageSource($source);
-        if ($path && is_file($path) && is_readable($path)) {
+        if ($path && is_file($path) && is_readable($path) && filesize($path) <= 5 * 1024 * 1024) {
             return file_get_contents($path) ?: null;
         }
 
-        if (str_starts_with($source, 'http://') || str_starts_with($source, 'https://')) {
-            $context = stream_context_create([
-                'http' => [
-                    'timeout' => 4,
-                    'user_agent' => (site_name() ?: 'CartVantage').' invoice PDF',
-                ],
-            ]);
-
-            return @file_get_contents($source, false, $context) ?: null;
+        if (str_starts_with($source, 'https://')) {
+            return $this->downloadValidatedRemoteImage($source);
         }
 
         return null;
     }
 
+    private function downloadValidatedRemoteImage(string $source): ?string
+    {
+        try {
+            $host = parse_url($source, PHP_URL_HOST);
+            if (! is_string($host) || $host === '') {
+                return null;
+            }
+
+            $validated = app(SupplierImageUrlValidator::class)->validate($source, [$host]);
+            $ips = array_map(
+                static fn (string $ip): string => str_contains($ip, ':') ? '[' . $ip . ']' : $ip,
+                $validated->resolvedIps,
+            );
+
+            $response = Http::withOptions([
+                'allow_redirects' => false,
+                'stream'          => true,
+                'handler'         => new CurlHandler(),
+                'verify'          => CaBundle::getBundledCaBundlePath(),
+                'curl'            => [CURLOPT_RESOLVE => [$validated->host . ':443:' . implode(',', $ips)]],
+                'progress'        => static function (int $total, int $received): void {
+                    if ($total > 5 * 1024 * 1024 || $received > 5 * 1024 * 1024) {
+                        throw new \RuntimeException('Invoice image exceeds size limit.');
+                    }
+                },
+            ])->connectTimeout(4)->timeout(6)->get($validated->url);
+
+            if (! $response->successful() || (int) $response->header('Content-Length') > 5 * 1024 * 1024) {
+                return null;
+            }
+
+            $stream = $response->toPsrResponse()->getBody();
+            $bytes = '';
+            try {
+                while (! $stream->eof()) {
+                    $bytes .= $stream->read(65536);
+                    if (strlen($bytes) > 5 * 1024 * 1024) {
+                        return null;
+                    }
+                }
+            } finally {
+                $stream->close();
+            }
+
+            return $bytes !== '' ? $bytes : null;
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
     private function localPathFromImageSource(string $source): ?string
     {
         $parts = parse_url($source);
-        $path = $parts['path'] ?? $source;
-        if (! is_string($path) || $path === '') {
+        $ownHost = parse_url((string) config('app.url'), PHP_URL_HOST);
+        if (isset($parts['host']) && (! $ownHost || strcasecmp((string) $parts['host'], (string) $ownHost) !== 0)) {
+            return null;
+        }
+
+        $path = rawurldecode((string) ($parts['path'] ?? $source));
+        if ($path === '' || str_contains($path, '..')) {
             return null;
         }
 
@@ -647,15 +740,27 @@ class AdminInvoiceController extends Controller
             $path = substr($path, 7);
         }
 
+        $storageRelative = preg_replace('#^(storage/|public/storage/)#', '', $path);
+        $roots = array_filter([
+            realpath(public_path()),
+            realpath(storage_path('app/public')),
+        ]);
         $candidates = [
             public_path($path),
-            public_path('storage/' . preg_replace('#^(storage/|public/storage/)#', '', $path)),
-            storage_path('app/public/' . preg_replace('#^(storage/|public/storage/)#', '', $path)),
+            public_path('storage/' . $storageRelative),
+            storage_path('app/public/' . $storageRelative),
         ];
 
         foreach ($candidates as $candidate) {
-            if (is_file($candidate)) {
-                return $candidate;
+            $real = realpath($candidate);
+            if (! $real || ! is_file($real)) {
+                continue;
+            }
+
+            foreach ($roots as $root) {
+                if (str_starts_with($real, $root . DIRECTORY_SEPARATOR)) {
+                    return $real;
+                }
             }
         }
 

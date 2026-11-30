@@ -10,9 +10,11 @@
             Invoices_Batch_{{ count($orders) }}
         @endif
     </title>
+    @if(!($isPdf ?? false))
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+    @endif
     <style nonce="{{ csp_nonce() }}">
         :root {
             --ink: #0b1c21;
@@ -1042,7 +1044,10 @@
                                         @php
                                             $productName = $item->product_name ?: ($item->product?->name ?? 'Product');
                                             $productImage = $item->image ?: $item->product?->primaryImage()?->path;
-                                            $productImageUrl = $productImage ? image_url($productImage, $productName) : null;
+                                            $resolvedImageUrl = $productImage ? image_url($productImage, $productName) : null;
+                                            $productImageUrl = ($isPdf ?? false)
+                                                ? ($pdfImageDataUris[$item->id] ?? null)
+                                                : $resolvedImageUrl;
                                         @endphp
                                         @if($productImageUrl)
                                             <img class="item-thumb" src="{{ $productImageUrl }}" alt="{{ $productName }}">

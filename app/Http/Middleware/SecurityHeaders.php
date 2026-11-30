@@ -38,12 +38,12 @@ class SecurityHeaders
         if (config('app.env') === 'production') {
             $csp = implode('; ', [
                 "default-src 'self'",
-                "script-src 'self' 'nonce-{$nonce}' https://www.googletagmanager.com https://www.google-analytics.com https://connect.facebook.net https://www.facebook.com/signals/iwl.js https://static.hotjar.com",
+                "script-src 'self' 'nonce-{$nonce}' https://www.googletagmanager.com https://www.google-analytics.com https://connect.facebook.net https://www.facebook.com/signals/iwl.js https://static.hotjar.com https://script.hotjar.com",
                 // Style nonce migration is deferred: legacy storefront/admin markup still emits style attributes and preview HTML.
                 "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
                 "font-src 'self' https://fonts.gstatic.com data:",
                 "img-src 'self' data: blob: https:",
-                "connect-src 'self' https://www.google-analytics.com https://analytics.google.com https://www.facebook.com https://graph.facebook.com https://stats.g.doubleclick.net",
+                "connect-src 'self' https://www.google-analytics.com https://analytics.google.com https://www.facebook.com https://graph.facebook.com https://stats.g.doubleclick.net https://*.hotjar.com https://*.hotjar.io wss://*.hotjar.com",
                 "frame-src 'self' https://www.youtube.com https://www.facebook.com",
                 "frame-ancestors 'self'",
                 "object-src 'none'",

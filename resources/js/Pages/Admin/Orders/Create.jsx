@@ -3,7 +3,15 @@ import { Head, Link, useForm } from '@inertiajs/react';
 import { useState, useEffect, useRef } from 'react';
 import { orderQuantityLimit } from '@/lib/productAvailability';
 
-export default function OrderCreate({ initialProducts = [], shipInside = 60, shipOutside = 120, taxPercent = 0 }) {
+export default function OrderCreate({
+  initialProducts = [],
+  shipInside = 60,
+  shipOutside = 120,
+  pickupEnabled = true,
+  pickupLabel = 'Store Pickup',
+  freeShippingMinSubtotal = 0,
+  taxPercent = 0,
+}) {
   const { data, setData, post, processing, errors } = useForm({
     customer_name: '',
     customer_phone: '',
@@ -12,6 +20,11 @@ export default function OrderCreate({ initialProducts = [], shipInside = 60, shi
     city: '',
     postal_code: '',
     shipping_zone: 'inside_dhaka',
+    payment_method: 'cod',
+    payment_status: 'pending',
+    payment_txn_id: '',
+    status: 'confirmed',
+    after_action: 'list',
     items: [],
     discount_amount: 0,
     shipping_charge: shipInside,
@@ -23,24 +36,35 @@ export default function OrderCreate({ initialProducts = [], shipInside = 60, shi
   const [searchResults, setSearchResults] = useState(initialProducts);
   const [isSearching, setIsSearching] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [lookupLoading, setLookupLoading] = useState(false);
+  const [lookupNotice, setLookupNotice] = useState(null);
+  const [uiError, setUiError] = useState('');
   const searchTimeout = useRef(null);
   const searchContainerRef = useRef(null);
 
-  // Cart state helper
+  // Cart state helper (keyed by `${id}::${variant || ''}` so multiple variants of one SKU stay distinct)
   const [cartItems, setCartItems] = useState([]);
 
+  const subtotal = cartItems.reduce((acc, item) => acc + ((parseFloat(item.price) || 0) * item.qty), 0);
+  const allItemsFreeShipping = cartItems.length > 0 && cartItems.every(i => Boolean(i.is_free_shipping));
+  const qualifiesFreeShipping = allItemsFreeShipping || (Number(freeShippingMinSubtotal || 0) > 0 && subtotal >= Number(freeShippingMinSubtotal || 0));
+
   useEffect(() => {
-    // Sync cartItems with form data including custom price
     setData('items', cartItems.map(i => ({
       product_id: i.id,
       qty: i.qty,
+      variant: i.variant || null,
       price: parseFloat(i.price) || 0,
     })));
   }, [cartItems]);
 
   useEffect(() => {
-    setData('shipping_charge', data.shipping_zone === 'inside_dhaka' ? shipInside : shipOutside);
-  }, [data.shipping_zone, shipInside, shipOutside]);
+    if (data.shipping_zone === 'pickup' || qualifiesFreeShipping) {
+      setData('shipping_charge', 0);
+    } else {
+      setData('shipping_charge', data.shipping_zone === 'inside_dhaka' ? shipInside : shipOutside);
+    }
+  }, [data.shipping_zone, shipInside, shipOutside, qualifiesFreeShipping]);
 
   // Close dropdown on outside click
   useEffect(() => {
@@ -75,34 +99,57 @@ export default function OrderCreate({ initialProducts = [], shipInside = 60, shi
     }, 250);
   };
 
+  const lineStockLimit = (product, variantLabel) => {
+    if (product.allow_backorder) {
+      return 9999;
+    }
+    if (variantLabel && Array.isArray(product.variants) && product.tracks_variant_stock) {
+      const match = product.variants.find(v => v.label === variantLabel);
+      if (match) {
+        return Math.min(orderQuantityLimit(product), Math.max(0, Number(match.stock || 0)));
+      }
+    }
+    return orderQuantityLimit(product);
+  };
+
   const addToCart = (product) => {
-    if (orderQuantityLimit(product) < 1) {
-      alert('This product is out of stock.');
+    const defaultVariant = Array.isArray(product.variants) && product.variants.length > 0 ? product.variants[0] : null;
+    const variantLabel = defaultVariant ? defaultVariant.label : null;
+    const maxQty = lineStockLimit(product, variantLabel);
+
+    if (maxQty < 1) {
+      setUiError(`"${product.name}"${variantLabel ? ` (${variantLabel})` : ''} is out of stock.`);
       return;
     }
 
+    setUiError('');
+    const lineKey = `${product.id}::${variantLabel || ''}`;
+    const initialPrice = Math.max(0, (parseFloat(product.price) || 0) + (defaultVariant ? parseFloat(defaultVariant.price_delta || 0) : 0));
+
     setCartItems(prev => {
-      const exists = prev.find(i => i.id === product.id);
+      const exists = prev.find(i => i.lineKey === lineKey);
       if (exists) {
-        if (exists.qty + 1 > orderQuantityLimit(product)) {
-          alert(`Cannot add more than available stock (${orderQuantityLimit(product)}).`);
+        if (exists.qty + 1 > maxQty) {
+          setUiError(`Cannot add more than available stock (${maxQty}).`);
           return prev;
         }
-        return prev.map(i => i.id === product.id ? { ...i, qty: i.qty + 1 } : i);
+        return prev.map(i => i.lineKey === lineKey ? { ...i, qty: i.qty + 1 } : i);
       }
-      return [...prev, { ...product, qty: 1, price: product.price }];
+      return [...prev, { ...product, lineKey, variant: variantLabel, qty: 1, price: initialPrice }];
     });
 
     setSearchTerm('');
     setDropdownOpen(false);
   };
 
-  const updateQty = (id, newQty) => {
+  const updateQty = (lineKey, newQty) => {
     if (newQty < 1) return;
+    setUiError('');
     setCartItems(prev => prev.map(i => {
-      if (i.id === id) {
-        if (newQty > orderQuantityLimit(i)) {
-          alert(`Cannot exceed available stock (${orderQuantityLimit(i)}).`);
+      if (i.lineKey === lineKey) {
+        const limit = lineStockLimit(i, i.variant);
+        if (newQty > limit) {
+          setUiError(`Cannot exceed available stock (${limit}).`);
           return i;
         }
         return { ...i, qty: newQty };
@@ -111,33 +158,87 @@ export default function OrderCreate({ initialProducts = [], shipInside = 60, shi
     }));
   };
 
-  const updatePrice = (id, newPrice) => {
+  const updatePrice = (lineKey, newPrice) => {
     const p = parseFloat(newPrice);
     setCartItems(prev => prev.map(i => {
-      if (i.id === id) {
+      if (i.lineKey === lineKey) {
         return { ...i, price: isNaN(p) ? 0 : Math.max(0, p) };
       }
       return i;
     }));
   };
 
-  const removeFromCart = (id) => {
-    setCartItems(prev => prev.filter(i => i.id !== id));
+  const updateVariant = (lineKey, nextVariantLabel) => {
+    setUiError('');
+    setCartItems(prev => prev.map(i => {
+      if (i.lineKey !== lineKey) return i;
+      const matched = (i.variants || []).find(v => v.label === nextVariantLabel);
+      const nextPrice = Math.max(0, (parseFloat(i.price_base ?? i.price) || 0) + (matched ? parseFloat(matched.price_delta || 0) : 0));
+      const nextKey = `${i.id}::${nextVariantLabel || ''}`;
+      return { ...i, lineKey: nextKey, variant: nextVariantLabel || null, price_base: i.price_base ?? i.price, price: nextPrice };
+    }));
+  };
+
+  const removeFromCart = (lineKey) => {
+    setUiError('');
+    setCartItems(prev => prev.filter(i => i.lineKey !== lineKey));
+  };
+
+  const lookupCustomerByPhone = async () => {
+    const phone = String(data.customer_phone || '').trim();
+    if (!phone) return;
+    setLookupLoading(true);
+    setLookupNotice(null);
+    try {
+      const res = await fetch(`/admin/orders/customer-lookup?phone=${encodeURIComponent(phone)}`);
+      const payload = await res.json();
+      if (payload?.found) {
+        setData(curr => ({
+          ...curr,
+          customer_phone: payload.phone || curr.customer_phone,
+          customer_name: curr.customer_name || payload.name || '',
+          customer_email: curr.customer_email || payload.email || '',
+          shipping_address: curr.shipping_address || payload.shipping_address || '',
+          city: curr.city || payload.city || '',
+          postal_code: curr.postal_code || payload.postal_code || '',
+        }));
+        setLookupNotice('Returning customer details loaded.');
+      } else {
+        setLookupNotice('No previous customer record found for this phone.');
+      }
+    } catch {
+      setLookupNotice('Could not check customer history right now.');
+    } finally {
+      setLookupLoading(false);
+    }
+  };
+
+  const applyCounterPosPreset = () => {
+    setData(curr => ({
+      ...curr,
+      shipping_zone: pickupEnabled ? 'pickup' : 'inside_dhaka',
+      shipping_charge: 0,
+      payment_method: 'cash',
+      payment_status: 'verified',
+      status: 'delivered',
+      after_action: 'invoice',
+      customer_name: curr.customer_name || 'Walk-in Customer',
+    }));
   };
 
   const handleSubmit = (e) => {
     e.preventDefault();
     if (cartItems.length === 0) {
-      alert('Please select at least one product for this order.');
+      setUiError('Please select at least one product for this order.');
       return;
     }
+    setUiError('');
     post('/admin/orders', {
       preserveScroll: true,
     });
   };
 
   // Calculate Totals
-  const subtotal = cartItems.reduce((acc, item) => acc + ((parseFloat(item.price) || 0) * item.qty), 0);
   const discount = parseFloat(data.discount_amount || 0);
   const shipping = parseFloat(data.shipping_charge || 0);
   const taxable  = Math.max(0, subtotal - discount);
@@ -146,21 +247,36 @@ export default function OrderCreate({ initialProducts = [], shipInside = 60, shi
 
   return (
     <>
-      <Head title="Create Order" />
+      <Head title="Create Order / POS" />
       <AdminLayout>
         <div className="max-w-5xl mx-auto space-y-6">
           {/* Header */}
-          <div className="flex items-center gap-4">
-            <Link href="/admin/orders" className="p-2 rounded-xl hover:bg-gray-100 text-gray-500 transition-colors">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M19 12H5M12 19l-7-7 7-7"/>
-              </svg>
-            </Link>
-            <div>
-              <h1 className="text-xl font-bold text-gray-900">Create Manual Order</h1>
-              <p className="text-sm text-gray-500 mt-0.5">Select products, set custom pricing &amp; create order on behalf of customer</p>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-4">
+              <Link href="/admin/orders" className="p-2 rounded-xl hover:bg-gray-100 text-gray-500 transition-colors">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M19 12H5M12 19l-7-7 7-7"/>
+                </svg>
+              </Link>
+              <div>
+                <h1 className="text-xl font-bold text-gray-900">Create Order / Counter POS</h1>
+                <p className="text-sm text-gray-500 mt-0.5">Search SKUs, choose variants, record cash/digital payment &amp; reserve stock</p>
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={applyCounterPosPreset}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-orange-200 bg-orange-50 text-xs font-bold text-orange-700 hover:bg-orange-100 transition-colors self-start sm:self-auto"
+            >
+              Walk-in POS Preset (Paid + Pickup)
+            </button>
           </div>
+
+          {uiError && (
+            <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
+              {uiError}
+            </div>
+          )}
 
           <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
@@ -295,7 +411,7 @@ export default function OrderCreate({ initialProducts = [], shipInside = 60, shi
                       </div>
 
                       {cartItems.map(item => (
-                        <div key={item.id} className="p-3 bg-gray-50/70 hover:bg-gray-50 rounded-xl border border-gray-100 flex flex-col sm:grid sm:grid-cols-12 sm:items-center gap-3 transition-colors">
+                        <div key={item.lineKey} className="p-3 bg-gray-50/70 hover:bg-gray-50 rounded-xl border border-gray-100 flex flex-col sm:grid sm:grid-cols-12 sm:items-center gap-3 transition-colors">
                           {/* Product Info */}
                           <div className="sm:col-span-5 flex items-center gap-3 min-w-0">
                             <div className="h-10 w-10 rounded-lg bg-white overflow-hidden border border-gray-200 flex-shrink-0 flex items-center justify-center">
@@ -314,6 +430,19 @@ export default function OrderCreate({ initialProducts = [], shipInside = 60, shi
                             <div className="min-w-0 flex-1">
                               <p className="text-sm font-semibold text-gray-900 truncate">{item.name}</p>
                               <p className="text-xs text-gray-400 font-mono">Stock: {item.stock_quantity} · Locally received: {Number(item.sourced_stock_quantity || 0)}{item.allow_backorder ? ' · Sourcing enabled' : ''}</p>
+                              {Array.isArray(item.variants) && item.variants.length > 0 && (
+                                <select
+                                  value={item.variant || ''}
+                                  onChange={e => updateVariant(item.lineKey, e.target.value)}
+                                  className="mt-1.5 w-full rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs font-medium text-gray-700 focus:border-orange-500 focus:outline-none"
+                                >
+                                  {item.variants.map(v => (
+                                    <option key={v.id} value={v.label}>
+                                      {v.label}{item.tracks_variant_stock ? ` (Stock: ${v.stock})` : ''}
+                                    </option>
+                                  ))}
+                                </select>
+                              )}
                             </div>
                           </div>
 
@@ -327,7 +456,7 @@ export default function OrderCreate({ initialProducts = [], shipInside = 60, shi
                                 min="0"
                                 step="any"
                                 value={item.price}
-                                onChange={e => updatePrice(item.id, e.target.value)}
+                                onChange={e => updatePrice(item.lineKey, e.target.value)}
                                 className="w-20 text-sm font-bold text-gray-900 bg-transparent border-none p-0 focus:outline-none"
                                 title="Custom Unit Price"
                               />
@@ -340,7 +469,7 @@ export default function OrderCreate({ initialProducts = [], shipInside = 60, shi
                             <div className="flex items-center bg-white rounded-lg border border-gray-200 shadow-sm">
                               <button
                                 type="button"
-                                onClick={() => updateQty(item.id, item.qty - 1)}
+                                onClick={() => updateQty(item.lineKey, item.qty - 1)}
                                 className="px-2.5 py-1 text-gray-600 hover:bg-gray-100 rounded-l-lg transition-colors font-bold text-sm"
                               >
                                 -
@@ -348,7 +477,7 @@ export default function OrderCreate({ initialProducts = [], shipInside = 60, shi
                               <span className="text-sm font-bold w-7 text-center">{item.qty}</span>
                               <button
                                 type="button"
-                                onClick={() => updateQty(item.id, item.qty + 1)}
+                                onClick={() => updateQty(item.lineKey, item.qty + 1)}
                                 className="px-2.5 py-1 text-gray-600 hover:bg-gray-100 rounded-r-lg transition-colors font-bold text-sm"
                               >
                                 +
@@ -364,7 +493,7 @@ export default function OrderCreate({ initialProducts = [], shipInside = 60, shi
                             </span>
                             <button
                               type="button"
-                              onClick={() => removeFromCart(item.id)}
+                              onClick={() => removeFromCart(item.lineKey)}
                               className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors ml-1"
                               title="Remove item"
                             >
@@ -401,14 +530,25 @@ export default function OrderCreate({ initialProducts = [], shipInside = 60, shi
 
                   <div>
                     <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">Phone Number *</label>
-                    <input
-                      type="tel"
-                      required
-                      placeholder="01XXXXXXXXX"
-                      value={data.customer_phone}
-                      onChange={e => setData('customer_phone', e.target.value)}
-                      className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 text-sm focus:bg-white focus:ring-2 focus:ring-orange-500/30 focus:border-orange-500 outline-none transition-all"
-                    />
+                    <div className="flex gap-2">
+                      <input
+                        type="tel"
+                        required
+                        placeholder="01XXXXXXXXX"
+                        value={data.customer_phone}
+                        onChange={e => setData('customer_phone', e.target.value)}
+                        className="flex-1 bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 text-sm focus:bg-white focus:ring-2 focus:ring-orange-500/30 focus:border-orange-500 outline-none transition-all"
+                      />
+                      <button
+                        type="button"
+                        disabled={lookupLoading || !data.customer_phone}
+                        onClick={lookupCustomerByPhone}
+                        className="px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50 shrink-0"
+                      >
+                        {lookupLoading ? '...' : 'Lookup'}
+                      </button>
+                    </div>
+                    {lookupNotice && <p className="mt-1 text-xs text-gray-500">{lookupNotice}</p>}
                     {errors.customer_phone && <p className="mt-1 text-xs text-red-500">{errors.customer_phone}</p>}
                   </div>
 
@@ -425,11 +565,13 @@ export default function OrderCreate({ initialProducts = [], shipInside = 60, shi
                   </div>
 
                   <div className="sm:col-span-2">
-                    <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">Delivery Address *</label>
+                    <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">
+                      Delivery Address {data.shipping_zone === 'pickup' ? '(Optional for Store Pickup)' : '*'}
+                    </label>
                     <textarea
-                      required
+                      required={data.shipping_zone !== 'pickup'}
                       rows="2"
-                      placeholder="House, Road, Area, District..."
+                      placeholder={data.shipping_zone === 'pickup' ? 'Optional note or Store Pickup' : 'House, Road, Area, District...'}
                       value={data.shipping_address}
                       onChange={e => setData('shipping_address', e.target.value)}
                       className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 text-sm focus:bg-white focus:ring-2 focus:ring-orange-500/30 focus:border-orange-500 outline-none transition-all resize-none"
@@ -438,11 +580,13 @@ export default function OrderCreate({ initialProducts = [], shipInside = 60, shi
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">City *</label>
+                    <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">
+                      City {data.shipping_zone === 'pickup' ? '(Optional)' : '*'}
+                    </label>
                     <input
                       type="text"
-                      required
-                      placeholder="e.g. Dhaka, Chittagong"
+                      required={data.shipping_zone !== 'pickup'}
+                      placeholder={data.shipping_zone === 'pickup' ? 'Store Pickup' : 'e.g. Dhaka, Chittagong'}
                       value={data.city}
                       onChange={e => setData('city', e.target.value)}
                       className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 text-sm focus:bg-white focus:ring-2 focus:ring-orange-500/30 focus:border-orange-500 outline-none transition-all"
@@ -457,8 +601,66 @@ export default function OrderCreate({ initialProducts = [], shipInside = 60, shi
                       onChange={e => setData('shipping_zone', e.target.value)}
                       className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 text-sm focus:bg-white focus:ring-2 focus:ring-orange-500/30 focus:border-orange-500 outline-none transition-all"
                     >
-                      <option value="inside_dhaka">Inside Dhaka (৳{shipInside})</option>
-                      <option value="outside_dhaka">Outside Dhaka (৳{shipOutside})</option>
+                      <option value="inside_dhaka">Inside Dhaka (৳{qualifiesFreeShipping ? 0 : shipInside})</option>
+                      <option value="outside_dhaka">Outside Dhaka (৳{qualifiesFreeShipping ? 0 : shipOutside})</option>
+                      {pickupEnabled && <option value="pickup">{pickupLabel} (৳0)</option>}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">Payment Method</label>
+                    <select
+                      value={data.payment_method}
+                      onChange={e => setData(curr => ({
+                        ...curr,
+                        payment_method: e.target.value,
+                        payment_status: e.target.value === 'cash' ? 'verified' : curr.payment_status,
+                      }))}
+                      className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 text-sm focus:bg-white focus:ring-2 focus:ring-orange-500/30 focus:border-orange-500 outline-none transition-all"
+                    >
+                      <option value="cod">Cash on Delivery (COD)</option>
+                      <option value="cash">Cash (Counter POS)</option>
+                      <option value="bkash">bKash</option>
+                      <option value="nagad">Nagad</option>
+                      <option value="rocket">Rocket</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">Payment Status</label>
+                    <select
+                      value={data.payment_status}
+                      onChange={e => setData('payment_status', e.target.value)}
+                      className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 text-sm focus:bg-white focus:ring-2 focus:ring-orange-500/30 focus:border-orange-500 outline-none transition-all"
+                    >
+                      <option value="pending">Pending</option>
+                      <option value="verified">Verified / Paid</option>
+                    </select>
+                  </div>
+
+                  {['bkash', 'nagad', 'rocket'].includes(data.payment_method) && (
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">Transaction ID (Optional)</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. TXN123456"
+                        value={data.payment_txn_id}
+                        onChange={e => setData('payment_txn_id', e.target.value)}
+                        className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 text-sm focus:bg-white focus:ring-2 focus:ring-orange-500/30 focus:border-orange-500 outline-none transition-all"
+                      />
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">Initial Order Status</label>
+                    <select
+                      value={data.status}
+                      onChange={e => setData('status', e.target.value)}
+                      className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 text-sm focus:bg-white focus:ring-2 focus:ring-orange-500/30 focus:border-orange-500 outline-none transition-all"
+                    >
+                      <option value="confirmed">Confirmed (Ready to Ship)</option>
+                      <option value="delivered">Delivered (Counter Pickup Done)</option>
+                      <option value="pending">Pending Review</option>
                     </select>
                   </div>
 
@@ -553,7 +755,16 @@ export default function OrderCreate({ initialProducts = [], shipInside = 60, shi
                   </div>
                 </div>
 
-                <div className="pt-2">
+                <div className="pt-2 space-y-2.5">
+                  <label className="flex items-center gap-2 text-xs font-semibold text-gray-600 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={data.after_action === 'invoice'}
+                      onChange={e => setData('after_action', e.target.checked ? 'invoice' : 'list')}
+                      className="h-4 w-4 rounded border-gray-300 text-orange-500 focus:ring-orange-500"
+                    />
+                    <span>Open printable invoice right after creating</span>
+                  </label>
                   <button
                     type="submit"
                     disabled={processing || cartItems.length === 0}
@@ -571,8 +782,8 @@ export default function OrderCreate({ initialProducts = [], shipInside = 60, shi
                       'Create Order'
                     )}
                   </button>
-                  <p className="text-center text-xs text-gray-400 mt-2.5">
-                    Order will be created as pre-confirmed with Cash on Delivery.
+                  <p className="text-center text-xs text-gray-400">
+                    {data.payment_status === 'verified' ? 'Marked paid' : 'Payment pending'} · {data.status}
                   </p>
                 </div>
               </div>

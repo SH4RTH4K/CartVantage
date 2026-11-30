@@ -7,9 +7,11 @@ use App\Models\BdCourierCheck;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
+use App\Models\User;
 use App\Services\BdCourierService;
 use App\Services\InventoryStockService;
 use App\Services\OrderListService;
+use App\Services\ShippingService;
 use App\Support\BdPhoneValidator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -135,26 +137,19 @@ class OrderController extends Controller
     public function create()
     {
         $initialProducts = Product::where('is_published', true)
-            ->with('images')
+            ->with(['images', 'variants'])
             ->orderBy('id', 'desc')
             ->limit(50)
             ->get()
-            ->map(fn ($p) => [
-                'id' => $p->id,
-                'name' => $p->name,
-                'sku' => $p->sku,
-                'price' => (float) ($p->sale_price > 0 ? $p->sale_price : $p->regular_price),
-                'stock_quantity' => $p->stock_quantity,
-                'sourced_stock_quantity' => $p->sourced_stock_quantity,
-                'available_stock_quantity' => $p->availableStockQuantity(),
-                'allow_backorder' => $p->allow_backorder,
-                'image' => $p->images->where('is_primary', true)->first()?->path,
-            ]);
+            ->map(fn (Product $p) => $this->formatPosProduct($p));
 
         return Inertia::render('Admin/Orders/Create', [
             'initialProducts' => $initialProducts,
             'shipInside' => (float) setting('shipping_inside_dhaka', 60),
             'shipOutside' => (float) setting('shipping_outside_dhaka', 120),
+            'pickupEnabled' => ShippingService::pickupEnabled(),
+            'pickupLabel' => setting('shipping_pickup_label', 'Store Pickup'),
+            'freeShippingMinSubtotal' => ShippingService::freeShippingMinSubtotal(),
             'taxPercent' => (float) setting('tax_percent', 0),
         ]);
     }
@@ -163,7 +158,7 @@ class OrderController extends Controller
     {
         $term = trim((string) $request->input('q', ''));
 
-        $query = Product::where('is_published', true)->with('images');
+        $query = Product::where('is_published', true)->with(['images', 'variants']);
 
         if ($term !== '') {
             $query->where(function ($q) use ($term) {
@@ -174,55 +169,119 @@ class OrderController extends Controller
 
         $products = $query->limit(25)
             ->get()
-            ->map(fn ($p) => [
-                'id' => $p->id,
-                'name' => $p->name,
-                'sku' => $p->sku,
-                'price' => $p->unitPriceForVariant(),
-                'stock_quantity' => $p->stock_quantity,
-                'sourced_stock_quantity' => $p->sourced_stock_quantity,
-                'available_stock_quantity' => $p->availableStockQuantity(),
-                'allow_backorder' => $p->allow_backorder,
-                'image' => $p->images->where('is_primary', true)->first()?->path,
-                'image_url' => $p->imageUrl(),
-            ]);
+            ->map(fn (Product $p) => $this->formatPosProduct($p));
 
         return response()->json($products)->header('Cache-Control', 'private, no-store');
     }
 
+    public function customerLookup(Request $request): JsonResponse
+    {
+        $rawPhone = trim((string) $request->query('phone', ''));
+        if ($rawPhone === '' || ! BdPhoneValidator::isValid($rawPhone)) {
+            return response()->json(['found' => false])->header('Cache-Control', 'private, no-store');
+        }
+
+        $phone = BdPhoneValidator::normalize($rawPhone);
+        $user = User::query()->where('role', 'customer')->where('phone', $phone)->first();
+        $lastOrder = Order::query()->where('customer_phone', $phone)->latest('id')->first();
+
+        if (! $user && ! $lastOrder) {
+            return response()->json(['found' => false, 'phone' => $phone])->header('Cache-Control', 'private, no-store');
+        }
+
+        return response()->json([
+            'found' => true,
+            'phone' => $phone,
+            'name' => $lastOrder?->customer_name ?: $user?->name,
+            'email' => $lastOrder?->customer_email ?: $user?->email,
+            'shipping_address' => $lastOrder?->shipping_address ?: $user?->address,
+            'city' => $lastOrder?->city ?: $user?->city,
+            'postal_code' => $lastOrder?->postal_code ?: $user?->postal_code,
+        ])->header('Cache-Control', 'private, no-store');
+    }
+
+    /** @return array<string, mixed> */
+    private function formatPosProduct(Product $p): array
+    {
+        $variants = $p->variants->map(fn ($v) => [
+            'id' => $v->id,
+            'type' => $v->type,
+            'value' => $v->value,
+            'label' => trim("{$v->type}: {$v->value}"),
+            'price_delta' => (float) $v->price_delta,
+            'stock' => (int) $v->stock,
+        ])->values()->all();
+
+        return [
+            'id' => $p->id,
+            'name' => $p->name,
+            'sku' => $p->sku,
+            'price' => $p->unitPriceForVariant(),
+            'is_free_shipping' => (bool) $p->is_free_shipping,
+            'stock_quantity' => $p->stock_quantity,
+            'sourced_stock_quantity' => $p->sourced_stock_quantity,
+            'available_stock_quantity' => $p->availableStockQuantity(),
+            'allow_backorder' => $p->allow_backorder,
+            'image' => $p->images->where('is_primary', true)->first()?->path,
+            'image_url' => $p->imageUrl(),
+            'variants' => $variants,
+            'tracks_variant_stock' => $p->tracksVariantStock(),
+        ];
+    }
+
     public function store(Request $request)
     {
+        $isPickup = $request->input('shipping_zone') === 'pickup';
         $validated = $request->validate([
             'customer_name' => ['required', 'string', 'max:120'],
             'customer_phone' => ['required', 'string', 'max:20'],
             'customer_email' => ['nullable', 'email', 'max:120'],
-            'shipping_address' => ['required', 'string', 'max:255'],
-            'city' => ['required', 'string', 'max:80'],
+            'shipping_address' => [$isPickup ? 'nullable' : 'required', 'string', 'max:255'],
+            'city' => [$isPickup ? 'nullable' : 'required', 'string', 'max:80'],
             'postal_code' => ['nullable', 'string', 'max:20'],
-            'shipping_zone' => ['required', Rule::in(['inside_dhaka', 'outside_dhaka'])],
+            'shipping_zone' => ['required', Rule::in(Order::SHIPPING_ZONES)],
+            'payment_method' => ['nullable', Rule::in(Order::PAYMENT_METHODS)],
+            'payment_status' => ['nullable', Rule::in(['pending', 'verified'])],
+            'payment_txn_id' => ['nullable', 'string', 'max:80'],
+            'status' => ['nullable', Rule::in(['pending', 'confirmed', 'delivered'])],
+            'after_action' => ['nullable', Rule::in(['list', 'invoice', 'stay'])],
             'internal_note' => ['nullable', 'string', 'max:2000'],
             'delivery_note' => ['nullable', 'string', 'max:2000'],
 
             'items' => ['required', 'array', 'min:1'],
             'items.*.product_id' => ['required', 'integer', 'exists:products,id'],
             'items.*.qty' => ['required', 'integer', 'min:1'],
+            'items.*.variant' => ['nullable', 'string', 'max:120'],
             'items.*.price' => ['nullable', 'numeric', 'min:0', 'max:10000000'],
 
             'discount_amount' => ['nullable', 'numeric', 'min:0'],
             'shipping_charge' => ['nullable', 'numeric', 'min:0'],
         ]);
 
+        $rawPhone = trim((string) $validated['customer_phone']);
+        $normalizedPhone = BdPhoneValidator::isValid($rawPhone)
+            ? BdPhoneValidator::normalize($rawPhone)
+            : $rawPhone;
+
+        if ($isPickup) {
+            $validated['shipping_address'] = ShippingService::defaultAddressForPickup($validated['shipping_address'] ?? null);
+            $validated['city'] = trim((string) ($validated['city'] ?? '')) ?: ShippingService::defaultCityForZone('pickup');
+        }
+
         try {
-            $order = DB::transaction(function () use ($validated, $request) {
+            $order = DB::transaction(function () use ($validated, $normalizedPhone, $request) {
                 $subtotal = 0;
                 $orderItems = [];
 
                 foreach ($validated['items'] as $item) {
-                    $product = Product::where('id', $item['product_id'])->lockForUpdate()->first();
+                    $product = Product::with('variants')->where('id', $item['product_id'])->lockForUpdate()->first();
+                    $variant = isset($item['variant']) && is_string($item['variant']) && trim($item['variant']) !== ''
+                        ? trim($item['variant'])
+                        : null;
 
-                    if (! $product || ! $product->canOrderQuantity((int) $item['qty'])) {
+                    if (! $product || ! $product->canOrderQuantityForVariant((int) $item['qty'], $variant)) {
                         $name = $product ? "\"{$product->name}\"" : "Product ID {$item['product_id']}";
-                        $avail = $product ? $product->availableStockQuantity() : 0;
+                        $avail = $product ? $product->availableStockForVariant($variant) : 0;
                         throw new \RuntimeException("{$name} only has {$avail} in stock.");
                     }
 
@@ -232,7 +291,7 @@ class OrderController extends Controller
 
                     $price = $customPrice !== null
                         ? $customPrice
-                        : (float) ($product->sale_price > 0 ? $product->sale_price : $product->regular_price);
+                        : $product->unitPriceForVariant($variant);
 
                     $lineTotal = round($price * $item['qty'], 2);
                     $subtotal += $lineTotal;
@@ -240,6 +299,7 @@ class OrderController extends Controller
                     $orderItems[] = [
                         'product' => $product,
                         'qty' => $item['qty'],
+                        'variant' => $variant,
                         'price' => $price,
                         'lineTotal' => $lineTotal,
                     ];
@@ -248,9 +308,10 @@ class OrderController extends Controller
                 $discount = (float) ($validated['discount_amount'] ?? 0);
                 $taxable = max(0, $subtotal - $discount);
 
-                $shipping = (float) ($validated['shipping_charge'] ?? ($validated['shipping_zone'] === 'inside_dhaka'
-                    ? setting('shipping_inside_dhaka', 60)
-                    : setting('shipping_outside_dhaka', 120)));
+                $allFreeShipping = collect($orderItems)->every(fn ($row) => (bool) ($row['product']->is_free_shipping ?? false));
+                $shipping = isset($validated['shipping_charge']) && $validated['shipping_charge'] !== null && $validated['shipping_charge'] !== ''
+                    ? (float) $validated['shipping_charge']
+                    : ShippingService::charge($validated['shipping_zone'], (float) $subtotal, $allFreeShipping);
 
                 $tax = round($taxable * (float) setting('tax_percent', 0) / 100, 2);
                 $total = $taxable + $shipping + $tax;
@@ -261,11 +322,14 @@ class OrderController extends Controller
                     $number = 'ORD-'.now()->format('ymd').'-'.strtoupper(Str::random(4));
                 } while (++$attempts <= 15 && Order::where('order_number', $number)->exists());
 
+                $paymentMethod = $validated['payment_method'] ?? 'cod';
+                $paymentStatus = $validated['payment_status'] ?? ($paymentMethod === 'cash' ? 'verified' : 'pending');
+
                 $order = Order::create([
                     'order_number' => $number,
-                    'user_id' => auth()->id(), // Admin user ID, or could be null
+                    'user_id' => Order::resolveCustomerUserId($normalizedPhone),
                     'customer_name' => $validated['customer_name'],
-                    'customer_phone' => $validated['customer_phone'],
+                    'customer_phone' => $normalizedPhone,
                     'customer_email' => $validated['customer_email'] ?? null,
                     'shipping_address' => $validated['shipping_address'],
                     'city' => $validated['city'],
@@ -281,8 +345,9 @@ class OrderController extends Controller
                     'shipping_charge' => $shipping,
                     'tax' => $tax,
                     'total' => $total,
-                    'payment_method' => 'cod',
-                    'payment_status' => 'pending',
+                    'payment_method' => $paymentMethod,
+                    'payment_txn_id' => $validated['payment_txn_id'] ?? null,
+                    'payment_status' => $paymentStatus,
                     'status' => 'pending',
                 ]);
 
@@ -293,6 +358,7 @@ class OrderController extends Controller
                         'product_id' => $p->id,
                         'product_name' => $p->name,
                         'image' => $p->primaryImage()?->path,
+                        'variant' => $itemData['variant'],
                         'unit_price' => $itemData['price'],
                         'quantity' => $itemData['qty'],
                         'line_total' => $itemData['lineTotal'],
@@ -301,11 +367,22 @@ class OrderController extends Controller
                 }
 
                 if (! $order->awaiting_sourcing) {
-                    $order->update(['status' => 'confirmed']);
+                    $requestedStatus = $validated['status'] ?? 'confirmed';
+                    if (in_array($requestedStatus, ['confirmed', 'delivered'], true)) {
+                        $order->update(['status' => $requestedStatus]);
+                    }
                 }
 
                 return $order;
             });
+
+            $afterAction = $validated['after_action'] ?? 'list';
+            if ($afterAction === 'invoice') {
+                return redirect()->route('admin.orders.invoice', $order)->with('status', "Order {$order->order_number} created.");
+            }
+            if ($afterAction === 'stay') {
+                return back()->with('status', "Order {$order->order_number} created successfully.");
+            }
 
             return redirect()->route('admin.orders.index')->with('status', "Order {$order->order_number} created successfully.");
 

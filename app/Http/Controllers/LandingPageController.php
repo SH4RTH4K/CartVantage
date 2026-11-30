@@ -8,6 +8,7 @@ use App\Models\OrderItem;
 use App\Models\Product;
 use App\Services\FakeOrderGuardService;
 use App\Services\MetaConversionsApiService;
+use App\Services\ShippingService;
 use App\Support\BdPhoneValidator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -44,10 +45,26 @@ class LandingPageController extends Controller
             default    => 'landing.chilora',
         };
 
+        $content = $page->content ?? [];
+        $product = $page->product;
+        $shippingInside = isset($content['shipping_inside']) && is_numeric($content['shipping_inside'])
+            ? (float) $content['shipping_inside']
+            : (float) setting('shipping_inside_dhaka', 60);
+        $shippingOutside = isset($content['shipping_outside']) && is_numeric($content['shipping_outside'])
+            ? (float) $content['shipping_outside']
+            : (float) setting('shipping_outside_dhaka', 120);
+
+        if ($product && $product->is_free_shipping) {
+            $shippingInside = 0.0;
+            $shippingOutside = 0.0;
+        }
+
         return view($view, [
-            'page'    => $page,
-            'product' => $page->product,
-            'c'       => $page->content ?? [],
+            'page'            => $page,
+            'product'         => $product,
+            'c'               => $content,
+            'shippingInside'  => $shippingInside,
+            'shippingOutside' => $shippingOutside,
         ]);
     }
 
@@ -60,11 +77,12 @@ class LandingPageController extends Controller
             return $this->errorResponse($request, __('storefront.campaign_no_product'));
         }
 
+        $isPickup = $request->input('shipping_zone') === 'pickup';
         $validated = $request->validate([
             'customer_name'    => ['required', 'string', 'max:120'],
             'customer_phone'   => ['required', 'string', 'max:20'],
-            'shipping_address' => ['required', 'string', 'max:255'],
-            'shipping_zone'    => ['required', Rule::in(['inside_dhaka', 'outside_dhaka'])],
+            'shipping_address' => [$isPickup ? 'nullable' : 'required', 'string', 'max:255'],
+            'shipping_zone'    => ['required', Rule::in(ShippingService::allowedZones())],
             'city'             => ['nullable', 'string', 'max:80'],
             'package_index'    => ['nullable', 'integer'],
             'qty'              => ['nullable', 'integer', 'min:1', 'max:99'],
@@ -77,7 +95,10 @@ class LandingPageController extends Controller
         }
 
         $rawName = trim((string) ($validated['customer_name'] ?? ''));
-        $rawAddress = trim((string) ($validated['shipping_address'] ?? ''));
+        $rawAddress = $isPickup
+            ? ShippingService::defaultAddressForPickup($validated['shipping_address'] ?? null)
+            : trim((string) ($validated['shipping_address'] ?? ''));
+        $validated['shipping_address'] = $rawAddress;
 
         // ─── 1. Name Quality Check ───
         if (mb_strlen($rawName) < 3 || preg_match('/^[\d\W_]+$/', $rawName) || preg_match('/^(test|fake|asdf|qwerty|12345|none|null|dummy)$/i', $rawName)) {
@@ -85,7 +106,7 @@ class LandingPageController extends Controller
         }
 
         // ─── 2. Address Quality Check ───
-        if (mb_strlen($rawAddress) < 5 || preg_match('/^(test|fake|asdf|qwerty|12345|dhaka|bangladesh)$/i', $rawAddress)) {
+        if (! $isPickup && (mb_strlen($rawAddress) < 5 || preg_match('/^(test|fake|asdf|qwerty|12345|dhaka|bangladesh)$/i', $rawAddress))) {
             return $this->errorResponse($request, __('storefront.invalid_shipping_address'), 'shipping_address');
         }
 
@@ -133,11 +154,20 @@ class LandingPageController extends Controller
         }
 
         // Calculate Shipping Fee
-        $shippingInside = (float) ($c['shipping_inside'] ?? setting('shipping_inside_dhaka', 70));
-        $shippingOutside = (float) ($c['shipping_outside'] ?? setting('shipping_outside_dhaka', 130));
-        $shippingFee = $validated['shipping_zone'] === 'inside_dhaka' ? $shippingInside : $shippingOutside;
-
+        $shippingInside = isset($c['shipping_inside']) && is_numeric($c['shipping_inside'])
+            ? (float) $c['shipping_inside']
+            : (float) setting('shipping_inside_dhaka', 60);
+        $shippingOutside = isset($c['shipping_outside']) && is_numeric($c['shipping_outside'])
+            ? (float) $c['shipping_outside']
+            : (float) setting('shipping_outside_dhaka', 120);
         $subtotal = $lineTotal;
+        $shippingFee = ShippingService::charge(
+            $validated['shipping_zone'],
+            (float) $subtotal,
+            (bool) ($product->is_free_shipping ?? false),
+            $shippingInside,
+            $shippingOutside,
+        );
         $total = $subtotal + $shippingFee;
 
         try {
@@ -149,7 +179,7 @@ class LandingPageController extends Controller
                     'customer_name'         => $validated['customer_name'],
                     'customer_phone'        => $validated['customer_phone'],
                     'shipping_address'      => $validated['shipping_address'],
-                    'city'                  => $validated['city'] ?? ($validated['shipping_zone'] === 'inside_dhaka' ? 'Dhaka' : 'Outside Dhaka'),
+                    'city'                  => $validated['city'] ?? ShippingService::defaultCityForZone($validated['shipping_zone']),
                     'shipping_zone'         => $validated['shipping_zone'],
                     'ip_address'            => $clientIp,
                     'user_agent'            => $request->userAgent(),

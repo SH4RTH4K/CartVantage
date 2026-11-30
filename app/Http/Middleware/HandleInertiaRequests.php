@@ -230,6 +230,9 @@ class HandleInertiaRequests extends Middleware
 
                     'ship_inside'  => (float) setting('shipping_inside_dhaka', 60),
                     'ship_outside' => (float) setting('shipping_outside_dhaka', 120),
+                    'free_shipping_min_amount' => max(0.0, (float) setting('free_shipping_min_amount', 0)),
+                    'ship_pickup_enabled' => setting('shipping_pickup_enabled', '1') !== '0',
+                    'ship_pickup_label'   => setting('shipping_pickup_label', 'Store Pickup'),
                     'ship_inside_label'  => setting('shipping_inside_label', 'ঢাকার ভেতরে'),
                     'ship_outside_label' => setting('shipping_outside_label', 'ঢাকার বাইরে'),
                     'pay_cod_enabled'    => setting('pay_cod_enabled', '1') === '1',

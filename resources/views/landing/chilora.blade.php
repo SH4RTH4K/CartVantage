@@ -389,12 +389,12 @@
             <label class="block text-xs font-bold text-slate-700 mb-1">ডেলিভারি এরিয়া <span class="text-red-500">*</span></label>
             <div class="grid grid-cols-2 gap-3">
               <label class="cursor-pointer border-2 border-line rounded-xl p-3 flex items-center justify-between hover:border-sky">
-                <input type="radio" name="shipping_zone" value="inside_dhaka" checked class="accent-sky" data-shipping="70" />
-                <span class="text-xs sm:text-sm font-bold text-ink ml-2">ঢাকার ভিতরে (৳৭০)</span>
+                <input type="radio" name="shipping_zone" value="inside_dhaka" checked class="accent-sky" data-shipping="{{ $shippingInside ?? 60 }}" />
+                <span class="text-xs sm:text-sm font-bold text-ink ml-2">ঢাকার ভিতরে (৳{{ (int) ($shippingInside ?? 60) }})</span>
               </label>
               <label class="cursor-pointer border-2 border-line rounded-xl p-3 flex items-center justify-between hover:border-sky">
-                <input type="radio" name="shipping_zone" value="outside_dhaka" class="accent-sky" data-shipping="130" />
-                <span class="text-xs sm:text-sm font-bold text-ink ml-2">ঢাকার বাইরে (৳১৩০)</span>
+                <input type="radio" name="shipping_zone" value="outside_dhaka" class="accent-sky" data-shipping="{{ $shippingOutside ?? 120 }}" />
+                <span class="text-xs sm:text-sm font-bold text-ink ml-2">ঢাকার বাইরে (৳{{ (int) ($shippingOutside ?? 120) }})</span>
               </label>
             </div>
           </div>
@@ -407,7 +407,7 @@
           </div>
           <div class="flex justify-between items-center text-slate-300 text-sm">
             <span>ডেলিভারি চার্জ:</span>
-            <span id="order-shipping" class="font-bold text-white">৳ 70</span>
+            <span id="order-shipping" class="font-bold text-white">৳ {{ (int) ($shippingInside ?? 60) }}</span>
           </div>
           <div class="flex justify-between items-center font-bold text-lg border-t border-white/20 pt-3 mt-3">
             <span>সর্বমোট পরিশোধযোগ্য:</span>

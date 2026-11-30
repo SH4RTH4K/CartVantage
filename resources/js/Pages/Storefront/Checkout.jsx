@@ -8,7 +8,8 @@ import { trackInitiateCheckout } from '@/lib/tracking';
 
 export default function CheckoutPage({ 
   items, subtotal, shipInside, shipOutside, taxPercent, 
-  user, couponCode, discount, paySettings, isFreeShipping
+  user, couponCode, discount, paySettings, isFreeShipping,
+  pickupEnabled = true, pickupLabel = 'Store Pickup', freeShippingMinSubtotal = 0
 }) {
   const { app } = usePage().props;
   const [couponForm, setCouponForm] = useState({ code: '' });
@@ -41,14 +42,17 @@ export default function CheckoutPage({
 
   // Calculations
   const calcTotals = useMemo(() => {
-    const fee = data.shipping_zone === 'inside_dhaka' ? shipInside : shipOutside;
+    const qualifiesThreshold = Number(freeShippingMinSubtotal || 0) > 0 && Number(subtotal || 0) >= Number(freeShippingMinSubtotal || 0);
+    const fee = data.shipping_zone === 'pickup' || isFreeShipping || qualifiesThreshold
+      ? 0
+      : (data.shipping_zone === 'inside_dhaka' ? shipInside : shipOutside);
     const taxable = Math.max(0, subtotal - discount);
     const tax = Math.round((taxable * taxPercent) / 100);
     const total = taxable + fee + tax;
     const payLater = Math.max(0, total - fee);
 
     return { fee, tax, total, payLater, taxable };
-  }, [data.shipping_zone, subtotal, discount, shipInside, shipOutside, taxPercent]);
+  }, [data.shipping_zone, subtotal, discount, shipInside, shipOutside, taxPercent, isFreeShipping, freeShippingMinSubtotal]);
 
   const { fee, tax, total, payLater } = calcTotals;
   const isCod = data.payment_method === 'cod';
@@ -249,20 +253,24 @@ export default function CheckoutPage({
                   </div>
 
                   <div className="sm:col-span-2">
-                    <label className="block text-sm font-bold text-gray-900 mb-2">Full Address</label>
+                    <label className="block text-sm font-bold text-gray-900 mb-2">
+                      Full Address {data.shipping_zone === 'pickup' && <span className="text-xs font-normal text-gray-500">(Optional for Store Pickup)</span>}
+                    </label>
                     <input 
-                      required 
-                      placeholder="House, road, area" 
+                      required={data.shipping_zone !== 'pickup'}
+                      placeholder={data.shipping_zone === 'pickup' ? 'Optional note or pickup branch' : 'House, road, area'}
                       value={data.shipping_address}
                       onChange={e => setData('shipping_address', e.target.value)}
                       className="w-full rounded-xl border border-gray-300 bg-white px-4 py-3 text-sm focus:border-[#f15a24] focus:ring-[#f15a24] font-medium placeholder-gray-400" 
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-bold text-gray-900 mb-2">City</label>
+                    <label className="block text-sm font-bold text-gray-900 mb-2">
+                      City {data.shipping_zone === 'pickup' && <span className="text-xs font-normal text-gray-500">(Optional)</span>}
+                    </label>
                     <input 
-                      required 
-                      placeholder="e.g. Dhaka"
+                      required={data.shipping_zone !== 'pickup'}
+                      placeholder={data.shipping_zone === 'pickup' ? 'Store Pickup' : 'e.g. Dhaka'}
                       value={data.city}
                       onChange={e => setData('city', e.target.value)}
                       className="w-full rounded-xl border border-gray-300 bg-white px-4 py-3 text-sm focus:border-[#f15a24] focus:ring-[#f15a24] font-medium placeholder-gray-400" 
@@ -277,6 +285,7 @@ export default function CheckoutPage({
                     >
                       <option value="inside_dhaka">Inside Dhaka ({isFreeShipping || shipInside === 0 ? 'Free Delivery (৳0)' : `+${money(shipInside)}`})</option>
                       <option value="outside_dhaka">Outside Dhaka ({isFreeShipping || shipOutside === 0 ? 'Free Delivery (৳0)' : `+${money(shipOutside)}`})</option>
+                      {pickupEnabled && <option value="pickup">{pickupLabel || 'Store Pickup'} (Free / ৳0)</option>}
                     </select>
                   </div>
 

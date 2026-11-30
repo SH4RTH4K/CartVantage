@@ -104,8 +104,11 @@ export default function CodOrderModal({ open, onClose, product, qty = 1, variant
   const compareUnitPrice = hasProductDiscount ? price + productDiscountAmount : null;
   const subtotal       = price * quantity;
   const productSavings = productDiscountAmount * quantity;
-  const isFreeShipping = Boolean(product?.is_free_shipping);
-  const shipping       = isFreeShipping ? 0 : (zone === 'inside_dhaka' ? (s.ship_inside || 60) : (s.ship_outside || 120));
+  const freeMin        = Number(s.free_shipping_min_amount || 0);
+  const isFreeShipping = Boolean(product?.is_free_shipping) || (freeMin > 0 && subtotal >= freeMin);
+  const pickupEnabled  = s.ship_pickup_enabled !== false && s.ship_pickup_enabled !== '0';
+  const pickupLabel    = s.ship_pickup_label || 'Store Pickup';
+  const shipping       = (zone === 'pickup' || isFreeShipping) ? 0 : (zone === 'inside_dhaka' ? (s.ship_inside || 60) : (s.ship_outside || 120));
   const discount       = couponApplied?.discount || 0;
   const total          = Math.max(0, subtotal - discount) + shipping;
 
@@ -426,26 +429,27 @@ export default function CodOrderModal({ open, onClose, product, qty = 1, variant
                       </span>
                     )}
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className={cls('grid gap-2', pickupEnabled ? 'grid-cols-3' : 'grid-cols-2')}>
                     {[
                       { id: 'inside_dhaka', label: s.ship_inside_label || 'ঢাকার ভেতরে', charge: s.ship_inside || 60 },
                       { id: 'outside_dhaka', label: s.ship_outside_label || 'ঢাকার বাইরে', charge: s.ship_outside || 120 },
+                      ...(pickupEnabled ? [{ id: 'pickup', label: pickupLabel, charge: 0 }] : []),
                     ].map(z => (
                       <button
                         key={z.id}
                         type="button"
                         onClick={() => setZone(z.id)}
                         className={cls(
-                          'flex flex-col items-center p-3 rounded-2xl border-2 transition-all text-center',
+                          'flex flex-col items-center p-2.5 sm:p-3 rounded-2xl border-2 transition-all text-center',
                           zone === z.id
                             ? 'border-green-500 bg-green-50'
                             : 'border-gray-200 hover:border-gray-300'
                         )}
                       >
                         <I d={ICON.truck} className={cls('w-5 h-5 mb-1', zone === z.id ? 'text-green-600' : 'text-gray-400')} />
-                        <span className={cls('text-sm font-bold', zone === z.id ? 'text-green-700' : 'text-gray-700')}>{z.label}</span>
-                        <span className={cls('text-xs mt-0.5 font-medium', zone === z.id ? 'text-green-600' : 'text-gray-400')}>
-                          {isFreeShipping ? 'শিপিং — ফ্রি (৳০)' : `শিপিং — ${money(z.charge, sym)}`}
+                        <span className={cls('text-xs sm:text-sm font-bold', zone === z.id ? 'text-green-700' : 'text-gray-700')}>{z.label}</span>
+                        <span className={cls('text-[11px] sm:text-xs mt-0.5 font-medium', zone === z.id ? 'text-green-600' : 'text-gray-400')}>
+                          {(z.id === 'pickup' || isFreeShipping) ? 'ফ্রি (৳০)' : `শিপিং — ${money(z.charge, sym)}`}
                         </span>
                       </button>
                     ))}
@@ -453,12 +457,12 @@ export default function CodOrderModal({ open, onClose, product, qty = 1, variant
                 </div>
 
                 {/* Address */}
-                <Field icon={ICON.map} label="সম্পূর্ণ ঠিকানা *" error={errors.shipping_address}>
+                <Field icon={ICON.map} label={zone === 'pickup' ? 'সম্পূর্ণ ঠিকানা (ঐচ্ছিক)' : 'সম্পূর্ণ ঠিকানা *'} error={errors.shipping_address}>
                   <textarea
                     value={fields.shipping_address}
                     onChange={e => setFields(f => ({ ...f, shipping_address: e.target.value }))}
-                    placeholder="বাড়ি নং, রোড, এলাকা, জেলা..."
-                    required
+                    placeholder={zone === 'pickup' ? 'স্টোর থেকে পিকআপ (ঐচ্ছিক নোট)' : 'বাড়ি নং, রোড, এলাকা, জেলা...'}
+                    required={zone !== 'pickup'}
                     rows={2}
                     className="w-full pl-10 pr-4 pt-3 pb-3 rounded-2xl border border-gray-200 text-[16px] sm:text-sm focus:border-green-500 focus:ring-2 focus:ring-green-500/20 outline-none transition-all resize-none"
                   />

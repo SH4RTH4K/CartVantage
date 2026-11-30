@@ -364,7 +364,11 @@ export default function Settings({ settings, templateStatus = {} }) {
     cod_delivery_upfront: settings.cod_delivery_upfront !== '0',
     
     // Shipping
-    shipping_inside_dhaka: settings.shipping_inside_dhaka || '0', shipping_outside_dhaka: settings.shipping_outside_dhaka || '0', tax_percent: settings.tax_percent || '0',
+    shipping_inside_dhaka: settings.shipping_inside_dhaka || '0', shipping_outside_dhaka: settings.shipping_outside_dhaka || '0',
+    free_shipping_min_amount: settings.free_shipping_min_amount || '0',
+    shipping_pickup_enabled: settings.shipping_pickup_enabled !== '0',
+    shipping_pickup_label: settings.shipping_pickup_label || 'Store Pickup',
+    tax_percent: settings.tax_percent || '0',
     fraud_order_time_limit_minutes: settings.fraud_order_time_limit_minutes || '10',
     shipping_inside_label: settings.shipping_inside_label || '', shipping_outside_label: settings.shipping_outside_label || '', shipping_charge_intro: settings.shipping_charge_intro || 'Your delivery charge is calculated at checkout from the delivery area you choose.', currency_symbol: settings.currency_symbol || '৳', currency_code: settings.currency_code || 'BDT',
     checkout_delivery_note_enabled: settings.checkout_delivery_note_enabled !== '0',
@@ -1442,8 +1446,21 @@ export default function Settings({ settings, templateStatus = {} }) {
                     <Field label="Inside Label" error={errors.shipping_inside_label}><input value={data.shipping_inside_label} onChange={e => setData('shipping_inside_label', e.target.value)} className={inputClass} /></Field>
                     <Field label="Shipping Fee (Outside Dhaka)" error={errors.shipping_outside_dhaka}><input type="number" min="0" step="0.01" value={data.shipping_outside_dhaka} onChange={e => setData('shipping_outside_dhaka', e.target.value)} className={inputClass} required /></Field>
                     <Field label="Outside Label" error={errors.shipping_outside_label}><input value={data.shipping_outside_label} onChange={e => setData('shipping_outside_label', e.target.value)} className={inputClass} /></Field>
+                    <Field label="Free Delivery Min Subtotal (0 = disabled)" error={errors.free_shipping_min_amount}><input type="number" min="0" step="1" value={data.free_shipping_min_amount} onChange={e => setData('free_shipping_min_amount', e.target.value)} className={inputClass} /></Field>
+                    <Field label="Store Pickup Label (৳0)" error={errors.shipping_pickup_label}><input value={data.shipping_pickup_label} onChange={e => setData('shipping_pickup_label', e.target.value)} className={inputClass} placeholder="Store Pickup" /></Field>
                     <Field label="Tax Percent (%)" error={errors.tax_percent}><input type="number" min="0" max="100" step="0.01" value={data.tax_percent} onChange={e => setData('tax_percent', e.target.value)} className={inputClass} required /></Field>
                   </div>
+                  <label className="flex items-center gap-3 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(data.shipping_pickup_enabled)}
+                      onChange={e => setData('shipping_pickup_enabled', e.target.checked)}
+                      className={checkboxClass}
+                    />
+                    <span className="text-sm font-semibold text-gray-800">
+                      Enable Store Pickup option at checkout (৳0 shipping fee)
+                    </span>
+                  </label>
                   <Field label="Shipping Charge Introduction" error={errors.shipping_charge_intro}>
                     <textarea value={data.shipping_charge_intro} onChange={e => setData('shipping_charge_intro', e.target.value)} rows={4} maxLength={2000} className={inputClass} placeholder="Explain how delivery charges are calculated..." />
                     <p className="mt-1.5 text-xs text-gray-500">Shown above the configured delivery charges on the public Shipping page. Up to 2,000 characters.</p>

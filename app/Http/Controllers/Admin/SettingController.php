@@ -315,6 +315,9 @@ class SettingController extends Controller
             'shipping' => [
                 'shipping_inside_dhaka'  => ['required', 'numeric', 'min:0'],
                 'shipping_outside_dhaka' => ['required', 'numeric', 'min:0'],
+                'free_shipping_min_amount' => ['nullable', 'numeric', 'min:0'],
+                'shipping_pickup_enabled' => ['nullable', 'boolean'],
+                'shipping_pickup_label'  => ['nullable', 'string', 'max:80'],
                 'tax_percent'            => ['required', 'numeric', 'min:0', 'max:100'],
                 'shipping_inside_label'  => ['nullable', 'string', 'max:80'],
                 'shipping_outside_label' => ['nullable', 'string', 'max:120'],
@@ -439,7 +442,8 @@ class SettingController extends Controller
             ],
             'payments' => ['bkash_number', 'nagad_number', 'rocket_number'],
             'shipping' => [
-                'shipping_inside_dhaka', 'shipping_outside_dhaka', 'tax_percent',
+                'shipping_inside_dhaka', 'shipping_outside_dhaka', 'free_shipping_min_amount',
+                'shipping_pickup_label', 'tax_percent',
                 'shipping_inside_label', 'shipping_outside_label',
                 'shipping_charge_intro',
                 'currency_symbol', 'currency_code', 'fraud_order_time_limit_minutes',
@@ -518,6 +522,7 @@ class SettingController extends Controller
 
         if ($section === 'shipping') {
             Setting::put('checkout_delivery_note_enabled', $request->boolean('checkout_delivery_note_enabled') ? '1' : '0');
+            Setting::put('shipping_pickup_enabled', $request->boolean('shipping_pickup_enabled', true) ? '1' : '0');
         }
 
         if ($section === 'legal') {

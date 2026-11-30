@@ -8,6 +8,7 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
 use App\Services\InventoryStockService;
+use App\Services\ShippingService;
 use App\Support\BdPhoneValidator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -155,9 +156,11 @@ class AbandonedCheckoutController extends Controller
                 $subtotal = (float) $abandoned->cart_total;
             }
 
-            $shipFee = (float) ($shippingZone === 'inside_dhaka'
-                ? setting('shipping_inside_dhaka', 60)
-                : setting('shipping_outside_dhaka', 120));
+            $resolvedProducts = collect($itemsToCreate)->pluck('product')->filter();
+            $allFreeShipping = $resolvedProducts->isNotEmpty()
+                && $resolvedProducts->count() === count($itemsToCreate)
+                && $resolvedProducts->every(fn ($p) => (bool) ($p->is_free_shipping ?? false));
+            $shipFee = ShippingService::charge($shippingZone, (float) $subtotal, $allFreeShipping);
 
             $taxPercent = (float) setting('tax_percent', 0);
             $tax = round($subtotal * $taxPercent / 100, 2);
@@ -176,7 +179,7 @@ class AbandonedCheckoutController extends Controller
 
             $order = Order::create([
                 'order_number' => $number,
-                'user_id' => auth()->id(),
+                'user_id' => Order::resolveCustomerUserId($customerPhone),
                 'customer_name' => $customerName,
                 'customer_phone' => $customerPhone,
                 'customer_email' => $customerEmail,

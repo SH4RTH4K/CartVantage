@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Services\InventoryStockService;
+use App\Support\BdPhoneValidator;
 use Database\Factories\OrderFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -86,9 +87,11 @@ class Order extends Model
 
     public const STATUSES = ['pending', 'confirmed', 'processing', 'shipped', 'delivered', 'cancelled'];
 
+    public const SHIPPING_ZONES = ['inside_dhaka', 'outside_dhaka', 'pickup'];
+
     public const PAYMENT_STATUSES = ['pending', 'verified', 'rejected'];
 
-    public const PAYMENT_METHODS = ['cod', 'bkash', 'nagad', 'rocket'];
+    public const PAYMENT_METHODS = ['cod', 'cash', 'bkash', 'nagad', 'rocket'];
 
     public const MOBILE_BANKING_METHODS = ['bkash', 'nagad', 'rocket'];
 
@@ -182,11 +185,30 @@ class Order extends Model
     {
         return match ($this->payment_method) {
             'cod' => 'Cash on Delivery',
+            'cash' => 'Cash (Counter)',
             'bkash' => 'bKash',
             'nagad' => 'Nagad',
             'rocket' => 'Rocket',
             default => ucfirst($this->payment_method),
         };
+    }
+
+    /** Resolve an existing customer account by normalized BD phone so admin/POS orders belong to the customer, not staff. */
+    public static function resolveCustomerUserId(?string $phone): ?int
+    {
+        $raw = trim((string) $phone);
+        if ($raw === '' || ! BdPhoneValidator::isValid($raw)) {
+            return null;
+        }
+
+        $normalized = BdPhoneValidator::normalize($raw);
+
+        $id = User::query()
+            ->where('role', 'customer')
+            ->where('phone', $normalized)
+            ->value('id');
+
+        return $id ? (int) $id : null;
     }
 
     public function isMobileBanking(): bool

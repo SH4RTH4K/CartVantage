@@ -10,6 +10,7 @@ use App\Services\CouponService;
 use App\Services\FakeOrderGuardService;
 use App\Services\InventoryStockService;
 use App\Services\MetaConversionsApiService;
+use App\Services\ShippingService;
 use App\Support\BdPhoneValidator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -37,13 +38,18 @@ class CheckoutController extends Controller
         $subtotal = $this->cart->subtotal();
         $coupon = $this->coupons->summary($subtotal);
         $zone = old('shipping_zone', 'inside_dhaka');
-        $isFreeShipping = $items->isNotEmpty() && $items->every(fn ($item) => (bool) ($item->product?->is_free_shipping ?? false));
-        $totals = $this->orderTotals($subtotal, $coupon['discount'], $zone, $isFreeShipping);
+        $allItemsFreeShipping = $items->isNotEmpty() && $items->every(fn ($item) => (bool) ($item->product?->is_free_shipping ?? false));
+        $isFreeShipping = ShippingService::qualifiesFreeShipping((float) $subtotal, $allItemsFreeShipping);
+        $totals = $this->orderTotals($subtotal, $coupon['discount'], $zone, $allItemsFreeShipping);
 
         return Inertia::render('Storefront/Checkout', [
             'items' => $items,
             'subtotal' => $subtotal,
             'isFreeShipping' => $isFreeShipping,
+            'allItemsFreeShipping' => $allItemsFreeShipping,
+            'freeShippingMinSubtotal' => ShippingService::freeShippingMinSubtotal(),
+            'pickupEnabled' => ShippingService::pickupEnabled(),
+            'pickupLabel' => setting('shipping_pickup_label', 'Store Pickup'),
             'shipInside' => $isFreeShipping ? 0.0 : (float) setting('shipping_inside_dhaka', 60),
             'shipOutside' => $isFreeShipping ? 0.0 : (float) setting('shipping_outside_dhaka', 120),
             'taxPercent' => (float) setting('tax_percent', 0),
@@ -93,19 +99,25 @@ class CheckoutController extends Controller
             return redirect()->route('cart.index')->with('status', 'Your cart is empty.');
         }
 
+        $isPickup = $request->input('shipping_zone') === 'pickup';
         $validated = $request->validate([
             'customer_name' => ['required', 'string', 'max:120'],
             'customer_phone' => ['required', 'string', 'max:20'],
             'customer_email' => ['nullable', 'email', 'max:120'],
-            'shipping_address' => ['required', 'string', 'max:255'],
-            'city' => ['required', 'string', 'max:80'],
+            'shipping_address' => [$isPickup ? 'nullable' : 'required', 'string', 'max:255'],
+            'city' => [$isPickup ? 'nullable' : 'required', 'string', 'max:80'],
             'postal_code' => ['nullable', 'string', 'max:20'],
-            'shipping_zone' => ['required', Rule::in(['inside_dhaka', 'outside_dhaka'])],
+            'shipping_zone' => ['required', Rule::in(ShippingService::allowedZones())],
             'payment_method' => ['required', Rule::in($this->availablePaymentMethods())],
             'payment_sender_number' => ['nullable', 'string', 'max:40', Rule::requiredIf(fn () => $request->payment_method !== 'cod')],
             'payment_txn_id' => ['nullable', 'string', 'max:60', Rule::requiredIf(fn () => $request->payment_method !== 'cod')],
             'delivery_note' => ['nullable', 'string', 'max:500'],
         ]);
+
+        if ($isPickup) {
+            $validated['shipping_address'] = ShippingService::defaultAddressForPickup($validated['shipping_address'] ?? null);
+            $validated['city'] = trim((string) ($validated['city'] ?? '')) ?: ShippingService::defaultCityForZone('pickup');
+        }
 
         $rawPhone = trim((string) ($validated['customer_phone'] ?? ''));
         if (! BdPhoneValidator::isValid($rawPhone)) {
@@ -327,9 +339,7 @@ class CheckoutController extends Controller
     private function orderTotals(float $subtotal, float $discount, string $shippingZone, bool $isFreeShipping = false): array
     {
         $taxable = max(0, $subtotal - $discount);
-        $shipping = $isFreeShipping ? 0.0 : ($shippingZone === 'inside_dhaka'
-            ? (float) setting('shipping_inside_dhaka', 60)
-            : (float) setting('shipping_outside_dhaka', 120));
+        $shipping = ShippingService::charge($shippingZone, $subtotal, $isFreeShipping);
         $tax = round($taxable * (float) setting('tax_percent', 0) / 100, 2);
         $total = $taxable + $shipping + $tax;
 

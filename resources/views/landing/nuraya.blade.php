@@ -287,12 +287,12 @@
             <label class="block text-xs font-bold text-slate-700 mb-1">ডেলিভারি এরিয়া <span class="text-red-500">*</span></label>
             <div class="grid grid-cols-2 gap-2">
               <label class="cursor-pointer border-2 border-line rounded-xl p-2.5 flex items-center justify-between hover:border-violet-400">
-                <input type="radio" name="shipping_zone" value="inside_dhaka" checked class="accent-violet-600" data-shipping="70" />
-                <span class="text-xs font-bold text-slate-800 ml-1.5">ঢাকার ভিতরে (৳৭০)</span>
+                <input type="radio" name="shipping_zone" value="inside_dhaka" checked class="accent-violet-600" data-shipping="{{ $shippingInside ?? 60 }}" />
+                <span class="text-xs font-bold text-slate-800 ml-1.5">ঢাকার ভিতরে (৳{{ (int) ($shippingInside ?? 60) }})</span>
               </label>
               <label class="cursor-pointer border-2 border-line rounded-xl p-2.5 flex items-center justify-between hover:border-violet-400">
-                <input type="radio" name="shipping_zone" value="outside_dhaka" class="accent-violet-600" data-shipping="130" />
-                <span class="text-xs font-bold text-slate-800 ml-1.5">ঢাকার বাইরে (৳১৩০)</span>
+                <input type="radio" name="shipping_zone" value="outside_dhaka" class="accent-violet-600" data-shipping="{{ $shippingOutside ?? 120 }}" />
+                <span class="text-xs font-bold text-slate-800 ml-1.5">ঢাকার বাইরে (৳{{ (int) ($shippingOutside ?? 120) }})</span>
               </label>
             </div>
           </div>
@@ -305,7 +305,7 @@
           </div>
           <div class="flex justify-between items-center text-slate-300">
             <span>ডেলিভারি চার্জ:</span>
-            <span id="nuraya-shipping" class="font-bold text-white">৳70</span>
+            <span id="nuraya-shipping" class="font-bold text-white">৳{{ (int) ($shippingInside ?? 60) }}</span>
           </div>
           <div class="flex justify-between items-center font-bold text-base border-t border-slate-700 pt-2 text-amber-400">
             <span>সর্বমোট পরিশোধযোগ্য:</span>

@@ -290,6 +290,7 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::get('orders/create', [AdminOrderController::class, 'create'])->name('orders.create');
         Route::get('orders/invoices/bulk', [AdminInvoiceController::class, 'bulk'])->name('orders.invoices.bulk');
         Route::get('orders/product-search', [AdminOrderController::class, 'productSearch'])->name('orders.productSearch');
+        Route::get('orders/customer-lookup', [AdminOrderController::class, 'customerLookup'])->name('orders.customer-lookup');
         Route::post('orders', [AdminOrderController::class, 'store'])->name('orders.store');
         Route::post('orders/bulk', [AdminOrderController::class, 'bulk'])->name('orders.bulk');
         Route::post('orders/check-fraud', [AdminOrderController::class, 'checkFraud'])->name('orders.check-fraud');

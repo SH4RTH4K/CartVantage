@@ -97,6 +97,7 @@ class AdminPermissions
         'CustomerController' => ['profile' => 'customers.view', 'note' => 'customers.add', 'export' => 'customers.execute'],
         'OrderController' => [
             'productSearch' => ['orders.add', 'orders.edit'], 'customerHistory' => ['orders.add', 'orders.view'],
+            'customerLookup' => ['orders.add', 'orders.view'],
             'addItems' => 'orders.edit', 'updateItemDiscount' => 'orders.edit', 'verify' => 'orders.execute',
             'reject' => 'orders.execute', 'checkFraud' => 'orders.execute',
         ],

@@ -9,6 +9,7 @@ use App\Services\CouponService;
 use App\Services\FakeOrderGuardService;
 use App\Services\InventoryStockService;
 use App\Services\MetaConversionsApiService;
+use App\Services\ShippingService;
 use App\Support\BdPhoneValidator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -27,17 +28,22 @@ class QuickOrderController extends Controller
 
     public function store(Request $request)
     {
+        $isPickup = $request->input('shipping_zone') === 'pickup';
         $validated = $request->validate([
             'product_id' => ['required', 'integer', 'exists:products,id'],
             'qty' => ['required', 'integer', 'min:1', 'max:100'],
             'variant' => ['nullable', 'string', 'max:120'],
             'customer_name' => ['required', 'string', 'max:120'],
             'customer_phone' => ['required', 'string', 'max:20'],
-            'shipping_address' => ['required', 'string', 'max:255'],
-            'shipping_zone' => ['required', Rule::in(['inside_dhaka', 'outside_dhaka'])],
+            'shipping_address' => [$isPickup ? 'nullable' : 'required', 'string', 'max:255'],
+            'shipping_zone' => ['required', Rule::in(ShippingService::allowedZones())],
             'coupon_code' => ['nullable', 'string', 'max:40'],
             'delivery_note' => ['nullable', 'string', 'max:500'],
         ]);
+
+        if ($isPickup) {
+            $validated['shipping_address'] = ShippingService::defaultAddressForPickup($validated['shipping_address'] ?? null);
+        }
 
         // ─── Phone validation & normalization ─────────────────────────────────
         $rawPhone = trim((string) ($validated['customer_phone'] ?? ''));
@@ -93,9 +99,7 @@ class QuickOrderController extends Controller
 
         $shippingZone = $validated['shipping_zone'];
         $isFreeShipping = (bool) ($product->is_free_shipping ?? false);
-        $shipping = $isFreeShipping ? 0.0 : ($shippingZone === 'inside_dhaka'
-            ? (float) setting('shipping_inside_dhaka', 60)
-            : (float) setting('shipping_outside_dhaka', 120));
+        $shipping = ShippingService::charge($shippingZone, (float) $subtotal, $isFreeShipping);
         $taxPercent = (float) setting('tax_percent', 0);
         $taxable = max(0, $subtotal - $discount);
         $tax = round($taxable * $taxPercent / 100, 2);
@@ -126,7 +130,7 @@ class QuickOrderController extends Controller
                     'customer_phone' => $validated['customer_phone'],
                     'customer_email' => Auth::user()?->email,
                     'shipping_address' => $validated['shipping_address'],
-                    'city' => $shippingZone === 'inside_dhaka' ? 'Dhaka' : 'Outside Dhaka',
+                    'city' => ShippingService::defaultCityForZone($shippingZone),
                     'shipping_zone' => $shippingZone,
                     'coupon_id' => $coupon?->id,
                     'coupon_code' => $coupon?->code,

@@ -10,7 +10,7 @@
         "composer/ca-bundle": "^1.5",
         "dompdf/dompdf": "^3.1",
         "inertiajs/inertia-laravel": "^3.3",
-        "laravel/framework": "13.20.0",
+        "laravel/framework": "^13.40",
         "laravel/tinker": "^3.0"
     },
     "require-dev": {

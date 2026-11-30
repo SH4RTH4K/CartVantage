@@ -67,7 +67,7 @@ class ContactController extends Controller
             $fileName = null;
 
             if ($field->type === 'file') {
-                $path = PublicUploader::storeFromRequest($request, 'fields.' . $field->key, 'contact', 'bin');
+                $path = PublicUploader::storeFromRequest($request, 'fields.' . $field->key, 'contact', 'jpg');
                 if ($path) {
                     $filePath = $path;
                     $fileName = (string) $request->input('fields.' . $field->key . '_name', basename($path));
@@ -109,6 +109,7 @@ class ContactController extends Controller
             'checkbox' => $field->is_required ? ['accepted'] : ['nullable'],
             'file' => array_merge($rules, [
                 'file',
+                'mimes:' . implode(',', $field->allowedExtensions()),
                 'max:' . max(1, (int) ($field->max_size_kb ?: 4096)),
             ]),
             default => array_merge($rules, ['string', 'max:255']),

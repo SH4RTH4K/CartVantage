@@ -237,4 +237,11 @@ class Order extends Model
     {
         return ! in_array($this->status, ['cancelled'], true);
     }
+
+    public function canBeCancelledByCustomer(): bool
+    {
+        return $this->status === 'pending'
+            && empty($this->courier_tracking_code)
+            && empty($this->courier_consignment_id);
+    }
 }

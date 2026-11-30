@@ -20,6 +20,7 @@ class CustomerOrderPayload
             ]),
             'payment_method_label' => $order->paymentMethodLabel(),
             'awaiting_sourcing' => $order->awaiting_sourcing,
+            'can_cancel' => $order->canBeCancelledByCustomer(),
             'items' => $order->items->map(fn (OrderItem $item): array => [
                 ...$item->only([
                     'id', 'product_id', 'product_name', 'image', 'image_url', 'variant',

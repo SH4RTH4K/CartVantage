@@ -6,7 +6,9 @@ use App\Models\Order;
 use App\Support\CustomerOrderPayload;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rules\Password;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 
 class AccountController extends Controller
@@ -31,6 +33,47 @@ class AccountController extends Controller
         $order->load(['items.product.images']);
 
         return Inertia::render('Storefront/Account/Show', ['order' => CustomerOrderPayload::from($order)]);
+    }
+
+    public function cancelOrder(Request $request, Order $order)
+    {
+        $this->authorizeOrder($order);
+
+        $data = $request->validate([
+            'reason' => ['nullable', 'string', 'max:250'],
+        ]);
+
+        DB::transaction(function () use ($order, $data): void {
+            $locked = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
+
+            if ((int) $locked->user_id !== (int) Auth::id()) {
+                abort(403);
+            }
+
+            if (! $locked->canBeCancelledByCustomer()) {
+                throw ValidationException::withMessages([
+                    'order' => 'Only pending orders before courier dispatch can be cancelled.',
+                ]);
+            }
+
+            if ($locked->shouldRestoreStockOnCancel()) {
+                $locked->restoreStock();
+            }
+
+            $locked->releaseCoupon();
+
+            $reason = trim((string) ($data['reason'] ?? ''));
+            $auditNote = 'Customer cancelled order on ' . now()->format('d M Y H:i')
+                . ($reason !== '' ? ': ' . $reason : '.');
+            $internalNote = trim(implode("\n", array_filter([$locked->internal_note, $auditNote])));
+
+            $locked->update([
+                'status' => 'cancelled',
+                'internal_note' => $internalNote,
+            ]);
+        });
+
+        return back()->with('status', 'Order #' . $order->order_number . ' has been cancelled.');
     }
 
     private function authorizeOrder(Order $order): void

@@ -27,7 +27,7 @@ class ContactFormFieldController extends Controller
                 'is_active'   => true,
                 'position'    => (int) ContactFormField::max('position') + 1,
                 'max_size_kb' => 4096,
-                'accept'      => '.pdf,.jpg,.jpeg,.png,.doc,.docx',
+                'accept'      => ContactFormField::DEFAULT_FILE_ACCEPT,
             ]),
             'types' => ContactFormField::TYPES,
         ]);
@@ -109,7 +109,17 @@ class ContactFormFieldController extends Controller
             'placeholder' => ['nullable', 'string', 'max:180'],
             'help_text'   => ['nullable', 'string', 'max:255'],
             'position'    => ['nullable', 'integer', 'min:0'],
-            'accept'      => ['nullable', 'string', 'max:120'],
+            'accept'      => [
+                'nullable',
+                'string',
+                'max:120',
+                function (string $attribute, mixed $value, \Closure $fail) use ($request): void {
+                    $type = (string) $request->input('type', '');
+                    if ($type === 'file' && ! ContactFormField::hasValidAcceptSpec(is_string($value) ? $value : null)) {
+                        $fail('Contact file uploads only support image formats (.jpg, .jpeg, .png, .gif, .webp).');
+                    }
+                },
+            ],
             'max_size_kb' => ['nullable', 'integer', 'min:64', 'max:10240'],
             'options_text'=> ['nullable', 'string', 'max:2000'],
         ]);

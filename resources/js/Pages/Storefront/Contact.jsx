@@ -1,6 +1,75 @@
-import { useEffect } from 'react';
 import StorefrontLayout from '@/Layouts/StorefrontLayout';
 import { Head, useForm, usePage } from '@inertiajs/react';
+
+function renderFieldControl({ field, value, onChange, className = '', placeholder }) {
+  if (field.type === 'textarea') {
+    return (
+      <textarea
+        required={field.is_required}
+        value={value || ''}
+        onChange={e => onChange(e.target.value)}
+        rows={4}
+        placeholder={placeholder}
+        className={className}
+      />
+    );
+  }
+
+  if (field.type === 'select') {
+    const options = Array.isArray(field.options) ? field.options : [];
+    return (
+      <select
+        required={field.is_required}
+        value={value || ''}
+        onChange={e => onChange(e.target.value)}
+        className={className}
+      >
+        <option value="">{placeholder || `Select ${field.label}`}</option>
+        {options.map((opt) => (
+          <option key={opt} value={opt}>{opt}</option>
+        ))}
+      </select>
+    );
+  }
+
+  if (field.type === 'checkbox') {
+    return (
+      <label className="inline-flex items-center gap-2.5 text-sm text-gray-700 cursor-pointer">
+        <input
+          type="checkbox"
+          required={field.is_required}
+          checked={Boolean(value)}
+          onChange={e => onChange(e.target.checked ? '1' : '')}
+          className="h-4 w-4 rounded border-gray-300 text-[#f15a24] focus:ring-[#f15a24]"
+        />
+        <span>{field.placeholder || field.label}</span>
+      </label>
+    );
+  }
+
+  if (field.type === 'file') {
+    return (
+      <input
+        type="file"
+        required={field.is_required}
+        accept={field.accept || '.jpg,.jpeg,.png,.webp'}
+        onChange={e => onChange(e.target.files?.[0] || '')}
+        className={className}
+      />
+    );
+  }
+
+  return (
+    <input
+      type={field.type === 'email' ? 'email' : (field.type === 'tel' ? 'tel' : 'text')}
+      required={field.is_required}
+      value={value || ''}
+      onChange={e => onChange(e.target.value)}
+      placeholder={placeholder}
+      className={className}
+    />
+  );
+}
 
 export default function ContactPage({ phone, email, address, hours, fields }) {
   const { flash } = usePage().props;
@@ -15,9 +84,14 @@ export default function ContactPage({ phone, email, address, hours, fields }) {
   
   const { data, setData, post, processing, errors, reset } = useForm(initialData);
 
+  const setFieldValue = (key, val) => {
+    setData('fields', { ...data.fields, [key]: val });
+  };
+
   const submit = (e) => {
     e.preventDefault();
     post('/contact', {
+      forceFormData: true,
       preserveScroll: true,
       onSuccess: () => reset(),
     });
@@ -36,22 +110,13 @@ export default function ContactPage({ phone, email, address, hours, fields }) {
               <form onSubmit={submit}>
                 {(fields || []).map(field => (
                   <div key={field.id} className="template-1-contact-field">
-                    {field.type === 'textarea' ? (
-                      <textarea
-                        required={field.is_required}
-                        value={data.fields[field.key] || ''}
-                        onChange={e => setData('fields', { ...data.fields, [field.key]: e.target.value })}
-                        placeholder={field.label}
-                      />
-                    ) : (
-                      <input
-                        type={field.type === 'email' ? 'email' : (field.type === 'tel' ? 'tel' : 'text')}
-                        required={field.is_required}
-                        value={data.fields[field.key] || ''}
-                        onChange={e => setData('fields', { ...data.fields, [field.key]: e.target.value })}
-                        placeholder={`${field.label}${field.is_required ? ' *' : ''}`}
-                      />
-                    )}
+                    {renderFieldControl({
+                      field,
+                      value: data.fields[field.key],
+                      onChange: (val) => setFieldValue(field.key, val),
+                      placeholder: `${field.label}${field.is_required ? ' *' : ''}`,
+                    })}
+                    {field.help_text && <p className="mt-1 text-xs text-gray-500">{field.help_text}</p>}
                     {errors[`fields.${field.key}`] && <p className="template-1-form-error">{errors[`fields.${field.key}`]}</p>}
                   </div>
                 ))}
@@ -153,26 +218,19 @@ export default function ContactPage({ phone, email, address, hours, fields }) {
               <form onSubmit={submit} className="space-y-5">
                 {fields?.map(field => (
                   <div key={field.id}>
-                    <label className="block text-sm font-bold text-gray-900 mb-2">
-                      {field.label} {field.is_required && <span className="text-[#f15a24]">*</span>}
-                    </label>
-                    {field.type === 'textarea' ? (
-                      <textarea
-                        required={field.is_required}
-                        value={data.fields[field.key] || ''}
-                        onChange={e => setData('fields', { ...data.fields, [field.key]: e.target.value })}
-                        rows={4}
-                        className="w-full rounded-xl border border-gray-300 bg-white px-4 py-3 text-sm focus:border-[#f15a24] focus:ring-[#f15a24] font-medium"
-                      ></textarea>
-                    ) : (
-                      <input
-                        type={field.type === 'email' ? 'email' : (field.type === 'tel' ? 'tel' : 'text')}
-                        required={field.is_required}
-                        value={data.fields[field.key] || ''}
-                        onChange={e => setData('fields', { ...data.fields, [field.key]: e.target.value })}
-                        className="w-full rounded-xl border border-gray-300 bg-white px-4 py-3 text-sm focus:border-[#f15a24] focus:ring-[#f15a24] font-medium"
-                      />
+                    {field.type !== 'checkbox' && (
+                      <label className="block text-sm font-bold text-gray-900 mb-2">
+                        {field.label} {field.is_required && <span className="text-[#f15a24]">*</span>}
+                      </label>
                     )}
+                    {renderFieldControl({
+                      field,
+                      value: data.fields[field.key],
+                      onChange: (val) => setFieldValue(field.key, val),
+                      placeholder: field.placeholder || undefined,
+                      className: 'w-full rounded-xl border border-gray-300 bg-white px-4 py-3 text-sm focus:border-[#f15a24] focus:ring-[#f15a24] font-medium',
+                    })}
+                    {field.help_text && <p className="mt-1 text-xs text-gray-500">{field.help_text}</p>}
                     {errors[`fields.${field.key}`] && <p className="mt-1 text-xs font-bold text-red-500">{errors[`fields.${field.key}`]}</p>}
                   </div>
                 ))}

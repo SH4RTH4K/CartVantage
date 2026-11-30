@@ -20,6 +20,11 @@ class ContactFormField extends Model
 
     public const SYSTEM_KEYS = ['name', 'email', 'phone', 'subject', 'message'];
 
+    /** Image extensions supported by PublicUploader for storefront contact attachments. */
+    public const ALLOWED_FILE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
+
+    public const DEFAULT_FILE_ACCEPT = '.jpg,.jpeg,.png,.webp';
+
     protected $guarded = [];
 
     protected $casts = [
@@ -52,6 +57,64 @@ class ContactFormField extends Model
         }
 
         return array_values(array_filter(array_map(fn ($o) => trim((string) $o), $opts)));
+    }
+
+    /** @return list<string> */
+    public function allowedExtensions(): array
+    {
+        $raw = trim((string) $this->accept);
+        if ($raw === '') {
+            return self::ALLOWED_FILE_EXTENSIONS;
+        }
+
+        $extensions = [];
+        foreach (explode(',', $raw) as $token) {
+            $token = strtolower(trim($token));
+            if ($token === '') {
+                continue;
+            }
+            if ($token === 'image/*') {
+                return self::ALLOWED_FILE_EXTENSIONS;
+            }
+            $mapped = match ($token) {
+                'image/jpeg' => ['jpg', 'jpeg'],
+                'image/png' => ['png'],
+                'image/gif' => ['gif'],
+                'image/webp' => ['webp'],
+                default => [ltrim($token, '.')],
+            };
+            foreach ($mapped as $ext) {
+                if (in_array($ext, self::ALLOWED_FILE_EXTENSIONS, true)) {
+                    $extensions[] = $ext;
+                }
+            }
+        }
+
+        $unique = array_values(array_unique($extensions));
+
+        return $unique !== [] ? $unique : self::ALLOWED_FILE_EXTENSIONS;
+    }
+
+    public static function hasValidAcceptSpec(?string $accept): bool
+    {
+        $raw = trim((string) $accept);
+        if ($raw === '') {
+            return true;
+        }
+
+        $supportedTokens = [
+            'jpg', '.jpg', 'jpeg', '.jpeg', 'png', '.png', 'gif', '.gif', 'webp', '.webp',
+            'image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/*',
+        ];
+
+        foreach (explode(',', $raw) as $token) {
+            $token = strtolower(trim($token));
+            if ($token !== '' && ! in_array($token, $supportedTokens, true)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     public static function uniqueKey(string $label, ?int $ignoreId = null): string

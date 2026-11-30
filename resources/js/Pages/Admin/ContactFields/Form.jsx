@@ -25,7 +25,7 @@ export default function ContactFieldPage({ field, types }) {
     placeholder: field.placeholder || '',
     help_text: field.help_text || '',
     position: field.position ?? 0,
-    accept: field.accept || '.pdf,.jpg,.jpeg,.png,.doc,.docx',
+    accept: field.accept || '.jpg,.jpeg,.png,.webp',
     max_size_kb: field.max_size_kb || 4096,
     options_text: (field.options || []).join('\n'),
     is_required: field.is_required ?? false,
@@ -108,8 +108,8 @@ export default function ContactFieldPage({ field, types }) {
             {/* File upload config */}
             {showFileFields && (
               <div className="grid grid-cols-2 gap-4">
-                <Field label="Accepted file types" error={errors.accept} hint="Comma-separated MIME or extensions">
-                  <input value={data.accept} onChange={e => setData('accept', e.target.value)} className={inputClass} placeholder=".pdf,.jpg,.png" />
+                <Field label="Accepted image types" error={errors.accept} hint="Allowed image formats: .jpg, .jpeg, .png, .gif, .webp">
+                  <input value={data.accept} onChange={e => setData('accept', e.target.value)} className={inputClass} placeholder=".jpg,.jpeg,.png,.webp" />
                 </Field>
                 <Field label="Max file size (KB)" error={errors.max_size_kb}>
                   <input type="number" min="64" max="10240" value={data.max_size_kb} onChange={e => setData('max_size_kb', e.target.value)} className={inputClass} />

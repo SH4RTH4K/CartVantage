@@ -1,10 +1,26 @@
+import { useState } from 'react';
 import SourcingNotice from '@/Components/Storefront/SourcingNotice';
 import StorefrontLayout from '@/Layouts/StorefrontLayout';
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, useForm, usePage } from '@inertiajs/react';
 import { imageUrl } from '@/lib/utils';
 
 export default function AccountShow({ order }) {
+  const { flash, errors: pageErrors } = usePage().props;
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const { data, setData, post, processing, errors, reset } = useForm({ reason: '' });
+
   if (!order) return null;
+
+  const submitCancel = (e) => {
+    e.preventDefault();
+    post(`/account/orders/${order.order_number}/cancel`, {
+      preserveScroll: true,
+      onSuccess: () => {
+        setConfirmCancel(false);
+        reset();
+      },
+    });
+  };
 
   return (
     <StorefrontLayout>
@@ -14,6 +30,17 @@ export default function AccountShow({ order }) {
           <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
           Back to Orders
         </Link>
+
+        {flash?.status && (
+          <div className="mb-4 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm font-semibold text-green-700">
+            {flash.status}
+          </div>
+        )}
+        {(errors.order || pageErrors?.order) && (
+          <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
+            {errors.order || pageErrors.order}
+          </div>
+        )}
         
         <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
           <div className="bg-gray-50 p-6 border-b border-gray-100 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
@@ -21,7 +48,16 @@ export default function AccountShow({ order }) {
               <h1 className="text-xl font-bold text-gray-900">Order #{order.order_number}</h1>
               <p className="text-sm text-gray-500 mt-1">Placed on {new Date(order.created_at).toLocaleString()}</p>
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              {order.can_cancel && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmCancel((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700 hover:bg-red-100 transition-colors"
+                >
+                  Cancel Order
+                </button>
+              )}
               <a
                 href={`/order/${order.order_number}/invoice`}
                 target="_blank"
@@ -42,6 +78,45 @@ export default function AccountShow({ order }) {
               </span>
             </div>
           </div>
+
+          {confirmCancel && order.can_cancel && (
+            <form onSubmit={submitCancel} className="p-6 bg-red-50/70 border-b border-red-100 space-y-3">
+              <div>
+                <h2 className="text-sm font-bold text-red-900">Cancel Order #{order.order_number}?</h2>
+                <p className="text-xs text-red-700 mt-0.5">
+                  This action cancels your pending order before dispatch and restores reserved stock.
+                </p>
+              </div>
+              <div className="flex flex-col sm:flex-row gap-3">
+                <input
+                  type="text"
+                  maxLength={250}
+                  value={data.reason}
+                  onChange={(e) => setData('reason', e.target.value)}
+                  placeholder="Optional reason for cancellation"
+                  className="flex-1 rounded-xl border border-red-200 bg-white px-3.5 py-2 text-sm text-gray-900 focus:border-red-400 focus:outline-none"
+                />
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={processing}
+                    onClick={() => setConfirmCancel(false)}
+                    className="px-4 py-2 rounded-xl border border-gray-200 bg-white text-xs font-bold text-gray-700 hover:bg-gray-50 disabled:opacity-60"
+                  >
+                    Keep Order
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={processing}
+                    className="px-4 py-2 rounded-xl bg-red-600 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-60"
+                  >
+                    {processing ? 'Cancelling...' : 'Confirm Cancellation'}
+                  </button>
+                </div>
+              </div>
+              {errors.reason && <p className="text-xs font-semibold text-red-600">{errors.reason}</p>}
+            </form>
+          )}
 
           {order.awaiting_sourcing && <div className="p-6"><SourcingNotice awaiting /></div>}
 

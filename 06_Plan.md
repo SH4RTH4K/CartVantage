@@ -80,6 +80,7 @@ Based on inspecting the workspace root and existing architecture docs:
   - [x] Unify `CheckoutController`, `QuickOrderController`, and `LandingPageController` on `BdPhoneValidator`, publish checks, variant stock reservation (`order_items.reserved_variant_quantities`), and Meta CAPI `Purchase` (`BIZ-01`, `BIZ-02`).
   - [x] Re-resolve catalog prices server-side in `Admin\AbandonedCheckoutController::createOrder()` (`BIZ-03`) and fix `$order->delivery_note` in `CourierController` (`BIZ-05`).
   - [x] Fix MySQL-only `HOUR()` / `DATE_FORMAT()` in `AnalyticsController` (`OPS-01`) and resolve all 5 PHPUnit + 3 JS component test failures (`OPS-02`: 582 PHPUnit & 117 JS tests passing).
-- **P2 — Rebrand, Localization, Styling & Hygiene:**
-  - [ ] Replace remaining `TAQI LIFE` / `SHARTHAK` / `Shopzy` hardcoded fallbacks with `CartVantage` / `site_name()` (`DES-01`) and unify EN/BN messages (`DES-02`).
-  - [ ] Consolidate `app.css` / `landing.css` / `public/theme/css/*` tokens, remove `!important` overrides (`STY-01`), replace `window.confirm()` (`DES-03`), and remove tracked `tmp/` + root scratch files (`OPS-03`).
+- **P2 — Rebrand, Localization, UX & Hygiene:**
+  - [x] Replace remaining `TAQI LIFE` / `SHARTHAK` / `Shopzy` hardcoded fallbacks with `CartVantage` / `site_name()` (`DES-01`) and unify EN/BN messages via `lang/{en,bn}/storefront.php` (`DES-02`).
+  - [x] Replace `window.confirm()` in `Checkout.jsx` with an accessible inline confirmation dialog (`DES-03`), align invoice palette (`DES-04`), add CSP nonce to `welcome.blade.php` (`SEC-06` partial), and remove tracked `tmp/` + ignore `/tmp/` (`OPS-03`).
+  - [ ] Consolidate `app.css` / `landing.css` / `public/theme/css/*` tokens & eliminate `!important` overrides (`STY-01`, `STY-02`).

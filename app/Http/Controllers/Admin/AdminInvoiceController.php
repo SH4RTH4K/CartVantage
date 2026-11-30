@@ -317,14 +317,14 @@ class AdminInvoiceController extends Controller
     private function nativeInvoicePdf(Order $order, array $store, string $printMode = 'color'): string
     {
         $isMono = $printMode === 'mono';
-        $green = $isMono ? '#111827' : '#0f8b72';
-        $gold = $isMono ? '#9ca3af' : '#d7a22a';
-        $softGreen = $isMono ? '#f3f4f6' : '#e7f6f1';
-        $tableHead = $isMono ? '#f3f4f6' : '#e3f5ef';
+        $green = $isMono ? '#111827' : '#f15a24';
+        $gold = $isMono ? '#9ca3af' : '#d29a35';
+        $softGreen = $isMono ? '#f3f4f6' : '#fff3ed';
+        $tableHead = $isMono ? '#f3f4f6' : '#f1f5f9';
         $content = '';
         $images = [];
 
-        $content .= $this->pdfRect(0, 0, 595, 842, '#f4fbf8');
+        $content .= $this->pdfRect(0, 0, 595, 842, '#f8fafc');
         $content .= $this->pdfRect(28, 24, 539, 794, '#ffffff');
         $content .= $this->pdfRect(28, 814, 388, 4, $green);
         $content .= $this->pdfRect(416, 814, 151, 4, $gold);
@@ -446,7 +446,7 @@ class AdminInvoiceController extends Controller
         $summaryY = max(120, $y - 18);
 
         $content .= $this->pdfWrappedText(
-            $order->internal_note ? 'Note: ' . $order->internal_note : 'Thank you for your order. Please check the parcel before accepting delivery.',
+            $order->delivery_note ? 'Note: ' . $order->delivery_note : 'Thank you for your order. Please check the parcel before accepting delivery.',
             62,
             $summaryY,
             9,

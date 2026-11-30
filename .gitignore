@@ -41,6 +41,7 @@ Thumbs.db
 /test_*
 /test.jpg
 /tmp_*
+/tmp/
 /trigger.php
 /update_tables2.cjs
 

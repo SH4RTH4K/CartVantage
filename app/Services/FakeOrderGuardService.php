@@ -43,7 +43,7 @@ class FakeOrderGuardService
             if (BlockedIp::where('ip_address', $clientIp)->exists()) {
                 return [
                     'field'   => 'cart',
-                    'message' => 'আপনার ডিভাইস/আইপি সাময়িকভাবে ব্লক করা হয়েছে। সন্দেহজনক কার্যক্রমের কারণে অর্ডার দেওয়া যাচ্ছে না।',
+                    'message' => __('storefront.ip_blocked'),
                 ];
             }
         }
@@ -53,7 +53,7 @@ class FakeOrderGuardService
             if (BlockedDevice::where('device_hash', $deviceHash)->exists()) {
                 return [
                     'field'   => 'cart',
-                    'message' => 'আপনার ডিভাইস ব্লক করা হয়েছে। অর্ডার দেওয়া সম্ভব নয়।',
+                    'message' => __('storefront.device_blocked'),
                 ];
             }
         }
@@ -67,7 +67,7 @@ class FakeOrderGuardService
             )) {
                 return [
                     'field'   => 'customer_phone',
-                    'message' => 'এই ফোন নম্বর থেকে অর্ডার দেওয়া ব্লক করা হয়েছে।',
+                    'message' => __('storefront.phone_blocked'),
                 ];
             }
         }
@@ -78,13 +78,13 @@ class FakeOrderGuardService
                 if (! BdPhoneValidator::isValid($phone)) {
                     return [
                         'field'   => 'customer_phone',
-                        'message' => 'অনুগ্রহ করে একটি সঠিক বাংলাদেশী ফোন নম্বর দিন (01X-XXXXXXXX)।',
+                        'message' => __('storefront.invalid_bd_phone'),
                     ];
                 }
                 if (BdPhoneValidator::isFake($phone)) {
                     return [
                         'field'   => 'customer_phone',
-                        'message' => 'এই ফোন নম্বরটি বৈধ মনে হচ্ছে না। সঠিক নম্বর দিয়ে আবার চেষ্টা করুন।',
+                        'message' => __('storefront.fake_bd_phone'),
                     ];
                 }
             }
@@ -100,7 +100,7 @@ class FakeOrderGuardService
             if ($totalByPhone >= $maxOrdersPerPhone) {
                 return [
                     'field'   => 'customer_phone',
-                    'message' => "এই নম্বর থেকে সর্বোচ্চ {$maxOrdersPerPhone}টি অর্ডার করা যাবে।",
+                    'message' => __('storefront.max_orders_per_phone', ['max' => $maxOrdersPerPhone]),
                 ];
             }
         }
@@ -114,7 +114,7 @@ class FakeOrderGuardService
             if ($recentByIp) {
                 return [
                     'field'   => 'cart',
-                    'message' => "আপনি ইতিমধ্যে একটি অর্ডার দিয়েছেন। পরবর্তী অর্ডারের জন্য {$ipCooldown} মিনিট অপেক্ষা করুন।",
+                    'message' => __('storefront.ip_cooldown', ['minutes' => $ipCooldown]),
                 ];
             }
         }
@@ -128,7 +128,7 @@ class FakeOrderGuardService
             if ($recentByPhone) {
                 return [
                     'field'   => 'customer_phone',
-                    'message' => "এই নম্বর থেকে সম্প্রতি অর্ডার দেওয়া হয়েছে। {$phoneCooldown} মিনিট পর আবার চেষ্টা করুন।",
+                    'message' => __('storefront.phone_cooldown', ['minutes' => $phoneCooldown]),
                 ];
             }
         }

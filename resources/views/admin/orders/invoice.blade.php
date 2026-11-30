@@ -15,21 +15,21 @@
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
     <style nonce="{{ csp_nonce() }}">
         :root {
-            --ink: #123044;
-            --ink-soft: #355467;
-            --muted: #718895;
-            --line: #dbe6e8;
-            --line-soft: #edf3f2;
+            --ink: #0b1c21;
+            --ink-soft: #334155;
+            --muted: #64748b;
+            --line: #e2e8f0;
+            --line-soft: #f1f5f9;
             --paper: #ffffff;
-            --canvas: #eef5f3;
-            --accent: #087861;
-            --accent-dark: #075a4a;
-            --accent-soft: #e3f3ed;
+            --canvas: #f8fafc;
+            --accent: #f15a24;
+            --accent-dark: #d94a1a;
+            --accent-soft: #fff3ed;
             --gold: #d29a35;
             --gold-soft: #fff5dd;
             --danger-soft: #fff0ec;
             --danger: #a64e36;
-            --shadow: 0 22px 55px rgba(18, 48, 68, 0.09);
+            --shadow: 0 22px 55px rgba(11, 28, 33, 0.08);
         }
 
         *, *::before, *::after {

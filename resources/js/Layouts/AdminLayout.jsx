@@ -432,10 +432,10 @@ export default function AdminLayout({ children, title }) {
             {app?.logo_url
               ? <img src={app.logo_url} alt="" className="h-7 w-7 rounded-lg object-contain shrink-0" />
               : <div className="h-7 w-7 rounded-lg bg-orange-500 flex items-center justify-center shrink-0">
-                  <span className="text-white font-bold text-xs">S</span>
+                  <span className="text-white font-bold text-xs">{(app?.name || 'CartVantage').slice(0, 1).toUpperCase()}</span>
                 </div>
             }
-            <span className="font-bold text-gray-900 text-sm truncate">{app?.name || 'Shopzy'}</span>
+            <span className="font-bold text-gray-900 text-sm truncate">{app?.name || 'CartVantage'}</span>
           </a>
           <button onClick={() => setSidebarOpen(false)}
             className="lg:hidden text-gray-400 hover:text-gray-600 p-1 rounded-md">

@@ -59,12 +59,23 @@ class CategorySeoService
             $description = $this->plainText($category->description);
         }
 
+        $store = site_name();
+
         if ($description === '') {
-            $description = $defaults['description'] ?? "Browse {$name} online in Bangladesh at ".site_name().". Compare product details and prices, and check current availability before ordering.";
+            $description = isset($defaults['description'])
+                ? str_replace('TAQI LIFE', $store, $defaults['description'])
+                : "Browse {$name} online in Bangladesh at {$store}. Compare product details and prices, and check current availability before ordering.";
+        }
+
+        $title = trim((string) $category->meta_title);
+        if ($title === '') {
+            $title = isset($defaults['title'])
+                ? str_replace('TAQI LIFE', $store, $defaults['title'])
+                : $name.' Online in Bangladesh | '.$store;
         }
 
         return [
-            'title' => trim((string) $category->meta_title) ?: ($defaults['title'] ?? $name.' Online in Bangladesh | '.site_name()),
+            'title' => $title,
             'description' => $description,
             'keywords' => trim((string) $category->meta_keywords) ?: null,
         ];

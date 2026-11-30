@@ -145,11 +145,11 @@ class AdminInvoiceController extends Controller
     private function getStoreDetails(): array
     {
         return [
-            'name'       => setting('site_name', config('app.name', 'Shopzy')),
+            'name'       => setting('site_name', config('app.name', 'CartVantage')),
             'tagline'    => setting('tagline', 'Quality Online Shopping'),
             'logo'       => logo_url(),
             'phone'      => setting('contact_phone', '+880 1700-000000'),
-            'email'      => setting('contact_email', 'support@shopzy.com'),
+            'email'      => setting('contact_email', 'support@cartvantage.com'),
             'address'    => setting('contact_address', 'Dhaka, Bangladesh'),
             'currency'   => setting('currency_symbol', '৳'),
             'footer_text'=> setting('footer_text', 'Thank you for shopping with us!'),
@@ -624,7 +624,7 @@ class AdminInvoiceController extends Controller
             $context = stream_context_create([
                 'http' => [
                     'timeout' => 4,
-                    'user_agent' => 'TAQI LIFE invoice PDF',
+                    'user_agent' => (site_name() ?: 'CartVantage').' invoice PDF',
                 ],
             ]);
 

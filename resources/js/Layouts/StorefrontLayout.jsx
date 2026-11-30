@@ -96,7 +96,7 @@ export default function StorefrontLayout({ children, title, description, activeC
   const headerLogoHeight = Math.min(160, Math.max(24, Number(chatSettings.header_logo_height) || 48));
   const headerTitleSize = Math.min(40, Math.max(12, Number(chatSettings.header_title_size) || 18));
   const headerTaglineSize = Math.min(24, Math.max(8, Number(chatSettings.header_tagline_size) || 11));
-  const siteName = app?.name || 'SHARTHAK';
+  const siteName = app?.name || 'CartVantage';
   const headerSiteName = /^taqi\s*life$/i.test(siteName) ? 'T\u2009A\u2009Q\u2009I\u2003L\u2009I\u2009F\u2009E' : siteName;
   const focusSiteName = /^taqi\s*life$/i.test(siteName) ? 'TAQI LIFE' : siteName;
   const storefrontTemplate = chatSettings.storefront_template || 'template-2';

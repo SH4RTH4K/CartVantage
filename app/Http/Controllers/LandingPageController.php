@@ -57,7 +57,7 @@ class LandingPageController extends Controller
         $product = $page->product;
 
         if (! $page->is_active || ! $product || ! $product->is_published) {
-            return $this->errorResponse($request, 'এই ক্যাম্পেইনের সাথে কোনো সক্রিয় প্রোডাক্ট সংযুক্ত নেই।');
+            return $this->errorResponse($request, __('storefront.campaign_no_product'));
         }
 
         $validated = $request->validate([
@@ -73,7 +73,7 @@ class LandingPageController extends Controller
 
         // ─── 0. Anti-Bot Honeypot Trap ───
         if ($request->filled('b_trap') || $request->filled('website_url')) {
-            return $this->errorResponse($request, 'Invalid request detected.');
+            return $this->errorResponse($request, __('storefront.invalid_request'));
         }
 
         $rawName = trim((string) ($validated['customer_name'] ?? ''));
@@ -81,17 +81,17 @@ class LandingPageController extends Controller
 
         // ─── 1. Name Quality Check ───
         if (mb_strlen($rawName) < 3 || preg_match('/^[\d\W_]+$/', $rawName) || preg_match('/^(test|fake|asdf|qwerty|12345|none|null|dummy)$/i', $rawName)) {
-            return $this->errorResponse($request, 'অনুগ্রহ করে আপনার সঠিক সম্পূর্ণ নাম লিখুন।', 'customer_name');
+            return $this->errorResponse($request, __('storefront.invalid_customer_name'), 'customer_name');
         }
 
         // ─── 2. Address Quality Check ───
         if (mb_strlen($rawAddress) < 5 || preg_match('/^(test|fake|asdf|qwerty|12345|dhaka|bangladesh)$/i', $rawAddress)) {
-            return $this->errorResponse($request, 'অনুগ্রহ করে আপনার সঠিক ও বিস্তারিত ডেলিভারি ঠিকানা লিখুন (বাড়ি/রোড/এলাকা)।', 'shipping_address');
+            return $this->errorResponse($request, __('storefront.invalid_shipping_address'), 'shipping_address');
         }
 
         $rawPhone = trim((string) ($validated['customer_phone'] ?? ''));
         if (! BdPhoneValidator::isValid($rawPhone)) {
-            return $this->errorResponse($request, 'Enter a valid Bangladesh mobile number (01XXXXXXXXX).', 'customer_phone');
+            return $this->errorResponse($request, __('storefront.invalid_bd_phone'), 'customer_phone');
         }
         $validated['customer_phone'] = BdPhoneValidator::normalize($rawPhone);
         $rawPhone = $validated['customer_phone'];
@@ -183,7 +183,7 @@ class LandingPageController extends Controller
                 return $order;
             });
         } catch (\Throwable $e) {
-            return $this->errorResponse($request, 'অর্ডার প্রসেস করার সময় সমস্যা হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।');
+            return $this->errorResponse($request, __('storefront.order_process_error'));
         }
 
         // Transactional alerts & Conversions API
@@ -211,12 +211,12 @@ class LandingPageController extends Controller
         if ($request->wantsJson() || $request->ajax()) {
             return response()->json([
                 'ok'           => true,
-                'message'      => 'আপনার অর্ডারটি সফলভাবে গ্রহণ করা হয়েছে!',
+                'message'      => __('storefront.order_placed_success'),
                 'redirect_url' => $redirectUrl,
             ]);
         }
 
-        return redirect($redirectUrl)->with('status', 'আপনার অর্ডারটি সফলভাবে গ্রহণ করা হয়েছে!');
+        return redirect($redirectUrl)->with('status', __('storefront.order_placed_success'));
     }
 
     private function errorResponse(Request $request, string $message, string $field = 'order')

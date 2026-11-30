@@ -71,7 +71,7 @@ class SeoCompletionService
     public function proposed(Category|Product $record, ?string $englishName = null): array
     {
         $name = $this->plain($englishName ?? $record->name);
-        $store = $this->plain(site_name()) ?: 'TAQI LIFE';
+        $store = $this->plain(site_name()) ?: config('app.name', 'CartVantage');
         $store = $this->clip($store, 24);
         $titleBudget = max(20, 65 - mb_strlen($store) - 3);
         $core = $name;

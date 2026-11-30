@@ -8,17 +8,17 @@ class LandingPageDesigns
 {
     public const DESIGNS = [
         'campaign' => [
-            'label'       => 'Campaign Pro (SHARTHAK)',
+            'label'       => 'Campaign Pro (CartVantage)',
             'description' => 'High-converting sales campaign with top timer, video/image hero, package selector & 1-page COD checkout.',
             'preview'     => 'landing/campaign/preview.png',
         ],
         'chilora' => [
-            'label'       => 'SHARTHAK X1 (Kids & Products)',
+            'label'       => 'CartVantage X1 (Kids & Products)',
             'description' => 'Kids learning-book sales page — hero, countdown, features, reviews, order.',
             'preview'     => 'landing/chilora/preview.png',
         ],
         'nuraya' => [
-            'label'       => 'SHARTHAK X2 (Fashion & Single Item)',
+            'label'       => 'CartVantage X2 (Fashion & Single Item)',
             'description' => 'Single-product modest wear sales page — hero, offer, benefits, reviews, order.',
             'preview'     => 'landing/nuraya/preview.png',
         ],

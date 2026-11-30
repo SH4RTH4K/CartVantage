@@ -13,6 +13,7 @@ export default function CheckoutPage({
   const { app } = usePage().props;
   const [couponForm, setCouponForm] = useState({ code: '' });
   const [selectedKeys, setSelectedKeys] = useState([]);
+  const [pendingRemoveKeys, setPendingRemoveKeys] = useState([]);
 
   const form = useForm({
     customer_name: user?.name || '',
@@ -106,8 +107,13 @@ export default function CheckoutPage({
   };
 
   const removeItems = (keys) => {
-    if (!keys.length || !window.confirm(`Remove ${keys.length === 1 ? 'this item' : 'these items'} from your order?`)) return;
+    if (!keys.length) return;
+    setPendingRemoveKeys(keys);
+  };
 
+  const confirmRemoveItems = () => {
+    if (!pendingRemoveKeys.length) return;
+    const keys = pendingRemoveKeys;
     const endpoint = keys.length === 1 ? '/cart/remove' : '/cart/remove-many';
     const payload = keys.length === 1
       ? { key: keys[0], redirect_home_if_empty: '1' }
@@ -115,7 +121,10 @@ export default function CheckoutPage({
 
     router.post(endpoint, payload, {
       preserveScroll: true,
-      onStart: () => setSelectedKeys([]),
+      onStart: () => {
+        setSelectedKeys([]);
+        setPendingRemoveKeys([]);
+      },
     });
   };
 
@@ -146,7 +155,7 @@ export default function CheckoutPage({
                 <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#f15a24] to-[#d94a1a] flex items-center justify-center text-white shadow-md shadow-[#f15a24]/20 group-hover:shadow-[#f15a24]/40 transition-all">
                   <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
                 </div>
-                <span className="text-xl font-black text-gray-900 tracking-tight">{app?.name || 'SHARTHAK'}<span className="text-[#f15a24]">.</span></span>
+                <span className="text-xl font-black text-gray-900 tracking-tight">{app?.name || 'CartVantage'}<span className="text-[#f15a24]">.</span></span>
               </>
             )}
             <span className="text-[10px] sm:text-xs font-semibold text-gray-400 uppercase tracking-widest ml-2 border-l border-gray-200 pl-3">Official Checkout</span>
@@ -429,6 +438,33 @@ export default function CheckoutPage({
                     <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2L17 7M9 7V4h6v3" /></svg>
                     Remove selected ({selectedKeys.length})
                   </button>
+                )}
+                {pendingRemoveKeys.length > 0 && (
+                  <div
+                    role="alertdialog"
+                    aria-label="Confirm item removal"
+                    className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-900"
+                  >
+                    <span className="font-semibold">
+                      Remove {pendingRemoveKeys.length === 1 ? 'this item' : `${pendingRemoveKeys.length} items`} from your order?
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setPendingRemoveKeys([])}
+                        className="rounded-lg border border-red-200 bg-white px-2.5 py-1 font-semibold text-gray-700 hover:bg-gray-50"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={confirmRemoveItems}
+                        className="rounded-lg bg-red-600 px-2.5 py-1 font-bold text-white hover:bg-red-700"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </div>
                 )}
                 <div className="mt-6 space-y-5">
                   {itemsList.map(item => (

@@ -43,7 +43,7 @@ class QuickOrderController extends Controller
         $rawPhone = trim((string) ($validated['customer_phone'] ?? ''));
         if (! BdPhoneValidator::isValid($rawPhone)) {
             return response()->json(['errors' => [
-                'customer_phone' => 'Enter a valid Bangladesh mobile number (01XXXXXXXXX).',
+                'customer_phone' => __('storefront.invalid_bd_phone'),
             ]], 422);
         }
         $validated['customer_phone'] = BdPhoneValidator::normalize($rawPhone);
@@ -104,7 +104,7 @@ class QuickOrderController extends Controller
         // ─── Stock check ──────────────────────────────────────────────────────
         if (! $product->canOrderQuantityForVariant($qty, $variant)) {
             return response()->json(['errors' => [
-                'form' => "দুঃখিত, এই পণ্যের স্টকে মাত্র {$product->availableStockForVariant($variant)}টি আছে।",
+                'form' => __('storefront.out_of_stock_qty', ['available' => $product->availableStockForVariant($variant)]),
             ]], 422);
         }
 
@@ -116,7 +116,7 @@ class QuickOrderController extends Controller
             ) {
                 $product = Product::published()->whereKey($product->id)->lockForUpdate()->firstOrFail();
                 if (! $product->canOrderQuantityForVariant($qty, $variant)) {
-                    throw new \RuntimeException("দুঃখিত, এই পণ্যের স্টকে মাত্র {$product->availableStockForVariant($variant)}টি আছে।");
+                    throw new \RuntimeException(__('storefront.out_of_stock_qty', ['available' => $product->availableStockForVariant($variant)]));
                 }
 
                 $order = Order::create([
@@ -126,7 +126,7 @@ class QuickOrderController extends Controller
                     'customer_phone' => $validated['customer_phone'],
                     'customer_email' => Auth::user()?->email,
                     'shipping_address' => $validated['shipping_address'],
-                    'city' => $shippingZone === 'inside_dhaka' ? 'ঢাকা' : 'ঢাকার বাইরে',
+                    'city' => $shippingZone === 'inside_dhaka' ? 'Dhaka' : 'Outside Dhaka',
                     'shipping_zone' => $shippingZone,
                     'coupon_id' => $coupon?->id,
                     'coupon_code' => $coupon?->code,

@@ -222,9 +222,9 @@ if (! function_exists('site_name')) {
     /** Canonical storefront / admin site name (Settings → site_name). */
     function site_name(): string
     {
-        $name = trim((string) setting('site_name', config('app.name', 'SHARTHAK')));
+        $name = trim((string) setting('site_name', config('app.name', 'CartVantage')));
 
-        return $name !== '' ? $name : 'SHARTHAK';
+        return $name !== '' ? $name : 'CartVantage';
     }
 }
 
@@ -485,7 +485,7 @@ if (! function_exists('image_url')) {
      * - Stored paths resolve against the public storage disk.
      * - Missing values fall back to a neutral local SVG placeholder (not stock photos).
      */
-    function image_url(?string $path, string $seed = 'SHARTHAK'): string
+    function image_url(?string $path, string $seed = 'CartVantage'): string
     {
         if ($path) {
             $path = trim($path);

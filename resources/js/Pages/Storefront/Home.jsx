@@ -118,7 +118,7 @@ function BlurFillImage({ src, alt, orientation, position, className = '', imageC
 }
 
 function StoreIntro({ app }) {
-  const name = app?.name || 'TAQI LIFE';
+  const name = app?.name || 'CartVantage';
   const configured = app?.settings?.seo_h1_heading?.trim();
   return (
     <header className="mx-auto max-w-7xl px-4 pt-5 sm:px-6 lg:px-8">

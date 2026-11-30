@@ -61,7 +61,7 @@ export default function CartPage({ items, subtotal }) {
                 <div className="template-1-cart-total-row"><span>Subtotal</span><strong>{money(subtotal)}</strong></div>
                 <div className="template-1-cart-total-row"><span>Shipping</span><span>Calculated at checkout</span></div>
                 <div className="template-1-cart-total-row template-1-cart-grand-total"><strong>Total</strong><strong>{money(subtotal)}</strong></div>
-                <Link href="/checkout" className="template-1-primary-button" style={{ width: '100%', marginTop: '20px' }}>Proceed to Checkout</Link>
+                <Link href="/checkout" className="template-1-primary-button">Proceed to Checkout</Link>
               </aside>
             </div>
           )}

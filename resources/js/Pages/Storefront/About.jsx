@@ -25,7 +25,7 @@ export default function AboutPage() {
           </div>
         </div>
 
-        <div className="template-1-about-layout" style={{ marginTop: '90px' }}>
+        <div className="template-1-about-layout">
           <div className="template-1-about-image">
             <img src="/templates/template-1/images/about-02.jpg" alt="Our mission" />
           </div>

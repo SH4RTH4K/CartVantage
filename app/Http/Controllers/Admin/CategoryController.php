@@ -18,19 +18,103 @@ use Illuminate\Support\Str;
 
 class CategoryController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
-        $categories = app(CategoryHierarchyService::class)->options(Category::with('parent')->withCount('products')->orderBy('menu_order')->orderBy('name')->get());
-        $categories = array_map(function (array $category): array {
+        $all = array_map(function (array $category): array {
             $category['image_url'] = filled($category['image'] ?? null)
                 ? route('admin.categories.image', ['category' => $category['id'], 'width' => 160])
                 : null;
+            $category['has_seo'] = trim((string) ($category['meta_title'] ?? '')) !== ''
+                && trim((string) ($category['meta_description'] ?? '')) !== '';
 
             return $category;
-        }, $categories);
+        }, app(CategoryHierarchyService::class)->options(
+            Category::with('parent')->withCount('products')->orderBy('menu_order')->orderBy('name')->get()
+        ));
+
+        $rawTerm = mb_substr(trim((string) $request->input('q', '')), 0, 200);
+        $filters = [
+            'q' => preg_replace('/\s+/u', ' ', $rawTerm) ?? $rawTerm,
+            'depth' => in_array((string) $request->input('depth', ''), ['1', '2', '3'], true) ? (string) $request->input('depth') : '',
+            'status' => in_array($request->input('status', ''), ['active', 'hidden'], true) ? $request->input('status') : '',
+            'menu' => in_array($request->input('menu', ''), ['in_menu', 'outside_menu'], true) ? $request->input('menu') : '',
+            'products' => in_array($request->input('products', ''), ['empty', 'non_empty'], true) ? $request->input('products') : '',
+            'root_id' => $request->integer('root_id') ?: '',
+            'sort' => in_array($request->input('sort', ''), ['tree', 'name', 'products_desc', 'products_asc', 'position'], true) ? $request->input('sort') : 'tree',
+        ];
+
+        $allCollection = collect($all);
+        $summary = [
+            'total' => $allCollection->count(),
+            'roots' => $allCollection->where('depth', 1)->count(),
+            'active' => $allCollection->where('is_active', true)->count(),
+            'hidden' => $allCollection->where('is_active', false)->count(),
+            'empty' => $allCollection->filter(fn ($c) => (int) ($c['products_count'] ?? 0) === 0)->count(),
+        ];
+
+        $filtered = $allCollection->filter(function (array $cat) use ($filters): bool {
+            if ($filters['q'] !== '') {
+                $haystack = mb_strtolower(implode(' ', array_filter([
+                    $cat['name'] ?? '',
+                    $cat['slug'] ?? '',
+                    $cat['label'] ?? '',
+                    $cat['description'] ?? '',
+                    $cat['meta_keywords'] ?? '',
+                ])));
+                foreach (preg_split('/\s+/u', $filters['q'], 20) ?: [$filters['q']] as $word) {
+                    if (preg_match('/^#(\d+)$/', $word, $m)) {
+                        if ((int) $cat['id'] !== (int) $m[1]) {
+                            return false;
+                        }
+                        continue;
+                    }
+                    if (! str_contains($haystack, mb_strtolower($word))) {
+                        return false;
+                    }
+                }
+            }
+            if ($filters['root_id'] !== '' && ! in_array((int) $filters['root_id'], $cat['path_ids'] ?? [], true)) {
+                return false;
+            }
+            if ($filters['depth'] !== '' && (int) ($cat['depth'] ?? 1) !== (int) $filters['depth']) {
+                return false;
+            }
+            if ($filters['status'] !== '' && ((bool) $cat['is_active']) !== ($filters['status'] === 'active')) {
+                return false;
+            }
+            if ($filters['menu'] !== '' && ((bool) $cat['show_in_menu']) !== ($filters['menu'] === 'in_menu')) {
+                return false;
+            }
+            if ($filters['products'] === 'empty' && (int) ($cat['products_count'] ?? 0) !== 0) {
+                return false;
+            }
+            if ($filters['products'] === 'non_empty' && (int) ($cat['products_count'] ?? 0) === 0) {
+                return false;
+            }
+
+            return true;
+        });
+
+        $sorted = match ($filters['sort']) {
+            'name' => $filtered->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE),
+            'products_desc' => $filtered->sortByDesc(fn ($c) => (int) ($c['products_count'] ?? 0)),
+            'products_asc' => $filtered->sortBy(fn ($c) => (int) ($c['products_count'] ?? 0)),
+            'position' => $filtered->sortBy(fn ($c) => (int) ($c['menu_order'] ?? $c['position'] ?? 0)),
+            default => $filtered,
+        };
+
+        $user = $request->user();
 
         return Inertia::render('Admin/Categories/Index', [
-            'categories' => $categories,
+            'categories' => $sorted->values()->all(),
+            'roots' => $allCollection->where('depth', 1)->map(fn ($c) => ['id' => $c['id'], 'name' => $c['name']])->values()->all(),
+            'filters' => $filters,
+            'summary' => $summary,
+            'canAdd' => $user->hasPermission('categories.add'),
+            'canEdit' => $user->hasPermission('categories.edit'),
+            'canDelete' => $user->hasPermission('categories.delete'),
+            'canReorder' => $user->hasPermission('menu_ordering.view'),
+            'canViewProducts' => $user->hasPermission('products.view'),
         ]);
     }
 
@@ -78,9 +162,11 @@ class CategoryController extends Controller
     {
         $parents = $this->parentOptions();
         $parentId = collect($parents)->firstWhere('id', (int) $request->input('parent_id'))['id'] ?? null;
+
         return Inertia::render('Admin/Categories/Form', [
             'category' => new Category(['is_active' => true, 'parent_id' => $parentId]),
-            'parents'  => $parents,
+            'parents' => $parents,
+            'canDelete' => false,
         ]);
     }
 
@@ -93,16 +179,22 @@ class CategoryController extends Controller
         $data['show_in_menu'] = $request->boolean('show_in_menu', true);
         $this->handleImage($request, $data);
 
-        Category::create($data);
+        $created = Category::create($data);
+
+        if ($request->input('save_action') === 'save_and_new') {
+            return redirect()->route('admin.categories.create', $created->parent_id ? ['parent_id' => $created->parent_id] : [])
+                ->with('status', "Category \"{$created->name}\" created. Ready to add another.");
+        }
 
         return redirect()->route('admin.categories.index')->with('status', 'Category created.');
     }
 
-    public function edit(Category $category)
+    public function edit(Request $request, Category $category)
     {
         return Inertia::render('Admin/Categories/Form', [
             'category' => $category,
-            'parents'  => $this->parentOptions($category),
+            'parents' => $this->parentOptions($category),
+            'canDelete' => $request->user()->hasPermission('categories.delete'),
         ]);
     }
 
@@ -120,6 +212,16 @@ class CategoryController extends Controller
         return redirect()->route('admin.categories.index')->with('status', 'Category updated.');
     }
 
+    public function toggle(Request $request, Category $category)
+    {
+        $data = $request->validate(['is_active' => ['sometimes', 'required', 'boolean']]);
+        $category->update(['is_active' => $data['is_active'] ?? ! $category->is_active]);
+
+        return back()->with('status', $category->is_active
+            ? "Category \"{$category->name}\" is now Active."
+            : "Category \"{$category->name}\" is now Hidden.");
+    }
+
     public function destroy(Category $category)
     {
         $this->ensureEmpty([$category->id]);
@@ -133,27 +235,28 @@ class CategoryController extends Controller
     public function bulk(Request $request)
     {
         $data = $request->validate([
-            'ids'         => ['required', 'array', 'min:1', 'max:100'],
-            'ids.*'       => ['integer', 'distinct', 'exists:categories,id'],
-            'bulk_action' => ['required', 'in:activate,deactivate,delete'],
+            'ids' => ['required', 'array', 'min:1', 'max:100'],
+            'ids.*' => ['integer', 'distinct', 'exists:categories,id'],
+            'bulk_action' => ['required', 'in:activate,deactivate,show_in_menu,hide_from_menu,delete'],
         ]);
 
         $ids = $data['ids'];
         app(SitemapService::class)->invalidate();
         $count = count($ids);
+        $noun = $count === 1 ? 'category' : 'categories';
 
-        if ($data['bulk_action'] === 'activate') {
-            Category::whereIn('id', $ids)->update(['is_active' => true]);
+        $toggles = [
+            'activate' => ['is_active', true, "{$count} {$noun} set to Active."],
+            'deactivate' => ['is_active', false, "{$count} {$noun} set to Hidden."],
+            'show_in_menu' => ['show_in_menu', true, "{$count} {$noun} added to menus."],
+            'hide_from_menu' => ['show_in_menu', false, "{$count} {$noun} hidden from menus."],
+        ];
+        if (isset($toggles[$data['bulk_action']])) {
+            [$column, $value, $message] = $toggles[$data['bulk_action']];
+            Category::whereIn('id', $ids)->update([$column => $value]);
             app(StorefrontPageCache::class)->invalidate();
 
-            return back()->with('status', "{$count} categor" . ($count === 1 ? 'y' : 'ies') . ' set to Active.');
-        }
-
-        if ($data['bulk_action'] === 'deactivate') {
-            Category::whereIn('id', $ids)->update(['is_active' => false]);
-            app(StorefrontPageCache::class)->invalidate();
-
-            return back()->with('status', "{$count} categor" . ($count === 1 ? 'y' : 'ies') . ' set to Hidden.');
+            return back()->with('status', $message);
         }
 
         $this->ensureEmpty($ids);
@@ -164,7 +267,7 @@ class CategoryController extends Controller
             $category->delete();
         }
 
-        return back()->with('status', "{$count} categor" . ($count === 1 ? 'y' : 'ies') . ' deleted.');
+        return back()->with('status', "{$count} {$noun} deleted.");
     }
 
     private function validateData(Request $request, ?Category $category = null): array

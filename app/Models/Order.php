@@ -91,7 +91,18 @@ class Order extends Model
 
     public const PAYMENT_STATUSES = ['pending', 'verified', 'rejected'];
 
-    public const PAYMENT_METHODS = ['cod', 'cash', 'bkash', 'nagad', 'rocket'];
+    public const PAYMENT_METHODS = ['cod', 'cash', 'card', 'bank', 'bkash', 'nagad', 'rocket', 'other'];
+
+    public const PAYMENT_METHOD_LABELS = [
+        'cod' => 'Cash on Delivery',
+        'cash' => 'Cash (Counter)',
+        'card' => 'Card (POS / Bank Card)',
+        'bank' => 'Bank Transfer',
+        'bkash' => 'bKash',
+        'nagad' => 'Nagad',
+        'rocket' => 'Rocket',
+        'other' => 'Other',
+    ];
 
     public const MOBILE_BANKING_METHODS = ['bkash', 'nagad', 'rocket'];
 
@@ -183,14 +194,7 @@ class Order extends Model
 
     public function paymentMethodLabel(): string
     {
-        return match ($this->payment_method) {
-            'cod' => 'Cash on Delivery',
-            'cash' => 'Cash (Counter)',
-            'bkash' => 'bKash',
-            'nagad' => 'Nagad',
-            'rocket' => 'Rocket',
-            default => ucfirst($this->payment_method),
-        };
+        return self::PAYMENT_METHOD_LABELS[$this->payment_method] ?? ucfirst((string) $this->payment_method);
     }
 
     /** Resolve an existing customer account by normalized BD phone so admin/POS orders belong to the customer, not staff. */

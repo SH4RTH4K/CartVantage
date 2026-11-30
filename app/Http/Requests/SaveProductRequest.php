@@ -77,6 +77,11 @@ class SaveProductRequest extends FormRequest
             'spec_labels.*' => ['nullable', 'string', 'max:120'],
             'spec_values' => ['nullable', 'array'],
             'spec_values.*' => ['nullable', 'string', 'max:255'],
+            'images_b64' => ['nullable', 'array', 'max:20'],
+            'images_b64.*' => ['nullable', 'string', 'max:15000000'],
+            'images_name' => ['nullable', 'array', 'max:20'],
+            'images_name.*' => ['nullable', 'string', 'max:255'],
+            'save_action' => ['nullable', 'string', 'in:save,save_and_new'],
         ];
     }
 }

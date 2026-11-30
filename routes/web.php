@@ -194,26 +194,29 @@ Route::prefix('admin')->name('admin.')->group(function () {
     // Protected (testing.readonly blocks save/delete/verify while TESTING_MODE=true)
     Route::middleware(['admin', 'testing.readonly'])->group(function () {
         Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
+        Route::get('quick-search', [DashboardController::class, 'quickSearch'])->name('quick-search');
         Route::get('analytics', [AnalyticsController::class, 'index'])->name('analytics.index');
+        Route::get('analytics/export', [AnalyticsController::class, 'export'])->name('analytics.export');
 
         // SKU setup belongs to the whole catalogue, independently of supplier integrations.
-        Route::middleware('permission:settings.manage')->prefix('sku-configuration')->name('sku-configuration.')->group(function () {
-            Route::get('/', [SkuConfigurationController::class, 'index'])->name('index');
-            Route::patch('/', [SkuConfigurationController::class, 'update'])->name('update');
-            Route::post('preview', [SkuConfigurationController::class, 'preview'])->name('preview');
-            Route::post('apply', [SkuConfigurationController::class, 'apply'])->name('apply');
+        Route::prefix('sku-configuration')->name('sku-configuration.')->group(function () {
+            Route::get('/', [SkuConfigurationController::class, 'index'])->middleware('permission:sku_configuration.view')->name('index');
+            Route::patch('/', [SkuConfigurationController::class, 'update'])->middleware('permission:sku_configuration.edit')->name('update');
+            Route::post('preview', [SkuConfigurationController::class, 'preview'])->middleware('permission:sku_configuration.execute')->name('preview');
+            Route::post('apply', [SkuConfigurationController::class, 'apply'])->middleware('permission:sku_configuration.execute')->name('apply');
+            Route::get('runs/{run}', [SkuConfigurationController::class, 'runDetails'])->whereNumber('run')->middleware('permission:sku_configuration.view')->name('runs.show');
         });
-        Route::redirect('dropshipping/sku-configuration', '/admin/sku-configuration')->middleware('permission:settings.manage');
+        Route::redirect('dropshipping/sku-configuration', '/admin/sku-configuration')->middleware('permission:sku_configuration.view');
 
         // Inventory
-        Route::get('inventory', [AdminInventoryController::class, 'index'])->middleware('permission:products.view')->name('inventory.index');
-        Route::get('inventory/history', [AdminInventoryController::class, 'movements'])->middleware('permission:products.view')->name('inventory.movements');
-        Route::get('inventory/history/export', [AdminInventoryController::class, 'exportHistory'])->middleware('permission:products.view')->name('inventory.movements.export');
-        Route::get('inventory/export', [AdminInventoryController::class, 'export'])->middleware('permission:products.view')->name('inventory.export');
-        Route::post('inventory/adjust', [AdminInventoryController::class, 'adjust'])->middleware('permission:products.create')->name('inventory.adjust');
-        Route::get('inventory/{product:id}/history', [AdminInventoryController::class, 'history'])->middleware('permission:products.view')->name('inventory.history');
-        Route::post('inventory/{product:id}/resume-sync', [AdminInventoryController::class, 'resume'])->middleware('permission:products.create')->name('inventory.resume-sync');
-        Route::patch('inventory/{product:id}/stock', [AdminInventoryController::class, 'updateStock'])->middleware('permission:products.create')->name('inventory.stock');
+        Route::get('inventory', [AdminInventoryController::class, 'index'])->middleware('permission:inventory.view')->name('inventory.index');
+        Route::get('inventory/history', [AdminInventoryController::class, 'movements'])->middleware('permission:stock_history.view')->name('inventory.movements');
+        Route::get('inventory/history/export', [AdminInventoryController::class, 'exportHistory'])->middleware('permission:stock_history.execute')->name('inventory.movements.export');
+        Route::get('inventory/export', [AdminInventoryController::class, 'export'])->middleware('permission:inventory.execute')->name('inventory.export');
+        Route::post('inventory/adjust', [AdminInventoryController::class, 'adjust'])->middleware('permission:inventory.edit')->name('inventory.adjust');
+        Route::get('inventory/{product:id}/history', [AdminInventoryController::class, 'history'])->middleware('permission:stock_history.view')->name('inventory.history');
+        Route::post('inventory/{product:id}/resume-sync', [AdminInventoryController::class, 'resume'])->middleware('permission:inventory.execute')->name('inventory.resume-sync');
+        Route::patch('inventory/{product:id}/stock', [AdminInventoryController::class, 'updateStock'])->middleware('permission:inventory.edit')->name('inventory.stock');
 
         // Supplier management is a separate admin area. Dropshipping tools remain under Integrations.
         Route::get('suppliers', [SupplierController::class, 'index'])->middleware('permission:suppliers.view')->name('suppliers.index');
@@ -319,19 +322,21 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::delete('orders/{order:id}', [AdminOrderController::class, 'destroy'])->name('orders.destroy');
 
         // Catalog — explicit {model:id} binding so admin uses numeric id, not slug
-        Route::delete('products/{product:id}/images/{image}', [AdminProductController::class, 'destroyImage'])->middleware('permission:products.create')->name('products.images.destroy');
-        Route::patch('products/{product:id}/toggle', [AdminProductController::class, 'toggle'])->middleware('permission:products.create')->name('products.toggle');
+        Route::delete('products/{product:id}/images/{image}', [AdminProductController::class, 'destroyImage'])->middleware('permission:products.delete')->name('products.images.destroy');
+        Route::patch('products/{product:id}/toggle', [AdminProductController::class, 'toggle'])->middleware('permission:products.edit')->name('products.toggle');
         Route::post('products/bulk', [AdminProductController::class, 'bulk'])->name('products.bulk');
+        Route::get('products/export', [AdminProductController::class, 'export'])->middleware('permission:products.view')->name('products.export');
         Route::get('products', [AdminProductController::class, 'index'])->middleware('permission:products.view')->name('products.index');
-        Route::get('products/create', [AdminProductController::class, 'create'])->middleware('permission:products.create')->name('products.create');
-        Route::post('products', [AdminProductController::class, 'store'])->middleware('permission:products.create')->name('products.store');
-        Route::get('products/{product:id}/edit', [AdminProductController::class, 'edit'])->middleware('permission:products.create')->name('products.edit');
-        Route::put('products/{product:id}', [AdminProductController::class, 'update'])->middleware('permission:products.create')->name('products.update');
-        Route::patch('products/{product:id}', [AdminProductController::class, 'update'])->middleware('permission:products.create');
+        Route::get('products/create', [AdminProductController::class, 'create'])->middleware('permission:products.add')->name('products.create');
+        Route::post('products', [AdminProductController::class, 'store'])->middleware('permission:products.add')->name('products.store');
+        Route::get('products/{product:id}/edit', [AdminProductController::class, 'edit'])->middleware('permission:products.edit')->name('products.edit');
+        Route::put('products/{product:id}', [AdminProductController::class, 'update'])->middleware('permission:products.edit')->name('products.update');
+        Route::patch('products/{product:id}', [AdminProductController::class, 'update'])->middleware('permission:products.edit');
         Route::delete('products/{product:id}', [AdminProductController::class, 'destroy'])->middleware('permission:products.delete')->name('products.destroy');
         Route::get('categories/ordering', [AdminCategoryController::class, 'ordering'])->name('categories.ordering');
         Route::post('categories/ordering', [AdminCategoryController::class, 'saveOrdering'])->name('categories.save-ordering');
         Route::post('categories/bulk', [AdminCategoryController::class, 'bulk'])->name('categories.bulk');
+        Route::patch('categories/{category:id}/toggle', [AdminCategoryController::class, 'toggle'])->name('categories.toggle');
         Route::get('categories', [AdminCategoryController::class, 'index'])->name('categories.index');
         Route::get('categories/create', [AdminCategoryController::class, 'create'])->name('categories.create');
         Route::get('categories/{category:id}/image/{width}', [AdminCategoryController::class, 'image'])->whereNumber('width')->name('categories.image');

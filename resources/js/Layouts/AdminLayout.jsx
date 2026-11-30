@@ -1,5 +1,5 @@
 import { Link, usePage, router } from '@inertiajs/react';
-import { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { orderSegments, activeOrderSegment, orderSegmentHref } from '@/lib/orderSegments';
 import { customerSegments, activeCustomerSegment } from '@/lib/customerCrm';
 
@@ -326,6 +326,13 @@ export default function AdminLayout({ children, title }) {
   const [abandonedNotifications, setAbandonedNotifications] = useState(0);
   const [abandonedCount, setAbandonedCount] = useState(Number(admin_badges?.abandoned_carts || 0));
   const [abandonedToast, setAbandonedToast] = useState(null);
+  const [quickQuery, setQuickQuery] = useState('');
+  const [quickResults, setQuickResults] = useState(null);
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [quickLoading, setQuickLoading] = useState(false);
+  const quickSearchRef = React.useRef(null);
+  const quickInputRef = React.useRef(null);
+  const quickTimerRef = React.useRef(null);
 
   const user = auth?.user;
   const isSuperAdmin = user?.is_super_admin || user?.role === 'admin';
@@ -391,6 +398,77 @@ export default function AdminLayout({ children, title }) {
 
   const hasPerm = (perm) => !perm || (perm.startsWith('roles.') ? isSuperAdmin : isSuperAdmin || userPerms.includes(perm));
   const featureEnabled = (feature) => !feature || (feature === 'dropshipping' && dropshipping_enabled);
+  const canQuickSearch = hasPerm('orders.view') || hasPerm('products.view') || hasPerm('customers.view');
+
+  useEffect(() => {
+    if (!canQuickSearch || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+    const onKeyDown = (e) => {
+      if ((e.metaKey || e.ctrlKey) && String(e.key).toLowerCase() === 'k') {
+        e.preventDefault();
+        quickInputRef.current?.focus();
+        setQuickOpen(true);
+        return;
+      }
+      if (e.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target?.tagName)) {
+        e.preventDefault();
+        quickInputRef.current?.focus();
+        setQuickOpen(true);
+        return;
+      }
+      if (e.key === 'Escape') {
+        setQuickOpen(false);
+      }
+    };
+    const onClickOutside = (e) => {
+      if (quickSearchRef.current && !quickSearchRef.current.contains(e.target)) {
+        setQuickOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('mousedown', onClickOutside);
+    }
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+        document.removeEventListener('mousedown', onClickOutside);
+      }
+      if (quickTimerRef.current) clearTimeout(quickTimerRef.current);
+    };
+  }, [canQuickSearch]);
+
+  const handleQuickSearchChange = (value) => {
+    setQuickQuery(value);
+    setQuickOpen(true);
+    if (quickTimerRef.current) clearTimeout(quickTimerRef.current);
+
+    const trimmed = String(value || '').trim();
+    if (trimmed.length < 2) {
+      setQuickResults(null);
+      setQuickLoading(false);
+      return;
+    }
+
+    setQuickLoading(true);
+    quickTimerRef.current = setTimeout(async () => {
+      try {
+        const res = await fetch(`/admin/quick-search?q=${encodeURIComponent(trimmed)}`, {
+          headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+          credentials: 'same-origin',
+        });
+        if (!res.ok) {
+          setQuickLoading(false);
+          return;
+        }
+        const payload = await res.json();
+        setQuickResults(payload);
+      } catch {
+        // Ignore transient network errors during typing.
+      } finally {
+        setQuickLoading(false);
+      }
+    }, 220);
+  };
 
   useEffect(() => {
     window.showConfirm = (message, onConfirm) => {
@@ -563,29 +641,141 @@ export default function AdminLayout({ children, title }) {
         )}
 
         {/* Topbar */}
-        <header className="h-14 bg-white border-b border-gray-100 flex items-center gap-3 px-4 sm:px-6 shrink-0 sticky top-0 z-30 shadow-sm">
+        <header className="h-14 bg-white border-b border-gray-100 flex items-center gap-2 sm:gap-3 px-3 sm:px-6 shrink-0 sticky top-0 z-30 shadow-sm">
           <button onClick={() => setSidebarOpen(true)}
-            className="lg:hidden p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 transition-colors">
+            aria-label="Open navigation menu"
+            className="lg:hidden p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 transition-colors shrink-0">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M3 12h18M3 6h18M3 18h18"/>
             </svg>
           </button>
 
-          <div className="flex-1">
-            {title && (
-              <h1 className="text-base font-bold text-gray-800">{title}</h1>
+          {title && (
+            <h1 className="text-sm sm:text-base font-bold text-gray-800 truncate shrink-0 max-w-[140px] sm:max-w-xs">{title}</h1>
+          )}
+
+          {/* Global Quick Search */}
+          <div className="flex-1 min-w-0 flex items-center">
+            {canQuickSearch && (
+              <div ref={quickSearchRef} className="relative w-full max-w-md">
+                <svg className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                  <circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>
+                </svg>
+                <input
+                  ref={quickInputRef}
+                  type="search"
+                  aria-label="Global quick search"
+                  value={quickQuery}
+                  onFocus={() => { if (quickQuery.trim().length >= 2) setQuickOpen(true); }}
+                  onChange={e => handleQuickSearchChange(e.target.value)}
+                  placeholder="Quick find order #, SKU, customer, phone… (/)"
+                  className="w-full bg-gray-50 border border-gray-200 rounded-xl pl-8 pr-12 py-1.5 text-xs text-gray-800 placeholder-gray-400 focus:bg-white focus:ring-2 focus:ring-orange-500/30 focus:border-orange-400 outline-none transition-all"
+                />
+                {quickQuery ? (
+                  <button
+                    type="button"
+                    aria-label="Clear quick search"
+                    onClick={() => { setQuickQuery(''); setQuickResults(null); setQuickOpen(false); }}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 text-xs font-bold px-1"
+                  >
+                    ×
+                  </button>
+                ) : (
+                  <span className="hidden sm:inline-block absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-mono text-gray-400 border border-gray-200 bg-white rounded px-1.5 py-0.5 pointer-events-none">
+                    /
+                  </span>
+                )}
+
+                {quickOpen && quickQuery.trim().length >= 2 && (
+                  <div className="absolute left-0 mt-2 w-[min(26rem,calc(100vw-2rem))] bg-white rounded-2xl shadow-2xl border border-gray-100 z-50 max-h-96 overflow-y-auto divide-y divide-gray-100">
+                    {quickLoading ? (
+                      <div className="p-4 text-xs text-gray-500 text-center">Searching workspace…</div>
+                    ) : !quickResults || ((quickResults.orders || []).length === 0 && (quickResults.products || []).length === 0 && (quickResults.customers || []).length === 0) ? (
+                      <div className="p-4 text-xs text-gray-400 text-center">No matching orders, products, or customers.</div>
+                    ) : (
+                      <>
+                        {(quickResults.orders || []).length > 0 && (
+                          <div className="p-2">
+                            <p className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-gray-400">Orders</p>
+                            {quickResults.orders.map(o => (
+                              <a key={`q-order-${o.id}`} href={o.href} onClick={() => setQuickOpen(false)}
+                                className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl hover:bg-orange-50 text-xs">
+                                <div className="min-w-0">
+                                  <p className="font-bold text-gray-900 truncate">{o.order_number} · {o.customer_name}</p>
+                                  <p className="text-[11px] text-gray-500 truncate">{o.customer_phone} · {o.payment_method_label}</p>
+                                </div>
+                                <span className="font-bold text-orange-600 shrink-0">৳{Number(o.total).toLocaleString()}</span>
+                              </a>
+                            ))}
+                          </div>
+                        )}
+                        {(quickResults.products || []).length > 0 && (
+                          <div className="p-2">
+                            <p className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-gray-400">Products</p>
+                            {quickResults.products.map(p => (
+                              <a key={`q-prod-${p.id}`} href={p.href} onClick={() => setQuickOpen(false)}
+                                className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl hover:bg-orange-50 text-xs">
+                                <div className="min-w-0">
+                                  <p className="font-semibold text-gray-900 truncate">{p.name}</p>
+                                  <p className="text-[11px] text-gray-500 font-mono truncate">SKU: {p.sku || 'N/A'} · Stock: {p.stock_quantity}</p>
+                                </div>
+                                <span className="font-bold text-gray-800 shrink-0">৳{Number(p.price).toLocaleString()}</span>
+                              </a>
+                            ))}
+                          </div>
+                        )}
+                        {(quickResults.customers || []).length > 0 && (
+                          <div className="p-2">
+                            <p className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-gray-400">Customers</p>
+                            {quickResults.customers.map(c => (
+                              <a key={`q-cust-${c.key}`} href={c.href} onClick={() => setQuickOpen(false)}
+                                className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl hover:bg-orange-50 text-xs">
+                                <div className="min-w-0">
+                                  <p className="font-semibold text-gray-900 truncate">{c.customer_name}</p>
+                                  <p className="text-[11px] text-gray-500 truncate">{c.customer_phone}</p>
+                                </div>
+                                <span className="text-[11px] font-semibold text-gray-500 shrink-0">{c.orders_count} orders</span>
+                              </a>
+                            ))}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
           </div>
 
-          {/* Right side: admin badge + avatar */}
-          <div className="flex items-center gap-3">
-            {admin_badges?.pending_orders > 0 && (
+          {/* Right side: quick POS, badges, avatar */}
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+            {hasPerm('orders.add') && (
+              <a href="/admin/orders/create"
+                className="hidden md:inline-flex items-center gap-1 text-xs font-semibold text-orange-700 bg-orange-50 border border-orange-200 px-2.5 py-1.5 rounded-lg hover:bg-orange-100 transition-colors">
+                + POS
+              </a>
+            )}
+            {hasPerm('orders.view') && admin_badges?.pending_orders > 0 && (
               <a href="/admin/orders?status=pending"
-                className="hidden sm:flex items-center gap-1.5 text-xs font-medium text-amber-700 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-full hover:bg-amber-100 transition-colors">
+                className="hidden sm:flex items-center gap-1 text-xs font-medium text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-full hover:bg-amber-100 transition-colors">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>
                 </svg>
                 {admin_badges.pending_orders} pending
+              </a>
+            )}
+            {hasPerm('reviews.view') && admin_badges?.pending_reviews > 0 && (
+              <a href="/admin/reviews"
+                title="Pending customer reviews"
+                className="hidden xl:flex items-center gap-1 text-xs font-medium text-purple-700 bg-purple-50 border border-purple-200 px-2.5 py-1.5 rounded-full hover:bg-purple-100 transition-colors">
+                {admin_badges.pending_reviews} reviews
+              </a>
+            )}
+            {hasPerm('messages.view') && admin_badges?.new_messages > 0 && (
+              <a href="/admin/messages"
+                title="New contact messages"
+                className="hidden xl:flex items-center gap-1 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 px-2.5 py-1.5 rounded-full hover:bg-blue-100 transition-colors">
+                {admin_badges.new_messages} messages
               </a>
             )}
             <div className="flex items-center gap-2">
@@ -593,8 +783,14 @@ export default function AdminLayout({ children, title }) {
                 src={`https://ui-avatars.com/api/?name=${encodeURIComponent(auth?.user?.name || 'Admin')}&background=f97316&color=fff&size=64`}
                 className="h-8 w-8 rounded-full" alt=""
               />
-              <span className="hidden md:block text-sm font-medium text-gray-700">{auth?.user?.name}</span>
+              <span className="hidden md:block text-sm font-medium text-gray-700 max-w-[120px] truncate">{auth?.user?.name}</span>
             </div>
+            <button type="button" onClick={handleLogout} title="Log out" aria-label="Log out"
+              className="lg:hidden p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9"/>
+              </svg>
+            </button>
           </div>
         </header>
 

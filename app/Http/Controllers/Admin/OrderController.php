@@ -118,6 +118,8 @@ class OrderController extends Controller
             'status' => $filters['status'],
             'counts' => $counts,
             'method' => $filters['method'],
+            'paymentStatus' => $filters['payment_status'],
+            'shippingZone' => $filters['shipping_zone'],
             'dateFilter' => $filters['date_filter'],
             'fromDate' => $filters['from_date'],
             'toDate' => $filters['to_date'],
@@ -125,6 +127,7 @@ class OrderController extends Controller
             'sort' => $filters['sort'],
             'per_page' => $filters['per_page'],
             'listedTotal' => $listedTotal,
+            'paymentMethods' => Order::PAYMENT_METHOD_LABELS,
             'courierStats' => $courierStats,
             'courierRatios' => $courierRatios,
             'bdcourierConfigured' => (string) setting('fog_enabled', '1') === '1'
@@ -145,6 +148,7 @@ class OrderController extends Controller
 
         return Inertia::render('Admin/Orders/Create', [
             'initialProducts' => $initialProducts,
+            'paymentMethods' => Order::PAYMENT_METHOD_LABELS,
             'shipInside' => (float) setting('shipping_inside_dhaka', 60),
             'shipOutside' => (float) setting('shipping_outside_dhaka', 120),
             'pickupEnabled' => ShippingService::pickupEnabled(),
@@ -164,10 +168,11 @@ class OrderController extends Controller
             $query->where(function ($q) use ($term) {
                 $q->where('name', 'like', "%{$term}%")
                     ->orWhere('sku', 'like', "%{$term}%");
-            });
+            })->orderByRaw('CASE WHEN LOWER(sku) = ? THEN 0 ELSE 1 END', [strtolower($term)]);
         }
 
-        $products = $query->limit(25)
+        $products = $query->orderBy('id', 'desc')
+            ->limit(25)
             ->get()
             ->map(fn (Product $p) => $this->formatPosProduct($p));
 
@@ -243,8 +248,9 @@ class OrderController extends Controller
             'payment_method' => ['nullable', Rule::in(Order::PAYMENT_METHODS)],
             'payment_status' => ['nullable', Rule::in(['pending', 'verified'])],
             'payment_txn_id' => ['nullable', 'string', 'max:80'],
-            'status' => ['nullable', Rule::in(['pending', 'confirmed', 'delivered'])],
-            'after_action' => ['nullable', Rule::in(['list', 'invoice', 'stay'])],
+            'payment_sender_number' => ['nullable', 'string', 'max:40'],
+            'status' => ['nullable', Rule::in(['pending', 'confirmed', 'processing', 'delivered'])],
+            'after_action' => ['nullable', Rule::in(['list', 'invoice', 'stay', 'stay_invoice'])],
             'internal_note' => ['nullable', 'string', 'max:2000'],
             'delivery_note' => ['nullable', 'string', 'max:2000'],
 
@@ -323,7 +329,7 @@ class OrderController extends Controller
                 } while (++$attempts <= 15 && Order::where('order_number', $number)->exists());
 
                 $paymentMethod = $validated['payment_method'] ?? 'cod';
-                $paymentStatus = $validated['payment_status'] ?? ($paymentMethod === 'cash' ? 'verified' : 'pending');
+                $paymentStatus = $validated['payment_status'] ?? (in_array($paymentMethod, ['cash', 'card'], true) ? 'verified' : 'pending');
 
                 $order = Order::create([
                     'order_number' => $number,
@@ -346,6 +352,7 @@ class OrderController extends Controller
                     'tax' => $tax,
                     'total' => $total,
                     'payment_method' => $paymentMethod,
+                    'payment_sender_number' => $validated['payment_sender_number'] ?? null,
                     'payment_txn_id' => $validated['payment_txn_id'] ?? null,
                     'payment_status' => $paymentStatus,
                     'status' => 'pending',
@@ -368,7 +375,7 @@ class OrderController extends Controller
 
                 if (! $order->awaiting_sourcing) {
                     $requestedStatus = $validated['status'] ?? 'confirmed';
-                    if (in_array($requestedStatus, ['confirmed', 'delivered'], true)) {
+                    if (in_array($requestedStatus, ['confirmed', 'processing', 'delivered'], true)) {
                         $order->update(['status' => $requestedStatus]);
                     }
                 }
@@ -380,8 +387,16 @@ class OrderController extends Controller
             if ($afterAction === 'invoice') {
                 return redirect()->route('admin.orders.invoice', $order)->with('status', "Order {$order->order_number} created.");
             }
-            if ($afterAction === 'stay') {
-                return back()->with('status', "Order {$order->order_number} created successfully.");
+            if (in_array($afterAction, ['stay', 'stay_invoice'], true)) {
+                return back()
+                    ->with('status', "Order {$order->order_number} created successfully.")
+                    ->with('created_order', [
+                        'id' => $order->id,
+                        'order_number' => $order->order_number,
+                        'invoice_url' => route('admin.orders.invoice', $order),
+                        'show_url' => route('admin.orders.show', $order),
+                        'open_invoice' => $afterAction === 'stay_invoice',
+                    ]);
             }
 
             return redirect()->route('admin.orders.index')->with('status', "Order {$order->order_number} created successfully.");

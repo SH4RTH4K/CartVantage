@@ -136,6 +136,8 @@ export default function OrdersIndex({
   status = 'all',
   counts = {},
   method: methodFilter, 
+  paymentStatus: paymentStatusProp = '',
+  shippingZone: shippingZoneProp = '',
   dateFilter: dateFilterProp = 'all',
   fromDate: fromDateProp = '',
   toDate: toDateProp = '',
@@ -143,9 +145,20 @@ export default function OrdersIndex({
   sort = 'newest',
   per_page = 15,
   listedTotal = 0,
+  paymentMethods = null,
   bdcourierConfigured = false,
   courierRatios: courierRatiosProp = {},
 }) {
+  const methodOptions = paymentMethods || {
+    cod: 'Cash on Delivery',
+    cash: 'Cash (Counter)',
+    card: 'Card (POS / Bank Card)',
+    bank: 'Bank Transfer',
+    bkash: 'bKash',
+    nagad: 'Nagad',
+    rocket: 'Rocket',
+    other: 'Other',
+  };
   const { url } = usePage();
   const { auth, errors = {} } = usePage().props;
   const user = auth?.user;
@@ -154,6 +167,8 @@ export default function OrdersIndex({
 
   const [search, setSearch]                         = useState(q || '');
   const [selectedMethod, setSelectedMethod]         = useState(methodFilter || '');
+  const [selectedPaymentStatus, setSelectedPaymentStatus] = useState(paymentStatusProp || '');
+  const [selectedShippingZone, setSelectedShippingZone]   = useState(shippingZoneProp || '');
   const [selectedDateFilter, setSelectedDateFilter] = useState(dateFilterProp || 'all');
   const [customFromDate, setCustomFromDate]         = useState(fromDateProp || '');
   const [customToDate, setCustomToDate]             = useState(toDateProp || '');
@@ -222,17 +237,30 @@ export default function OrdersIndex({
   const resultIds = (orders.data || []).map(order => order.id).join(',');
   useEffect(() => {
     setSearch(q || ''); setSelectedMethod(methodFilter || '');
+    setSelectedPaymentStatus(paymentStatusProp || ''); setSelectedShippingZone(shippingZoneProp || '');
     setSelectedDateFilter(dateFilterProp); setCustomFromDate(fromDateProp || ''); setCustomToDate(toDateProp || '');
-  }, [q, methodFilter, dateFilterProp, fromDateProp, toDateProp]);
-  useEffect(() => { setSelected([]); setBulkAction(''); }, [status, q, methodFilter, dateFilterProp, fromDateProp, toDateProp, sort, per_page, orders.current_page, resultIds]);
+  }, [q, methodFilter, paymentStatusProp, shippingZoneProp, dateFilterProp, fromDateProp, toDateProp]);
+  useEffect(() => { setSelected([]); setBulkAction(''); }, [status, q, methodFilter, paymentStatusProp, shippingZoneProp, dateFilterProp, fromDateProp, toDateProp, sort, per_page, orders.current_page, resultIds]);
 
   const handleFilter = (overrides = {}) => {
     setSelected([]); setBulkAction('');
+    const nextPaymentStatus = Object.hasOwn(overrides, 'payment_status') ? overrides.payment_status : selectedPaymentStatus;
+    const nextShippingZone = Object.hasOwn(overrides, 'shipping_zone') ? overrides.shipping_zone : selectedShippingZone;
     const params = {
       status, q: search, method: selectedMethod, date_filter: selectedDateFilter,
       from_date: selectedDateFilter === 'custom' ? customFromDate : '',
       to_date: selectedDateFilter === 'custom' ? customToDate : '', sort, per_page, ...overrides,
     };
+    if (nextPaymentStatus) {
+      params.payment_status = nextPaymentStatus;
+    } else {
+      delete params.payment_status;
+    }
+    if (nextShippingZone) {
+      params.shipping_zone = nextShippingZone;
+    } else {
+      delete params.shipping_zone;
+    }
     router.get('/admin/orders', params, {
       preserveState: true, preserveScroll: true,
       onStart: () => setLoading(true), onFinish: () => setLoading(false),
@@ -240,8 +268,8 @@ export default function OrdersIndex({
   };
   const handleSearch = event => { event?.preventDefault(); handleFilter(); };
   const handleClear = () => {
-    setSearch(''); setSelectedMethod(''); setSelectedDateFilter('all'); setCustomFromDate(''); setCustomToDate('');
-    handleFilter({ q: '', method: '', date_filter: 'all', from_date: '', to_date: '' });
+    setSearch(''); setSelectedMethod(''); setSelectedPaymentStatus(''); setSelectedShippingZone(''); setSelectedDateFilter('all'); setCustomFromDate(''); setCustomToDate('');
+    handleFilter({ q: '', method: '', payment_status: '', shipping_zone: '', date_filter: 'all', from_date: '', to_date: '' });
   };
   const handleTabChange = key => handleFilter({ status: key });
 
@@ -339,7 +367,7 @@ export default function OrdersIndex({
                   type="text"
                   value={search}
                   onChange={e => setSearch(e.target.value)}
-                  aria-label="Search orders" placeholder="Order #, customer, phone, email, transaction ID…"
+                  aria-label="Search orders" placeholder="Order #, customer, phone, tracking #, TrxID, item…"
                   className="w-full pl-9 pr-3 py-2 text-xs border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-orange-300"
                 />
               </div>
@@ -376,10 +404,33 @@ export default function OrdersIndex({
                   className="flex-1 sm:flex-none text-xs border border-gray-200 rounded-xl px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-orange-300"
                 >
                   <option value="">All Methods</option>
-                  <option value="cod">Cash on Delivery</option>
-                  <option value="bkash">bKash</option>
-                  <option value="nagad">Nagad</option>
-                  <option value="rocket">Rocket</option>
+                  {Object.entries(methodOptions).map(([value, label]) => (
+                    <option key={value} value={value}>{label}</option>
+                  ))}
+                </select>
+
+                {/* Payment Status Filter */}
+                <select
+                  aria-label="Payment status" value={selectedPaymentStatus}
+                  onChange={e => { setSelectedPaymentStatus(e.target.value); handleFilter({ payment_status: e.target.value }); }}
+                  className="flex-1 sm:flex-none text-xs border border-gray-200 rounded-xl px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-orange-300"
+                >
+                  <option value="">All Payment Status</option>
+                  <option value="pending">Pending Payment</option>
+                  <option value="verified">Verified / Paid</option>
+                  <option value="rejected">Rejected</option>
+                </select>
+
+                {/* Shipping Zone Filter */}
+                <select
+                  aria-label="Shipping zone" value={selectedShippingZone}
+                  onChange={e => { setSelectedShippingZone(e.target.value); handleFilter({ shipping_zone: e.target.value }); }}
+                  className="flex-1 sm:flex-none text-xs border border-gray-200 rounded-xl px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-orange-300"
+                >
+                  <option value="">All Zones</option>
+                  <option value="inside_dhaka">Inside Dhaka</option>
+                  <option value="outside_dhaka">Outside Dhaka</option>
+                  <option value="pickup">Store Pickup</option>
                 </select>
               </div>
 
@@ -416,7 +467,7 @@ export default function OrdersIndex({
                   className="flex-1 sm:flex-none px-4 py-2 bg-gray-900 hover:bg-gray-800 text-white rounded-xl text-xs font-semibold transition-colors cursor-pointer text-center">
                   Search
                 </button>
-                {(search || selectedMethod || (selectedDateFilter && selectedDateFilter !== 'all')) && (
+                {(search || selectedMethod || selectedPaymentStatus || selectedShippingZone || (selectedDateFilter && selectedDateFilter !== 'all')) && (
                   <button type="button" onClick={handleClear}
                     className="px-3 py-2 border border-gray-200 text-gray-500 hover:text-gray-700 rounded-xl text-xs font-medium transition-colors cursor-pointer">
                     Clear

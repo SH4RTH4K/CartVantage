@@ -81,6 +81,7 @@ class HandleInertiaRequests extends Middleware
                 'status' => fn () => $request->session()->get('status'),
                 'error'  => fn () => $request->session()->get('error'),
                 'cart_open' => fn () => $request->session()->get('cart_open'),
+                'created_order' => fn () => $request->session()->get('created_order'),
             ],
             'errors' => fn () => $request->session()->get('errors')
                 ? $request->session()->get('errors')->getBag('default')->getMessages()

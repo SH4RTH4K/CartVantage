@@ -7,12 +7,15 @@ import CategoryPicker from '@/Components/Admin/CategoryPicker';
 import ProductPricingFields, { pricingConflicts, pricingValues } from '@/Components/Admin/ProductPricingFields';
 import QuickSupplierDialog from '@/Components/Admin/QuickSupplierDialog';
 
-function FormSection({ title, children, action, className = "" }) {
+function FormSection({ title, subtitle, children, action, className = '' }) {
   return (
-    <div className={`bg-white rounded-2xl shadow-sm border border-gray-100 p-5 ${className}`}>
+    <div className={`bg-white rounded-2xl shadow-sm border border-gray-100 p-4 sm:p-5 ${className}`}>
       {title && (
-        <div className="flex items-center justify-between mb-5 pb-3 border-b border-gray-50">
-          <h3 className="font-semibold text-gray-900">{title}</h3>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-5 pb-3 border-b border-gray-50">
+          <div>
+            <h3 className="font-semibold text-gray-900">{title}</h3>
+            {subtitle && <p className="text-xs text-gray-500 mt-0.5">{subtitle}</p>}
+          </div>
           {action}
         </div>
       )}
@@ -24,9 +27,10 @@ function FormSection({ title, children, action, className = "" }) {
 function Field({ label, error, children, required, hint }) {
   return (
     <div>
-      <div className="flex items-center justify-between mb-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-1 mb-1.5">
         <label className="block text-sm font-medium text-gray-700">
-          {label}{required && <span className="text-red-400 ml-0.5">*</span>}
+          {label}
+          {required && <span className="text-red-400 ml-0.5">*</span>}
         </label>
         {hint && <span className="text-[11px] text-gray-400 font-normal">{hint}</span>}
       </div>
@@ -36,8 +40,112 @@ function Field({ label, error, children, required, hint }) {
   );
 }
 
-const inputClass = "w-full border border-gray-200 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-300";
-const checkboxClass = "h-4 w-4 accent-orange-500 rounded";
+function VariantOptionRow({
+  option,
+  placeholder,
+  accentRing = 'focus:ring-orange-300',
+  accentBorder = 'border-orange-200',
+  showColor = false,
+  onColorChange,
+  onValueChange,
+  onPriceChange,
+  onStockChange,
+  onImageChange,
+  onRemoveImage,
+  onDelete,
+}) {
+  return (
+    <div className="grid grid-cols-[auto_auto_1fr] sm:flex sm:flex-nowrap gap-2 sm:gap-2.5 items-center p-2.5 bg-white rounded-xl border border-gray-200 shadow-2xs">
+      {showColor && (
+        <div className="flex items-center shrink-0" title="Click to pick color">
+          <input
+            type="color"
+            value={option.color_code || '#000000'}
+            onChange={e => onColorChange(e.target.value)}
+            className="w-9 h-9 p-0 rounded-lg border border-gray-200 cursor-pointer overflow-hidden"
+          />
+        </div>
+      )}
+
+      <div className="relative shrink-0">
+        {option.image_preview ? (
+          <div className={`relative group w-9 h-9 rounded-lg overflow-hidden border ${accentBorder} bg-white`}>
+            <img src={option.image_preview} alt="" className="w-full h-full object-cover" />
+            <button
+              type="button"
+              onClick={onRemoveImage}
+              className="absolute inset-0 bg-red-600/80 text-white flex sm:opacity-0 sm:group-hover:opacity-100 items-center justify-center text-xs font-bold transition-opacity cursor-pointer"
+              title="Remove image"
+            >
+              <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+        ) : (
+          <label
+            className="w-9 h-9 rounded-lg border-2 border-dashed border-gray-200 hover:border-orange-400 bg-white flex flex-col items-center justify-center cursor-pointer transition-colors"
+            title="Upload variant image"
+          >
+            <svg className="w-3.5 h-3.5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+            </svg>
+            <span className="text-[7.5px] text-gray-400 font-bold uppercase">Img</span>
+            <input type="file" accept="image/*" className="hidden" onChange={e => onImageChange(e.target.files?.[0])} />
+          </label>
+        )}
+      </div>
+
+      <div className={showColor ? 'col-span-1 sm:flex-1 min-w-0' : 'col-span-2 sm:flex-1 min-w-0'}>
+        <input
+          value={option.value}
+          onChange={e => onValueChange(e.target.value)}
+          placeholder={placeholder}
+          className={`w-full border border-gray-200 rounded-xl px-3 py-1.5 text-xs font-semibold focus:outline-none focus:ring-2 ${accentRing}`}
+        />
+      </div>
+
+      <div className="col-span-3 sm:col-span-1 flex items-center gap-2 sm:contents">
+        <div className="flex items-center gap-1 bg-gray-50 border border-gray-200 rounded-xl px-2 py-1.5 flex-1 sm:flex-none sm:w-28" title="Extra price">
+          <span className="text-[11px] font-bold text-orange-500">+৳</span>
+          <input
+            type="number"
+            value={option.price_delta}
+            onChange={e => onPriceChange(e.target.value)}
+            placeholder="0"
+            className="w-full text-xs font-semibold text-gray-800 bg-transparent border-0 p-0 focus:ring-0 focus:outline-none"
+          />
+        </div>
+
+        <div className="flex items-center gap-1 bg-gray-50 border border-gray-200 rounded-xl px-2 py-1.5 flex-1 sm:flex-none sm:w-24" title="Variant stock">
+          <span className="text-[10px] text-gray-400 font-medium">Qty:</span>
+          <input
+            type="number"
+            min="0"
+            value={option.stock}
+            onChange={e => onStockChange(e.target.value)}
+            placeholder="0"
+            className="w-full text-xs font-semibold text-gray-800 bg-transparent border-0 p-0 focus:ring-0 focus:outline-none"
+          />
+        </div>
+
+        <button
+          type="button"
+          onClick={onDelete}
+          className="h-8 w-8 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+          title="Remove option"
+        >
+          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const inputClass = 'w-full border border-gray-200 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-300';
+const checkboxClass = 'h-4 w-4 accent-orange-500 rounded';
 
 const COLOR_PRESETS = [
   { name: 'Black', hex: '#000000' },
@@ -58,11 +166,37 @@ const COLOR_PRESETS = [
 
 const SIZE_PRESETS = ['S', 'M', 'L', 'XL', 'XXL', '3XL', '30', '32', '34', '36', '38', '40', '42'];
 
-export default function ProductForm({ product, categories, suppliers = [], assignment = { locked: false, stock_source: 'Local inventory' }, canManageSuppliers = false, canViewSuppliers = false, pricing = { linked: false, mode: 'manual' }, returnTo = '/admin/products' }) {
+function objectPreview(file) {
+  return typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' ? URL.createObjectURL(file) : '';
+}
+
+function stripHtml(html) {
+  return String(html || '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export default function ProductForm({
+  product,
+  categories = [],
+  suppliers = [],
+  assignment = { locked: false, stock_source: 'Local inventory' },
+  canManageSuppliers = false,
+  canViewSuppliers = false,
+  canDelete = false,
+  canConfigureSku = false,
+  skuConfig = { enabled: false, components: [], separator: '-', case: 'upper' },
+  isDuplicate = false,
+  pricing = { linked: false, mode: 'manual' },
+  returnTo = '/admin/products',
+}) {
   const isEdit = !!product.id;
   const [submitting, setSubmitting] = useState(false);
   const [supplierOptions, setSupplierOptions] = useState(suppliers);
+  const [supplierFilter, setSupplierFilter] = useState('');
   const [addingSupplier, setAddingSupplier] = useState(false);
+  const [queuedImages, setQueuedImages] = useState([]);
 
   const existingVariants = product.variants || [];
   const existingCustomGroups = product.custom_variant_groups || [];
@@ -98,52 +232,77 @@ export default function ProductForm({ product, categories, suppliers = [], assig
     images: [],
   });
 
-  const [colors, setColors] = useState(
-    existingVariants.filter(v => v.type === 'Color').map(v => ({
-      id: v.id,
-      value: v.value || '',
-      color_code: v.color_code || '#000000',
-      price_delta: v.price_delta || 0,
-      stock: v.stock || 0,
-      image_path: v.image_path || '',
-      image_file: null,
-      image_preview: v.image_path ? (v.image_path.startsWith('http') ? v.image_path : `/${v.image_path}`) : '',
-    }))
-  );
+  const mapExistingVariant = (v, withColor = false) => ({
+    id: v.id,
+    value: v.value || '',
+    ...(withColor ? { color_code: v.color_code || '#000000' } : {}),
+    price_delta: v.price_delta || 0,
+    stock: v.stock || 0,
+    image_path: v.image_path || '',
+    image_file: null,
+    image_preview: v.image_path ? (v.image_path.startsWith('http') ? v.image_path : `/${v.image_path}`) : '',
+  });
 
-  const [sizes, setSizes] = useState(
-    existingVariants.filter(v => v.type === 'Size').map(v => ({
-      id: v.id,
-      value: v.value || '',
-      price_delta: v.price_delta || 0,
-      stock: v.stock || 0,
-      image_path: v.image_path || '',
-      image_file: null,
-      image_preview: v.image_path ? (v.image_path.startsWith('http') ? v.image_path : `/${v.image_path}`) : '',
-    }))
-  );
-
+  const [colors, setColors] = useState(existingVariants.filter(v => v.type === 'Color').map(v => mapExistingVariant(v, true)));
+  const [sizes, setSizes] = useState(existingVariants.filter(v => v.type === 'Size').map(v => mapExistingVariant(v)));
   const [customGroups, setCustomGroups] = useState(
     existingCustomGroups.map(g => ({
       name: g.name || '',
-      options: (g.options || []).map(opt => ({
-        id: opt.id,
-        value: opt.value || '',
-        price_delta: opt.price_delta || 0,
-        stock: opt.stock || 0,
-        image_path: opt.image_path || '',
-        image_file: null,
-        image_preview: opt.image_path ? (opt.image_path.startsWith('http') ? opt.image_path : `/${opt.image_path}`) : '',
-      })),
+      options: (g.options || []).map(opt => mapExistingVariant(opt)),
     }))
   );
-
   const [specs, setSpecs] = useState(Array.isArray(product.specifications) ? product.specifications : []);
 
   const pricingInvalid = data.pricing_mode === 'auto' ? !pricing.suggested : pricingConflicts(data).length > 0;
-  const submit = async (e) => {
-    e.preventDefault();
-    if (pricingInvalid) return;
+  const saveBlocked = processing || submitting || pricingInvalid || assignment.conflict;
+  const customerPrice = data.sale_price !== '' && data.sale_price != null ? Number(data.sale_price) : Number(data.regular_price || 0);
+  const manualMargin =
+    !assignment.locked && data.purchase_price !== '' && data.purchase_price != null && Number.isFinite(Number(data.purchase_price))
+      ? customerPrice - Number(data.purchase_price)
+      : null;
+  const manualMarginPct =
+    manualMargin !== null && customerPrice > 0 ? Math.round((manualMargin / customerPrice) * 100) : null;
+
+  const variantStockSum =
+    colors.filter(c => String(c.value || '').trim() !== '').reduce((sum, c) => sum + Math.max(0, Number(c.stock || 0)), 0) +
+    sizes.filter(s => String(s.value || '').trim() !== '').reduce((sum, s) => sum + Math.max(0, Number(s.stock || 0)), 0) +
+    customGroups.reduce(
+      (groupSum, g) =>
+        groupSum + g.options.filter(o => String(o.value || '').trim() !== '').reduce((sum, o) => sum + Math.max(0, Number(o.stock || 0)), 0),
+      0
+    );
+
+  const visibleSuppliers = supplierOptions.filter(supplier => {
+    const allowed = supplier.is_active || String(supplier.id) === String(data.supplier_id);
+    if (!allowed) return false;
+    const term = supplierFilter.trim().toLowerCase();
+    if (!term) return true;
+    return (
+      String(supplier.name || '').toLowerCase().includes(term) ||
+      String(supplier.supplier_code || '').toLowerCase().includes(term)
+    );
+  });
+
+  const appendVariantPayload = async (formData, prefix, row, defaultName, includeColor = false) => {
+    formData.append(`${prefix}[value]`, row.value || '');
+    if (includeColor) {
+      formData.append(`${prefix}[color_code]`, row.color_code || '');
+    }
+    formData.append(`${prefix}[price_delta]`, row.price_delta || 0);
+    formData.append(`${prefix}[stock]`, row.stock || 0);
+    if (row.image_file) {
+      const b64 = await fileToBase64(row.image_file);
+      formData.append(`${prefix}[image_b64]`, b64);
+      formData.append(`${prefix}[image_name]`, row.image_file.name || defaultName);
+    } else if (row.image_path) {
+      formData.append(`${prefix}[image_path]`, row.image_path);
+    }
+  };
+
+  const submit = async (e, forcedAction = null) => {
+    if (e?.preventDefault) e.preventDefault();
+    if (pricingInvalid || assignment.conflict) return;
+    const saveAction = forcedAction || e?.nativeEvent?.submitter?.dataset?.saveAction || 'save';
     clearErrors();
     setSubmitting(true);
     try {
@@ -155,72 +314,33 @@ export default function ProductForm({ product, categories, suppliers = [], assig
       });
 
       formData.append('product_type', productType);
+      formData.append('save_action', saveAction);
 
-      // Encode product gallery images to base64
-      if (data.images && data.images.length > 0) {
-        const imageFiles = Array.from(data.images);
-        for (let i = 0; i < imageFiles.length; i++) {
-          const file = imageFiles[i];
-          const b64 = await fileToBase64(file);
-          formData.append('images_b64[]', b64);
-          formData.append('images_name[]', file.name || `image_${i}.jpg`);
-        }
+      const uploadList = queuedImages.length ? queuedImages.map(item => item.file) : Array.from(data.images || []);
+      for (let i = 0; i < uploadList.length; i++) {
+        const file = uploadList[i];
+        const b64 = await fileToBase64(file);
+        formData.append('images_b64[]', b64);
+        formData.append('images_name[]', file.name || `image_${i}.jpg`);
       }
 
       if (productType === 'variable') {
-        // Color variants
         for (let i = 0; i < colors.length; i++) {
-          const c = colors[i];
-          formData.append(`color_variants[${i}][value]`, c.value || '');
-          formData.append(`color_variants[${i}][color_code]`, c.color_code || '');
-          formData.append(`color_variants[${i}][price_delta]`, c.price_delta || 0);
-          formData.append(`color_variants[${i}][stock]`, c.stock || 0);
-          if (c.image_file) {
-            const b64 = await fileToBase64(c.image_file);
-            formData.append(`color_variants[${i}][image_b64]`, b64);
-            formData.append(`color_variants[${i}][image_name]`, c.image_file.name || `color_${i}.jpg`);
-          } else if (c.image_path) {
-            formData.append(`color_variants[${i}][image_path]`, c.image_path);
-          }
+          await appendVariantPayload(formData, `color_variants[${i}]`, colors[i], `color_${i}.jpg`, true);
         }
-
-        // Size variants
         for (let i = 0; i < sizes.length; i++) {
-          const s = sizes[i];
-          formData.append(`size_variants[${i}][value]`, s.value || '');
-          formData.append(`size_variants[${i}][price_delta]`, s.price_delta || 0);
-          formData.append(`size_variants[${i}][stock]`, s.stock || 0);
-          if (s.image_file) {
-            const b64 = await fileToBase64(s.image_file);
-            formData.append(`size_variants[${i}][image_b64]`, b64);
-            formData.append(`size_variants[${i}][image_name]`, s.image_file.name || `size_${i}.jpg`);
-          } else if (s.image_path) {
-            formData.append(`size_variants[${i}][image_path]`, s.image_path);
-          }
+          await appendVariantPayload(formData, `size_variants[${i}]`, sizes[i], `size_${i}.jpg`);
         }
-
-        // Custom variant groups
         for (let g = 0; g < customGroups.length; g++) {
           const grp = customGroups[g];
           formData.append(`custom_variant_groups[${g}][name]`, grp.name || '');
           const opts = grp.options || [];
           for (let o = 0; o < opts.length; o++) {
-            const opt = opts[o];
-            formData.append(`custom_variant_groups[${g}][options][${o}][value]`, opt.value || '');
-            formData.append(`custom_variant_groups[${g}][options][${o}][price_delta]`, opt.price_delta || 0);
-            formData.append(`custom_variant_groups[${g}][options][${o}][stock]`, opt.stock || 0);
-            if (opt.image_file) {
-              const b64 = await fileToBase64(opt.image_file);
-              formData.append(`custom_variant_groups[${g}][options][${o}][image_b64]`, b64);
-              formData.append(`custom_variant_groups[${g}][options][${o}][image_name]`, opt.image_file.name || `custom_${g}_${o}.jpg`);
-            } else if (opt.image_path) {
-              formData.append(`custom_variant_groups[${g}][options][${o}][image_path]`, opt.image_path);
-            }
+            await appendVariantPayload(formData, `custom_variant_groups[${g}][options][${o}]`, opts[o], `custom_${g}_${o}.jpg`);
           }
         }
       }
 
-      // specs
       specs.forEach((s, i) => {
         formData.append(`spec_labels[${i}]`, s.label || '');
         formData.append(`spec_values[${i}]`, s.value || '');
@@ -229,16 +349,21 @@ export default function ProductForm({ product, categories, suppliers = [], assig
       const options = {
         forceFormData: true,
         onFinish: () => setSubmitting(false),
-        onError: validationErrors => { setError(validationErrors); setSubmitting(false); },
-        onSuccess: page => setData(current => ({ ...current, ...pricingValues(page.props.product, page.props.pricing) })),
+        onError: validationErrors => {
+          setError(validationErrors);
+          setSubmitting(false);
+        },
+        onSuccess: page => {
+          setQueuedImages([]);
+          setData(current => ({ ...current, images: [], ...pricingValues(page.props.product || {}, page.props.pricing) }));
+        },
       };
 
+      formData.append('return_to', returnTo);
       if (isEdit) {
-        formData.append('return_to', returnTo);
         formData.append('_method', 'PUT');
         router.post(`/admin/products/${product.id}`, formData, options);
       } else {
-        formData.append('return_to', returnTo);
         router.post('/admin/products', formData, options);
       }
     } catch (err) {
@@ -247,123 +372,158 @@ export default function ProductForm({ product, categories, suppliers = [], assig
     }
   };
 
-  // Color Variant Handlers
+  // Gallery upload queue handlers
+  const appendGalleryFiles = fileList => {
+    const incoming = Array.from(fileList || []);
+    if (!incoming.length) return;
+    setQueuedImages(prev => {
+      const next = [...prev, ...incoming.map(file => ({ file, preview: objectPreview(file), name: file.name, size: file.size }))].slice(0, 20);
+      setData('images', next.map(item => item.file));
+      return next;
+    });
+  };
+  const removeQueuedImage = index => {
+    setQueuedImages(prev => {
+      const next = prev.filter((_, i) => i !== index);
+      setData('images', next.map(item => item.file));
+      return next;
+    });
+  };
+
+  // Variant Handlers
   const addColor = (presetName = '', presetHex = '#000000') => {
-    // Prevent duplicate preset colors
     if (presetName && colors.some(c => c.value.toLowerCase() === presetName.toLowerCase())) return;
-    setColors(prev => [
-      ...prev,
-      { value: presetName, color_code: presetHex, price_delta: 0, stock: 0, image_path: '', image_file: null, image_preview: '' }
-    ]);
+    setColors(prev => [...prev, { value: presetName, color_code: presetHex, price_delta: 0, stock: 0, image_path: '', image_file: null, image_preview: '' }]);
   };
-  const removeColor = (i) => setColors(prev => prev.filter((_, idx) => idx !== i));
-  const updateColor = (i, field, val) => setColors(prev => prev.map((c, idx) => idx === i ? { ...c, [field]: val } : c));
-  const handleColorImageChange = (i, file) => {
-    if (!file) return;
-    const preview = URL.createObjectURL(file);
-    setColors(prev => prev.map((c, idx) => idx === i ? { ...c, image_file: file, image_preview: preview } : c));
-  };
-  const removeColorImage = (i) => {
-    setColors(prev => prev.map((c, idx) => idx === i ? { ...c, image_path: '', image_file: null, image_preview: '' } : c));
-  };
-
-  // Size Variant Handlers
   const addSize = (val = '') => {
-    // Prevent duplicate preset sizes
     if (val && sizes.some(s => s.value.toLowerCase() === val.toLowerCase())) return;
-    setSizes(prev => [
-      ...prev,
-      { value: val, price_delta: 0, stock: 0, image_path: '', image_file: null, image_preview: '' }
-    ]);
+    setSizes(prev => [...prev, { value: val, price_delta: 0, stock: 0, image_path: '', image_file: null, image_preview: '' }]);
   };
-  const removeSize = (i) => setSizes(prev => prev.filter((_, idx) => idx !== i));
-  const updateSize = (i, field, val) => setSizes(prev => prev.map((s, idx) => idx === i ? { ...s, [field]: val } : s));
-  const handleSizeImageChange = (i, file) => {
-    if (!file) return;
-    const preview = URL.createObjectURL(file);
-    setSizes(prev => prev.map((s, idx) => idx === i ? { ...s, image_file: file, image_preview: preview } : s));
-  };
-  const removeSizeImage = (i) => {
-    setSizes(prev => prev.map((s, idx) => idx === i ? { ...s, image_path: '', image_file: null, image_preview: '' } : s));
-  };
-
-  // Custom Variant Group Handlers
+  const updateList = (setter, index, patch) => setter(prev => prev.map((item, i) => (i === index ? { ...item, ...patch } : item)));
   const addCustomGroup = () => {
-    setCustomGroups(prev => [
-      ...prev,
-      { name: '', options: [{ value: '', price_delta: 0, stock: 0, image_path: '', image_file: null, image_preview: '' }] }
-    ]);
+    setCustomGroups(prev => [...prev, { name: '', options: [{ value: '', price_delta: 0, stock: 0, image_path: '', image_file: null, image_preview: '' }] }]);
   };
-  const removeCustomGroup = (gIdx) => setCustomGroups(prev => prev.filter((_, idx) => idx !== gIdx));
-  const updateCustomGroupName = (gIdx, name) => setCustomGroups(prev => prev.map((g, idx) => idx === gIdx ? { ...g, name } : g));
-
-  const addCustomOption = (gIdx) => {
-    setCustomGroups(prev => prev.map((g, idx) => idx === gIdx ? {
-      ...g,
-      options: [...g.options, { value: '', price_delta: 0, stock: 0, image_path: '', image_file: null, image_preview: '' }]
-    } : g));
-  };
-  const removeCustomOption = (gIdx, optIdx) => {
-    setCustomGroups(prev => prev.map((g, idx) => idx === gIdx ? {
-      ...g,
-      options: g.options.filter((_, i) => i !== optIdx)
-    } : g));
-  };
-  const updateCustomOption = (gIdx, optIdx, field, val) => {
-    setCustomGroups(prev => prev.map((g, idx) => idx === gIdx ? {
-      ...g,
-      options: g.options.map((opt, i) => i === optIdx ? { ...opt, [field]: val } : opt)
-    } : g));
-  };
-  const handleCustomOptionImageChange = (gIdx, optIdx, file) => {
-    if (!file) return;
-    const preview = URL.createObjectURL(file);
-    setCustomGroups(prev => prev.map((g, idx) => idx === gIdx ? {
-      ...g,
-      options: g.options.map((opt, i) => i === optIdx ? { ...opt, image_file: file, image_preview: preview } : opt)
-    } : g));
-  };
-  const removeCustomOptionImage = (gIdx, optIdx) => {
-    setCustomGroups(prev => prev.map((g, idx) => idx === gIdx ? {
-      ...g,
-      options: g.options.map((opt, i) => i === optIdx ? { ...opt, image_path: '', image_file: null, image_preview: '' } : opt)
-    } : g));
+  const updateCustomOption = (gIdx, optIdx, patch) => {
+    setCustomGroups(prev =>
+      prev.map((g, gi) =>
+        gi === gIdx ? { ...g, options: g.options.map((opt, oi) => (oi === optIdx ? { ...opt, ...patch } : opt)) } : g
+      )
+    );
   };
 
   // Specs Handlers
   const addSpec = () => setSpecs(prev => [...prev, { label: '', value: '' }]);
-  const removeSpec = (i) => setSpecs(prev => prev.filter((_, idx) => idx !== i));
-  const updateSpec = (i, field, val) => setSpecs(prev => prev.map((s, idx) => idx === i ? { ...s, [field]: val } : s));
+  const removeSpec = i => setSpecs(prev => prev.filter((_, idx) => idx !== i));
+  const updateSpec = (i, field, val) => setSpecs(prev => prev.map((s, idx) => (idx === i ? { ...s, [field]: val } : s)));
 
-  const handleDeleteImage = (imageId) => {
-    window.showConfirm('Remove this image?', () => { router.delete(`/admin/products/${product.id}/images/${imageId}`, { preserveScroll: true }); });
+  const handleDeleteImage = imageId => {
+    window.showConfirm('Remove this image?', () => {
+      router.delete(`/admin/products/${product.id}/images/${imageId}`, { preserveScroll: true });
+    });
   };
+
+  const autoFillSeo = () => {
+    const selectedCategory = categories.find(c => String(c.id) === String(data.category_id));
+    const title = [data.name?.trim(), data.brand?.trim()].filter(Boolean).join(' — ').slice(0, 65);
+    const plain = stripHtml(data.short_description) || stripHtml(data.description);
+    const fallbackDesc = `${data.name?.trim() || 'Product'}${selectedCategory ? ` in ${selectedCategory.name}` : ''}. Order online with fast home delivery.`;
+    const desc = (plain || fallbackDesc).slice(0, 160);
+    const keywords = [data.name?.trim(), data.brand?.trim(), selectedCategory?.name].filter(Boolean).join(', ');
+    setData(current => ({
+      ...current,
+      meta_title: current.meta_title?.trim() ? current.meta_title : title,
+      meta_description: current.meta_description?.trim() ? current.meta_description : desc,
+      meta_keywords: current.meta_keywords?.trim() ? current.meta_keywords : keywords,
+    }));
+  };
+
+  const errorEntries = Object.entries(errors || {});
+  const totalImagesCount = (product.images?.length || 0) + queuedImages.length;
+  const readiness = [
+    ['Product name', Boolean(String(data.name || '').trim())],
+    ['Category', Boolean(data.category_id)],
+    ['Valid pricing', !pricingInvalid],
+    ['Images', totalImagesCount > 0],
+    ['SEO tags', Boolean(String(data.meta_title || '').trim() && String(data.meta_description || '').trim())],
+  ];
+
+  const skuPatternPreview = skuConfig.enabled
+    ? `Auto-SKU active (${(skuConfig.components || []).join(skuConfig.separator ?? '-') || 'custom'}). Leave blank to auto-generate on save.`
+    : 'Leave blank on new products to save without auto-SKU, or enter your own code.';
 
   return (
     <>
       <Head title={isEdit ? `Edit: ${product.name}` : 'Add Product'} />
-      <AdminLayout title={isEdit ? `Edit Product` : 'Add Product'}>
-        <form onSubmit={submit} className="max-w-5xl space-y-5">
-          {/* Back */}
-          <a href={returnTo} className="text-sm text-gray-500 hover:text-gray-700 flex items-center gap-1 w-fit">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M19 12H5M12 5l-7 7 7 7"/></svg>
-            Products
-          </a>
+      <AdminLayout title={isEdit ? 'Edit Product' : 'Add Product'}>
+        <form onSubmit={e => submit(e)} className="max-w-6xl space-y-5 pb-24 lg:pb-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <a href={returnTo} className="text-sm text-gray-500 hover:text-gray-700 flex items-center gap-1 w-fit">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M19 12H5M12 5l-7 7 7 7" />
+              </svg>
+              Products
+            </a>
+            {isEdit && product.is_published && product.url_key && (
+              <a
+                href={`/product/${product.url_key}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-xs font-semibold text-orange-600 hover:text-orange-700"
+              >
+                View on storefront ↗
+              </a>
+            )}
+          </div>
+
+          {isDuplicate && (
+            <div className="rounded-2xl border border-blue-200 bg-blue-50/70 px-4 py-3 text-xs text-blue-900">
+              Duplicating existing product: SKU, slug, stock quantities, and gallery images were cleared, and visibility defaults to Draft.
+            </div>
+          )}
+
+          {errorEntries.length > 0 && (
+            <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-4 text-xs text-red-700 space-y-1">
+              <p className="font-semibold text-sm text-red-800">Please fix {errorEntries.length} validation error(s) before saving:</p>
+              <ul className="list-disc pl-4 space-y-0.5">
+                {errorEntries.map(([field, msg]) => (
+                  <li key={field}>{Array.isArray(msg) ? msg[0] : msg}</li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
             <div className="lg:col-span-2 space-y-5">
-              
               {/* 1. Basic info */}
               <FormSection title="Basic Information">
                 <div className="space-y-4">
                   <Field label="Product Name" required error={errors.name}>
-                    <input value={data.name} onChange={e => setData('name', e.target.value)} className={inputClass} required placeholder="e.g. Premium Cotton Casual Shirt" />
+                    <input
+                      value={data.name}
+                      onChange={e => setData('name', e.target.value)}
+                      className={inputClass}
+                      required
+                      placeholder="e.g. Premium Cotton Casual Shirt"
+                    />
                   </Field>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <Field label="Slug (URL)" error={errors.slug} hint="Automatically shortened. Existing links keep working after changes.">
                       <input value={data.slug} onChange={e => setData('slug', e.target.value)} className={inputClass} placeholder="auto-generated" />
                     </Field>
-                    <Field label="SKU" error={errors.sku} hint="Leave blank on new products to use enabled SKU Configuration rules. Enter a code to override automatic generation.">
+                    <Field
+                      label="SKU"
+                      error={errors.sku}
+                      hint={
+                        <>
+                          {skuPatternPreview}{' '}
+                          {canConfigureSku && (
+                            <a href="/admin/sku-configuration" target="_blank" rel="noreferrer" className="text-orange-600 underline">
+                              Configure ↗
+                            </a>
+                          )}
+                        </>
+                      }
+                    >
                       <input value={data.sku} onChange={e => setData('sku', e.target.value)} className={inputClass} placeholder="Automatic when configured" />
                     </Field>
                   </div>
@@ -395,62 +555,134 @@ export default function ProductForm({ product, categories, suppliers = [], assig
               </FormSection>
 
               <FormSection title="Source & Supplier">
-                {assignment.conflict && <p role="alert" className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">Supplier ownership conflicts with an external mapping. Review and relink the product in Dropshipping before saving.</p>}
+                {assignment.conflict && (
+                  <p role="alert" className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">
+                    Supplier ownership conflicts with an external mapping. Review and relink the product in Dropshipping before saving.
+                  </p>
+                )}
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <Field label="Product source" error={errors.source_type}>
-                    <select aria-label="Product source" value={data.source_type} disabled={assignment.locked} onChange={e => setData('source_type', e.target.value)} className={`${inputClass} bg-white disabled:bg-gray-50`}>
-                      <option value="manual">Manual</option><option value="other">Other</option>{assignment.locked && <option value="dropshipping">Dropshipping</option>}
+                    <select
+                      aria-label="Product source"
+                      value={data.source_type}
+                      disabled={assignment.locked}
+                      onChange={e => setData('source_type', e.target.value)}
+                      className={`${inputClass} bg-white disabled:bg-gray-50`}
+                    >
+                      <option value="manual">Manual</option>
+                      <option value="other">Other</option>
+                      {assignment.locked && <option value="dropshipping">Dropshipping</option>}
                     </select>
-                    <p className="mt-1.5 text-xs text-gray-500">{assignment.locked ? 'Assigned automatically by the integration.' : 'Choosing a supplier does not change the product source.'}</p>
+                    <p className="mt-1.5 text-xs text-gray-500">
+                      {assignment.locked ? 'Assigned automatically by the integration.' : 'Choosing a supplier does not change the product source.'}
+                    </p>
                   </Field>
                   <Field label="Supplier" error={errors.supplier_id}>
-                    <select aria-label="Product supplier" value={data.supplier_id} disabled={assignment.locked} onChange={e => setData('supplier_id', e.target.value)} className={`${inputClass} bg-white disabled:bg-gray-50`}>
+                    {!assignment.locked && supplierOptions.length > 5 && (
+                      <input
+                        type="search"
+                        aria-label="Filter suppliers"
+                        value={supplierFilter}
+                        onChange={e => setSupplierFilter(e.target.value)}
+                        placeholder="Filter suppliers by name or code…"
+                        className="mb-2 w-full rounded-xl border border-gray-200 bg-gray-50/70 px-3 py-2 text-xs focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-300"
+                      />
+                    )}
+                    <select
+                      aria-label="Product supplier"
+                      value={data.supplier_id}
+                      disabled={assignment.locked}
+                      onChange={e => setData('supplier_id', e.target.value)}
+                      className={`${inputClass} bg-white disabled:bg-gray-50`}
+                    >
                       <option value="">Own inventory / no supplier</option>
-                      {supplierOptions.filter(supplier => supplier.is_active || String(supplier.id) === String(data.supplier_id)).map(supplier => <option key={supplier.id} value={supplier.id} disabled={!supplier.is_active}>{supplier.name}{supplier.is_active ? '' : ' (inactive)'}{supplier.supplier_code ? ` / ${supplier.supplier_code}` : ''}</option>)}
+                      {visibleSuppliers.map(supplier => (
+                        <option key={supplier.id} value={supplier.id} disabled={!supplier.is_active}>
+                          {supplier.name}
+                          {supplier.is_active ? '' : ' (inactive)'}
+                          {supplier.supplier_code ? ` / ${supplier.supplier_code}` : ''}
+                        </option>
+                      ))}
                     </select>
                     <div className="mt-2 flex flex-wrap gap-4 text-xs font-semibold text-orange-600">
-                      {canManageSuppliers && !assignment.locked && <button type="button" onClick={() => setAddingSupplier(true)}>+ Add New Supplier</button>}
-                      {canViewSuppliers && data.supplier_id && <a href={`/admin/suppliers/${data.supplier_id}`} target="_blank" rel="noreferrer">View supplier</a>}
+                      {canManageSuppliers && !assignment.locked && (
+                        <button type="button" onClick={() => setAddingSupplier(true)}>
+                          + Add New Supplier
+                        </button>
+                      )}
+                      {canViewSuppliers && data.supplier_id && (
+                        <a href={`/admin/suppliers/${data.supplier_id}`} target="_blank" rel="noreferrer">
+                          View supplier
+                        </a>
+                      )}
                     </div>
                   </Field>
                 </div>
-                <div className="mt-4 rounded-xl bg-gray-50 p-3 text-xs text-gray-600"><p>Stock source: {assignment.stock_source}</p>{assignment.locked && <><p className="mt-1">Integration: {assignment.integration}</p><p className="mt-1">External product ID: {assignment.external_product_id}</p><p className="mt-1">Supplier changes require the validated relink action in Dropshipping.</p></>}</div>
-                {!assignment.locked && <div className="mt-4"><Field label="Purchase / cost price" error={errors.purchase_price} hint="Optional, for internal reporting"><input type="number" min="0" step="0.01" aria-label="Purchase price" value={data.purchase_price} onChange={e => setData('purchase_price', e.target.value)} className={inputClass} /></Field></div>}
+                <div className="mt-4 rounded-xl bg-gray-50 p-3 text-xs text-gray-600">
+                  <p>Stock source: {assignment.stock_source}</p>
+                  {assignment.locked && (
+                    <>
+                      <p className="mt-1">Integration: {assignment.integration}</p>
+                      <p className="mt-1">External product ID: {assignment.external_product_id}</p>
+                      <p className="mt-1">Supplier changes require the validated relink action in Dropshipping.</p>
+                    </>
+                  )}
+                </div>
+                {!assignment.locked && (
+                  <div className="mt-4 space-y-2">
+                    <Field label="Purchase / cost price" error={errors.purchase_price} hint="Optional, for internal reporting">
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        aria-label="Purchase price"
+                        value={data.purchase_price}
+                        onChange={e => setData('purchase_price', e.target.value)}
+                        className={inputClass}
+                      />
+                    </Field>
+                    {manualMargin !== null && (
+                      <p className={`text-xs font-medium ${manualMargin < 0 ? 'text-red-600' : 'text-emerald-700'}`}>
+                        Estimated unit margin: ৳{manualMargin.toLocaleString('en-US', { maximumFractionDigits: 2 })}
+                        {manualMarginPct !== null ? ` (${manualMarginPct}%)` : ''}
+                        {manualMargin < 0 ? ' — Customer price is below cost!' : ''}
+                      </p>
+                    )}
+                  </div>
+                )}
               </FormSection>
 
               {/* 2. Product Type & Pricing / Variant Management */}
-              <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 space-y-5">
+              <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 sm:p-5 space-y-5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-gray-100">
                   <div>
                     <h3 className="font-bold text-gray-900 text-base">Product Type & Pricing (প্রোডাক্ট ধরণ ও মূল্য)</h3>
-                    <p className="text-xs text-gray-500 mt-0.5">একক প্রোডাক্ট হলে <strong>Simple</strong>, আর সাইজ/কালার ভ্যারিয়েন্ট থাকলে <strong>Variable</strong> সিলেক্ট করুন।</p>
+                    <p className="text-xs text-gray-500 mt-0.5">
+                      একক প্রোডাক্ট হলে <strong>Simple</strong>, আর সাইজ/কালার ভ্যারিয়েন্ট থাকলে <strong>Variable</strong> সিলেক্ট করুন।
+                    </p>
                   </div>
-                  <div className="flex items-center bg-gray-100 p-1 rounded-xl shrink-0">
+                  <div className="flex items-center bg-gray-100 p-1 rounded-xl w-full sm:w-auto shrink-0">
                     <button
                       type="button"
                       onClick={() => setProductType('simple')}
-                      className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                        productType === 'simple'
-                          ? 'bg-white text-gray-900 shadow-sm border border-gray-200'
-                          : 'text-gray-500 hover:text-gray-900'
+                      className={`flex-1 sm:flex-none justify-center px-3 sm:px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                        productType === 'simple' ? 'bg-white text-gray-900 shadow-sm border border-gray-200' : 'text-gray-500 hover:text-gray-900'
                       }`}
                     >
                       <svg className="w-3.5 h-3.5 text-orange-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/>
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
                       </svg>
                       <span>Simple Product (একক)</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setProductType('variable')}
-                      className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                        productType === 'variable'
-                          ? 'bg-orange-500 text-white shadow-sm shadow-orange-500/20'
-                          : 'text-gray-500 hover:text-gray-900'
+                      className={`flex-1 sm:flex-none justify-center px-3 sm:px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                        productType === 'variable' ? 'bg-orange-500 text-white shadow-sm shadow-orange-500/20' : 'text-gray-500 hover:text-gray-900'
                       }`}
                     >
                       <svg className={`w-3.5 h-3.5 shrink-0 ${productType === 'variable' ? 'text-white' : 'text-amber-500'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16m-7 6h7"/>
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16m-7 6h7" />
                       </svg>
                       <span>Variable Product (ভ্যারিয়েন্ট)</span>
                     </button>
@@ -461,17 +693,33 @@ export default function ProductForm({ product, categories, suppliers = [], assig
 
                 <div className="space-y-3 rounded-2xl border border-amber-100 bg-amber-50/50 p-4">
                   <label className="flex items-start gap-3 cursor-pointer">
-                    <input type="checkbox" aria-label="Allow orders when out of stock" checked={data.allow_backorder} onChange={event => setData('allow_backorder', event.target.checked)} className="mt-0.5 h-4 w-4 rounded accent-orange-500" />
-                    <span><span className="block text-sm font-semibold text-gray-900">Allow orders when out of stock</span><span className="mt-1 block text-xs leading-relaxed text-gray-600">Customers can order at zero stock and see “Available to order”. Stock quantities are hidden on the storefront while enabled. Actual inventory stays accurate, and supplier sync preserves this setting.</span></span>
+                    <input
+                      type="checkbox"
+                      aria-label="Allow orders when out of stock"
+                      checked={data.allow_backorder}
+                      onChange={event => setData('allow_backorder', event.target.checked)}
+                      className="mt-0.5 h-4 w-4 rounded accent-orange-500"
+                    />
+                    <span>
+                      <span className="block text-sm font-semibold text-gray-900">Allow orders when out of stock</span>
+                      <span className="mt-1 block text-xs leading-relaxed text-gray-600">
+                        Customers can order at zero stock and see “Available to order”. Stock quantities are hidden on the storefront while enabled. Actual inventory stays accurate, and supplier sync preserves this setting.
+                      </span>
+                    </span>
                   </label>
-                  <p className="text-xs text-gray-500">Locally received stock available: <strong className="font-mono text-gray-800">{Number(product.sourced_stock_quantity || 0).toLocaleString()}</strong>. Receive and allocate sourced items from the order details before confirming the order.</p>
-                  {errors.allow_backorder && <p role="alert" className="text-xs text-red-600">{errors.allow_backorder}</p>}
+                  <p className="text-xs text-gray-500">
+                    Locally received stock available: <strong className="font-mono text-gray-800">{Number(product.sourced_stock_quantity || 0).toLocaleString()}</strong>. Receive and allocate sourced items from the order details before confirming the order.
+                  </p>
+                  {errors.allow_backorder && (
+                    <p role="alert" className="text-xs text-red-600">
+                      {errors.allow_backorder}
+                    </p>
+                  )}
                 </div>
 
-                {/* ── CASE A: SIMPLE PRODUCT (Show standard single price & stock) ── */}
                 {productType === 'simple' ? (
                   <div className="space-y-4 pt-1">
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
                       <Field label="Stock Quantity" required error={errors.stock_quantity} hint="Total Qty">
                         <input
                           type="number"
@@ -485,34 +733,40 @@ export default function ProductForm({ product, categories, suppliers = [], assig
                         />
                       </Field>
                       <Field label="Unit" error={errors.unit} hint="e.g. pcs, pair, kg">
-                        <input
-                          value={data.unit}
-                          onChange={e => setData('unit', e.target.value)}
-                          className={inputClass}
-                          placeholder="pcs, kg, box"
-                        />
+                        <input value={data.unit} onChange={e => setData('unit', e.target.value)} className={inputClass} placeholder="pcs, kg, box" />
                       </Field>
                     </div>
                   </div>
                 ) : (
-                  /* ── CASE B: VARIABLE PRODUCT (Simple Pricing is hidden; Variants have individual prices & stock) ── */
                   <div className="space-y-6 pt-1">
-                    {/* Optional Catalog Base Price (used as default/starting price in catalog) */}
                     <div className="p-4 bg-orange-50/40 border border-orange-100 rounded-2xl space-y-3">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-                        <span className="text-xs font-bold text-gray-900">Base / Starting Price (প্রারম্ভিক মূল্য)</span>
-                        <span className="text-[11px] text-gray-500">প্রতিটি ভ্যারিয়েন্টে আলাদা দাম দিতে পারেন, এখানে বেস প্রাইজ নির্ধারণ করতে পারেন</span>
+                        <span className="text-xs font-bold text-gray-900">Inventory & Unit (স্টক ও একক)</span>
+                        <span className="text-[11px] text-gray-500">প্রতিটি ভ্যারিয়েন্টে আলাদা দাম দিতে পারেন; মোট স্টক এখান থেকে বা ভ্যারিয়েন্ট যোগফলে সেট করুন</span>
                       </div>
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                        <div>
-                          <label className="block text-[11px] font-semibold text-gray-600 mb-1">Unit (একক)</label>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                        <Field label="Total Stock Quantity" error={errors.stock_quantity}>
                           <input
-                            value={data.unit}
-                            onChange={e => setData('unit', e.target.value)}
+                            type="number"
+                            min="0"
+                            aria-label="Total stock quantity"
+                            value={data.stock_quantity}
+                            onChange={e => setData('stock_quantity', e.target.value)}
                             className={inputClass}
-                            placeholder="pcs, pair, kg"
+                            placeholder="Total stock"
                           />
+                        </Field>
+                        <div>
+                          <label className="block text-sm font-medium text-gray-700 mb-1.5">Unit (একক)</label>
+                          <input value={data.unit} onChange={e => setData('unit', e.target.value)} className={inputClass} placeholder="pcs, pair, kg" />
                         </div>
+                        <button
+                          type="button"
+                          onClick={() => setData('stock_quantity', variantStockSum)}
+                          className="rounded-xl border border-orange-200 bg-white px-3 py-2.5 text-xs font-semibold text-orange-700 hover:bg-orange-50"
+                        >
+                          Use variant sum ({variantStockSum})
+                        </button>
                       </div>
                     </div>
 
@@ -535,7 +789,6 @@ export default function ProductForm({ product, categories, suppliers = [], assig
                         </button>
                       </div>
 
-                      {/* Quick preset color chips */}
                       <div className="flex items-center gap-1.5 flex-wrap pt-1">
                         <span className="text-[10.5px] text-gray-400 font-medium">Quick Add:</span>
                         {COLOR_PRESETS.map(p => (
@@ -551,88 +804,21 @@ export default function ProductForm({ product, categories, suppliers = [], assig
                         ))}
                       </div>
 
-                      {/* Colors list */}
                       <div className="space-y-2 pt-2">
                         {colors.map((c, i) => (
-                          <div key={i} className="flex flex-wrap sm:flex-nowrap gap-2.5 items-center p-2.5 bg-white rounded-xl border border-gray-200 shadow-2xs">
-                            {/* Color Picker & Swatch */}
-                            <div className="flex items-center gap-1.5 shrink-0" title="Click to pick color">
-                              <input
-                                type="color"
-                                value={c.color_code || '#000000'}
-                                onChange={e => updateColor(i, 'color_code', e.target.value)}
-                                className="w-9 h-9 p-0 rounded-lg border border-gray-200 cursor-pointer overflow-hidden"
-                              />
-                            </div>
-
-                            {/* Color Image Uploader / Preview */}
-                            <div className="relative shrink-0">
-                              {c.image_preview ? (
-                                <div className="relative group w-9 h-9 rounded-lg overflow-hidden border border-orange-200 bg-white">
-                                  <img src={c.image_preview} alt="Color" className="w-full h-full object-cover" />
-                                  <button
-                                    type="button"
-                                    onClick={() => removeColorImage(i)}
-                                    className="absolute inset-0 bg-red-600/80 text-white opacity-0 group-hover:opacity-100 flex items-center justify-center text-xs font-bold transition-opacity cursor-pointer"
-                                    title="Remove image"
-                                  >
-                                    <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
-                                  </button>
-                                </div>
-                              ) : (
-                                <label className="w-9 h-9 rounded-lg border-2 border-dashed border-gray-200 hover:border-orange-400 bg-white flex flex-col items-center justify-center cursor-pointer transition-colors" title="Upload image for this color">
-                                  <svg className="w-3.5 h-3.5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-                                  <span className="text-[7.5px] text-gray-400 font-bold uppercase">Img</span>
-                                  <input type="file" accept="image/*" className="hidden" onChange={e => handleColorImageChange(i, e.target.files[0])} />
-                                </label>
-                              )}
-                            </div>
-
-                            {/* Color Name Input */}
-                            <div className="flex-1 min-w-[130px]">
-                              <input
-                                value={c.value}
-                                onChange={e => updateColor(i, 'value', e.target.value)}
-                                placeholder="Color name (e.g. Royal Blue)"
-                                className="w-full border border-gray-200 rounded-xl px-3 py-1.5 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-orange-300"
-                              />
-                            </div>
-
-                            {/* Extra Price */}
-                            <div className="flex items-center gap-1 bg-gray-50 border border-gray-200 rounded-xl px-2 py-1.5 w-28" title="Extra price for this color">
-                              <span className="text-[11px] font-bold text-orange-500">+৳</span>
-                              <input
-                                type="number"
-                                value={c.price_delta}
-                                onChange={e => updateColor(i, 'price_delta', e.target.value)}
-                                placeholder="0"
-                                className="w-full text-xs font-semibold text-gray-800 bg-transparent border-0 p-0 focus:ring-0 focus:outline-none"
-                              />
-                            </div>
-
-                            {/* Stock */}
-                            <div className="flex items-center gap-1 bg-gray-50 border border-gray-200 rounded-xl px-2 py-1.5 w-22" title="Stock for this color">
-                              <span className="text-[10px] text-gray-400 font-medium">Qty:</span>
-                              <input
-                                type="number"
-                                min="0"
-                                value={c.stock}
-                                onChange={e => updateColor(i, 'stock', e.target.value)}
-                                placeholder="0"
-                                className="w-full text-xs font-semibold text-gray-800 bg-transparent border-0 p-0 focus:ring-0 focus:outline-none"
-                              />
-                            </div>
-
-                            {/* Delete */}
-                            <button
-                              type="button"
-                              onClick={() => removeColor(i)}
-                              className="h-8 w-8 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
-                              title="Delete color"
-                            >
-                              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
-                            </button>
-                          </div>
+                          <VariantOptionRow
+                            key={i}
+                            option={c}
+                            placeholder="Color name (e.g. Royal Blue)"
+                            showColor
+                            onColorChange={val => updateList(setColors, i, { color_code: val })}
+                            onValueChange={val => updateList(setColors, i, { value: val })}
+                            onPriceChange={val => updateList(setColors, i, { price_delta: val })}
+                            onStockChange={val => updateList(setColors, i, { stock: val })}
+                            onImageChange={file => file && updateList(setColors, i, { image_file: file, image_preview: objectPreview(file) })}
+                            onRemoveImage={() => updateList(setColors, i, { image_path: '', image_file: null, image_preview: '' })}
+                            onDelete={() => setColors(prev => prev.filter((_, idx) => idx !== i))}
+                          />
                         ))}
                       </div>
                     </div>
@@ -656,7 +842,6 @@ export default function ProductForm({ product, categories, suppliers = [], assig
                         </button>
                       </div>
 
-                      {/* Quick preset sizes */}
                       <div className="flex items-center gap-1.5 flex-wrap pt-1">
                         <span className="text-[10.5px] text-gray-400 font-medium">Quick Add:</span>
                         {SIZE_PRESETS.map(sz => (
@@ -671,78 +856,19 @@ export default function ProductForm({ product, categories, suppliers = [], assig
                         ))}
                       </div>
 
-                      {/* Sizes list */}
                       <div className="space-y-2 pt-2">
                         {sizes.map((s, i) => (
-                          <div key={i} className="flex flex-wrap sm:flex-nowrap gap-2.5 items-center p-2.5 bg-white rounded-xl border border-gray-200 shadow-2xs">
-                            {/* Size Image Uploader / Preview */}
-                            <div className="relative shrink-0">
-                              {s.image_preview ? (
-                                <div className="relative group w-9 h-9 rounded-lg overflow-hidden border border-orange-200 bg-white">
-                                  <img src={s.image_preview} alt="Size" className="w-full h-full object-cover" />
-                                  <button
-                                    type="button"
-                                    onClick={() => removeSizeImage(i)}
-                                    className="absolute inset-0 bg-red-600/80 text-white opacity-0 group-hover:opacity-100 flex items-center justify-center text-xs font-bold transition-opacity cursor-pointer"
-                                    title="Remove image"
-                                  >
-                                    <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
-                                  </button>
-                                </div>
-                              ) : (
-                                <label className="w-9 h-9 rounded-lg border-2 border-dashed border-gray-200 hover:border-orange-400 bg-white flex flex-col items-center justify-center cursor-pointer transition-colors" title="Upload image for this size">
-                                  <svg className="w-3.5 h-3.5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-                                  <span className="text-[7.5px] text-gray-400 font-bold uppercase">Img</span>
-                                  <input type="file" accept="image/*" className="hidden" onChange={e => handleSizeImageChange(i, e.target.files[0])} />
-                                </label>
-                              )}
-                            </div>
-
-                            {/* Size Value Input */}
-                            <div className="flex-1 min-w-[130px]">
-                              <input
-                                value={s.value}
-                                onChange={e => updateSize(i, 'value', e.target.value)}
-                                placeholder="Size (e.g. M, XL, 42)"
-                                className="w-full border border-gray-200 rounded-xl px-3 py-1.5 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-orange-300"
-                              />
-                            </div>
-
-                            {/* Extra Price */}
-                            <div className="flex items-center gap-1 bg-gray-50 border border-gray-200 rounded-xl px-2 py-1.5 w-28" title="Extra price for this size">
-                              <span className="text-[11px] font-bold text-orange-500">+৳</span>
-                              <input
-                                type="number"
-                                value={s.price_delta}
-                                onChange={e => updateSize(i, 'price_delta', e.target.value)}
-                                placeholder="0"
-                                className="w-full text-xs font-semibold text-gray-800 bg-transparent border-0 p-0 focus:ring-0 focus:outline-none"
-                              />
-                            </div>
-
-                            {/* Stock */}
-                            <div className="flex items-center gap-1 bg-gray-50 border border-gray-200 rounded-xl px-2 py-1.5 w-22" title="Stock for this size">
-                              <span className="text-[10px] text-gray-400 font-medium">Qty:</span>
-                              <input
-                                type="number"
-                                min="0"
-                                value={s.stock}
-                                onChange={e => updateSize(i, 'stock', e.target.value)}
-                                placeholder="0"
-                                className="w-full text-xs font-semibold text-gray-800 bg-transparent border-0 p-0 focus:ring-0 focus:outline-none"
-                              />
-                            </div>
-
-                            {/* Delete */}
-                            <button
-                              type="button"
-                              onClick={() => removeSize(i)}
-                              className="h-8 w-8 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
-                              title="Delete size"
-                            >
-                              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
-                            </button>
-                          </div>
+                          <VariantOptionRow
+                            key={i}
+                            option={s}
+                            placeholder="Size (e.g. M, XL, 42)"
+                            onValueChange={val => updateList(setSizes, i, { value: val })}
+                            onPriceChange={val => updateList(setSizes, i, { price_delta: val })}
+                            onStockChange={val => updateList(setSizes, i, { stock: val })}
+                            onImageChange={file => file && updateList(setSizes, i, { image_file: file, image_preview: objectPreview(file) })}
+                            onRemoveImage={() => updateList(setSizes, i, { image_path: '', image_file: null, image_preview: '' })}
+                            onDelete={() => setSizes(prev => prev.filter((_, idx) => idx !== i))}
+                          />
                         ))}
                       </div>
                     </div>
@@ -756,7 +882,7 @@ export default function ProductForm({ product, categories, suppliers = [], assig
                               <span className="w-2.5 h-2.5 rounded-full bg-purple-500 shrink-0"></span>
                               <input
                                 value={group.name}
-                                onChange={e => updateCustomGroupName(gIdx, e.target.value)}
+                                onChange={e => setCustomGroups(prev => prev.map((g, gi) => (gi === gIdx ? { ...g, name: e.target.value } : g)))}
                                 placeholder="Variant Type Name (e.g. Storage, Pack, Material)"
                                 className="w-full bg-white border border-purple-200 rounded-xl px-3 py-1.5 text-xs font-bold text-purple-950 focus:outline-none focus:ring-2 focus:ring-purple-300"
                               />
@@ -764,14 +890,22 @@ export default function ProductForm({ product, categories, suppliers = [], assig
                             <div className="flex items-center gap-2">
                               <button
                                 type="button"
-                                onClick={() => addCustomOption(gIdx)}
+                                onClick={() =>
+                                  setCustomGroups(prev =>
+                                    prev.map((g, gi) =>
+                                      gi === gIdx
+                                        ? { ...g, options: [...g.options, { value: '', price_delta: 0, stock: 0, image_path: '', image_file: null, image_preview: '' }] }
+                                        : g
+                                    )
+                                  )
+                                }
                                 className="px-2.5 py-1 bg-white border border-purple-200 hover:border-purple-400 text-purple-700 text-xs font-semibold rounded-lg transition-colors cursor-pointer"
                               >
                                 + Add Option
                               </button>
                               <button
                                 type="button"
-                                onClick={() => removeCustomGroup(gIdx)}
+                                onClick={() => setCustomGroups(prev => prev.filter((_, gi) => gi !== gIdx))}
                                 className="text-xs text-red-500 hover:text-red-700 font-semibold px-2 py-1 rounded hover:bg-red-50 transition-colors cursor-pointer"
                               >
                                 Delete Group
@@ -779,90 +913,38 @@ export default function ProductForm({ product, categories, suppliers = [], assig
                             </div>
                           </div>
 
-                          {/* Options */}
                           <div className="space-y-2">
                             {group.options.map((opt, optIdx) => (
-                              <div key={optIdx} className="flex flex-wrap sm:flex-nowrap gap-2.5 items-center p-2.5 bg-white rounded-xl border border-gray-200 shadow-2xs">
-                                {/* Option Image */}
-                                <div className="relative shrink-0">
-                                  {opt.image_preview ? (
-                                    <div className="relative group w-9 h-9 rounded-lg overflow-hidden border border-purple-200 bg-white">
-                                      <img src={opt.image_preview} alt="Option" className="w-full h-full object-cover" />
-                                      <button
-                                        type="button"
-                                        onClick={() => removeCustomOptionImage(gIdx, optIdx)}
-                                        className="absolute inset-0 bg-red-600/80 text-white opacity-0 group-hover:opacity-100 flex items-center justify-center text-xs font-bold transition-opacity cursor-pointer"
-                                        title="Delete option"
-                                      >
-                                        <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
-                                      </button>
-                                    </div>
-                                  ) : (
-                                    <label className="w-9 h-9 rounded-lg border-2 border-dashed border-gray-200 hover:border-purple-400 bg-white flex flex-col items-center justify-center cursor-pointer transition-colors" title="Upload image for this option">
-                                      <svg className="w-3.5 h-3.5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-                                      <span className="text-[7.5px] text-gray-400 font-bold uppercase">Img</span>
-                                      <input type="file" accept="image/*" className="hidden" onChange={e => handleCustomOptionImageChange(gIdx, optIdx, e.target.files[0])} />
-                                    </label>
-                                  )}
-                                </div>
-
-                                {/* Option Value */}
-                                <div className="flex-1 min-w-[130px]">
-                                  <input
-                                    value={opt.value}
-                                    onChange={e => updateCustomOption(gIdx, optIdx, 'value', e.target.value)}
-                                    placeholder="Option Value (e.g. 128GB, Pack of 3)"
-                                    className="w-full border border-gray-200 rounded-xl px-3 py-1.5 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-purple-300"
-                                  />
-                                </div>
-
-                                {/* Extra Price */}
-                                <div className="flex items-center gap-1 bg-gray-50 border border-gray-200 rounded-xl px-2 py-1.5 w-28" title="Extra price for this option">
-                                  <span className="text-[11px] font-bold text-orange-500">+৳</span>
-                                  <input
-                                    type="number"
-                                    value={opt.price_delta}
-                                    onChange={e => updateCustomOption(gIdx, optIdx, 'price_delta', e.target.value)}
-                                    placeholder="0"
-                                    className="w-full text-xs font-semibold text-gray-800 bg-transparent border-0 p-0 focus:ring-0 focus:outline-none"
-                                  />
-                                </div>
-
-                                {/* Stock */}
-                                <div className="flex items-center gap-1 bg-gray-50 border border-gray-200 rounded-xl px-2 py-1.5 w-22" title="Stock for this option">
-                                  <span className="text-[10px] text-gray-400 font-medium">Qty:</span>
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    value={opt.stock}
-                                    onChange={e => updateCustomOption(gIdx, optIdx, 'stock', e.target.value)}
-                                    placeholder="0"
-                                    className="w-full text-xs font-semibold text-gray-800 bg-transparent border-0 p-0 focus:ring-0 focus:outline-none"
-                                  />
-                                </div>
-
-                                {/* Delete */}
-                                <button
-                                  type="button"
-                                  onClick={() => removeCustomOption(gIdx, optIdx)}
-                                  className="h-8 w-8 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
-                                  title="Delete option"
-                                >
-                                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
-                                </button>
-                              </div>
+                              <VariantOptionRow
+                                key={optIdx}
+                                option={opt}
+                                placeholder="Option Value (e.g. 128GB, Pack of 3)"
+                                accentRing="focus:ring-purple-300"
+                                accentBorder="border-purple-200"
+                                onValueChange={val => updateCustomOption(gIdx, optIdx, { value: val })}
+                                onPriceChange={val => updateCustomOption(gIdx, optIdx, { price_delta: val })}
+                                onStockChange={val => updateCustomOption(gIdx, optIdx, { stock: val })}
+                                onImageChange={file => file && updateCustomOption(gIdx, optIdx, { image_file: file, image_preview: objectPreview(file) })}
+                                onRemoveImage={() => updateCustomOption(gIdx, optIdx, { image_path: '', image_file: null, image_preview: '' })}
+                                onDelete={() =>
+                                  setCustomGroups(prev =>
+                                    prev.map((g, gi) => (gi === gIdx ? { ...g, options: g.options.filter((_, oi) => oi !== optIdx) } : g))
+                                  )
+                                }
+                              />
                             ))}
                           </div>
                         </div>
                       ))}
 
-                      {/* Add Custom Group Button */}
                       <button
                         type="button"
                         onClick={addCustomGroup}
                         className="w-full py-3 border-2 border-dashed border-purple-200 hover:border-purple-400 text-purple-700 hover:bg-purple-50/50 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer bg-white"
                       >
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 5v14M5 12h14"/></svg>
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                          <path d="M12 5v14M5 12h14" />
+                        </svg>
                         + Add Custom Variant Type (যেমন: Storage, Pack, Material, Flavour)
                       </button>
                     </div>
@@ -871,30 +953,74 @@ export default function ProductForm({ product, categories, suppliers = [], assig
               </div>
 
               {/* 3. Product Gallery Images */}
-              <FormSection title="Product Gallery Images">
+              <FormSection
+                title="Product Gallery Images"
+                subtitle={`${totalImagesCount} / 20 image(s) attached`}
+                action={
+                  queuedImages.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQueuedImages([]);
+                        setData('images', []);
+                      }}
+                      className="text-xs font-medium text-red-600 hover:underline"
+                    >
+                      Clear new picks
+                    </button>
+                  )
+                }
+              >
                 {(product.images || []).length > 0 && (
                   <div className="flex flex-wrap gap-3 mb-4">
                     {product.images.map(img => (
                       <div key={img.id} className="relative group">
                         <img src={img.path.startsWith('http') ? img.path : `/${img.path}`} alt="" className="h-20 w-20 rounded-xl object-cover border border-gray-100" />
                         {img.is_primary && <span className="absolute top-1 left-1 bg-orange-500 text-white text-[9px] font-bold px-1.5 py-0.5 rounded">Primary</span>}
-                        <button type="button" onClick={() => handleDeleteImage(img.id)}
-                          className="absolute top-1 right-1 h-5 w-5 bg-red-500 text-white rounded-full hidden group-hover:flex items-center justify-center text-xs cursor-pointer"><svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12"/></svg></button>
+                        {canDelete && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteImage(img.id)}
+                            aria-label="Remove existing image"
+                            className="absolute top-1 right-1 h-5 w-5 bg-red-500 text-white rounded-full flex sm:hidden sm:group-hover:flex items-center justify-center text-xs cursor-pointer"
+                          >
+                            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                            </svg>
+                          </button>
+                        )}
                       </div>
                     ))}
                   </div>
                 )}
                 <label className="flex items-center gap-3 p-4 border-2 border-dashed border-gray-200 rounded-xl hover:border-orange-300 cursor-pointer transition-colors">
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" strokeWidth="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>
-                  <span className="text-sm text-gray-500">Click to upload product gallery images (multiple)</span>
-                  <input type="file" multiple accept="image/*" className="hidden" onChange={e => setData('images', e.target.files)} />
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" strokeWidth="2">
+                    <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12" />
+                  </svg>
+                  <span className="text-sm text-gray-500">Click to select product gallery images (appends up to 20)</span>
+                  <input type="file" multiple accept="image/*" className="hidden" onChange={e => appendGalleryFiles(e.target.files)} />
                 </label>
-                {data.images && data.images.length > 0 && (
-                  <div className="flex flex-wrap gap-2 mt-3">
-                    {Array.from(data.images).map((file, i) => (
-                      <div key={i} className="text-xs font-medium bg-orange-50 text-orange-600 px-2.5 py-1.5 rounded-lg border border-orange-100 flex items-center gap-1.5 shadow-sm">
-                        <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-                        {file.name}
+                {queuedImages.length > 0 && (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-3">
+                    {queuedImages.map((item, i) => (
+                      <div key={i} className="relative rounded-xl border border-orange-100 bg-orange-50/40 p-2 flex items-center gap-2">
+                        {item.preview ? (
+                          <img src={item.preview} alt="" className="h-10 w-10 rounded-lg object-cover border border-orange-100 shrink-0" />
+                        ) : (
+                          <div className="h-10 w-10 rounded-lg bg-orange-100 shrink-0" />
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[11px] font-medium text-gray-700 truncate">{item.name}</p>
+                          <p className="text-[10px] text-gray-400">{Math.max(1, Math.round((item.size || 0) / 1024))} KB</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => removeQueuedImage(i)}
+                          aria-label={`Remove ${item.name}`}
+                          className="h-6 w-6 rounded-full text-gray-400 hover:bg-red-50 hover:text-red-600 flex items-center justify-center shrink-0"
+                        >
+                          ×
+                        </button>
                       </div>
                     ))}
                   </div>
@@ -908,106 +1034,203 @@ export default function ProductForm({ product, categories, suppliers = [], assig
                 </p>
                 <div className="space-y-2.5">
                   {specs.map((s, i) => (
-                    <div key={i} className="flex gap-2 items-center">
+                    <div key={i} className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2 items-center">
                       <input
                         value={s.label}
                         onChange={e => updateSpec(i, 'label', e.target.value)}
                         placeholder="Label (e.g. Material, Warranty, Origin)"
-                        className="flex-1 border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-300"
+                        className="border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-300"
                       />
                       <input
                         value={s.value}
                         onChange={e => updateSpec(i, 'value', e.target.value)}
                         placeholder="Value (e.g. 100% Cotton, 1 Year, China)"
-                        className="flex-1 border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-300"
+                        className="border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-300"
                       />
                       <button
                         type="button"
                         onClick={() => removeSpec(i)}
-                        className="h-8 w-8 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                        className="h-8 w-8 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center transition-colors justify-self-end cursor-pointer"
                         title="Remove specification"
                       >
-                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                        </svg>
                       </button>
                     </div>
                   ))}
                   <button type="button" onClick={addSpec} className="text-sm text-orange-500 hover:text-orange-600 font-medium flex items-center gap-1 cursor-pointer pt-1">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 5v14M5 12h14"/></svg>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <path d="M12 5v14M5 12h14" />
+                    </svg>
                     Add Specification
                   </button>
                 </div>
               </FormSection>
 
               {/* 5. SEO */}
-              <FormSection title="SEO Meta Tags">
+              <FormSection
+                title="SEO Meta Tags"
+                action={
+                  <button type="button" onClick={autoFillSeo} className="rounded-lg border border-orange-200 bg-orange-50 px-3 py-1.5 text-xs font-semibold text-orange-700 hover:bg-orange-100">
+                    Auto-fill SEO
+                  </button>
+                }
+              >
                 <div className="space-y-4">
-                  <Field label="Meta Title" error={errors.meta_title}><input value={data.meta_title} onChange={e => setData('meta_title', e.target.value)} className={inputClass} placeholder="Custom SEO Title" /></Field>
-                  <Field label="Meta Description" error={errors.meta_description}><textarea value={data.meta_description} onChange={e => setData('meta_description', e.target.value)} rows={2} className={inputClass} placeholder="SEO summary for search engines" /></Field>
-                  <Field label="Meta Keywords" error={errors.meta_keywords}><input value={data.meta_keywords} onChange={e => setData('meta_keywords', e.target.value)} className={inputClass} placeholder="comma-separated keywords" /></Field>
+                  <Field label="Meta Title" error={errors.meta_title} hint={`${(data.meta_title || '').length} / 60 recommended`}>
+                    <input value={data.meta_title} onChange={e => setData('meta_title', e.target.value)} className={inputClass} placeholder="Custom SEO Title" />
+                  </Field>
+                  <Field label="Meta Description" error={errors.meta_description} hint={`${(data.meta_description || '').length} / 160 recommended`}>
+                    <textarea value={data.meta_description} onChange={e => setData('meta_description', e.target.value)} rows={2} className={inputClass} placeholder="SEO summary for search engines" />
+                  </Field>
+                  <Field label="Meta Keywords" error={errors.meta_keywords}>
+                    <input value={data.meta_keywords} onChange={e => setData('meta_keywords', e.target.value)} className={inputClass} placeholder="comma-separated keywords" />
+                  </Field>
+                  <div className="rounded-xl border border-gray-100 bg-gray-50/70 p-3 text-xs space-y-1">
+                    <p className="text-[10px] uppercase tracking-wider text-gray-400 font-semibold">Search snippet preview</p>
+                    <p className="text-sm font-medium text-blue-700 truncate">{data.meta_title || data.name || 'Product title preview'}</p>
+                    <p className="text-gray-600 line-clamp-2">{data.meta_description || stripHtml(data.short_description) || 'Add a meta description to control search engine snippets.'}</p>
+                  </div>
                 </div>
               </FormSection>
             </div>
 
             {/* Right sidebar */}
-            <div className="space-y-5">
-              {/* Status */}
-              <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
-                <h3 className="font-semibold text-gray-900 mb-4 pb-3 border-b border-gray-50">Visibility</h3>
-                <div className="space-y-3">
-                  {[
-                    { key: 'is_published', label: 'Published (visible on store)' },
-                    { key: 'is_featured', label: 'Featured / Trending' },
-                    { key: 'is_new_arrival', label: 'New Arrival' },
-                    { key: 'is_best_seller', label: 'Best Seller' },
-                    { key: 'is_flash_sale', label: 'Flash Sale' },
-                  ].map(({ key, label }) => (
-                    <label key={key} className="flex items-center gap-3 cursor-pointer">
-                      <input type="checkbox" checked={!!data[key]} onChange={e => setData(key, e.target.checked)} className={checkboxClass} />
-                      <span className="text-sm text-gray-700">{label}</span>
-                    </label>
+            <div className="space-y-5 lg:sticky lg:top-6 self-start">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-1 gap-5">
+                {/* Status */}
+                <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
+                  <h3 className="font-semibold text-gray-900 mb-4 pb-3 border-b border-gray-50">Visibility</h3>
+                  <div className="space-y-3">
+                    {[
+                      { key: 'is_published', label: 'Published (visible on store)' },
+                      { key: 'is_featured', label: 'Featured / Trending' },
+                      { key: 'is_new_arrival', label: 'New Arrival' },
+                      { key: 'is_best_seller', label: 'Best Seller' },
+                      { key: 'is_flash_sale', label: 'Flash Sale' },
+                    ].map(({ key, label }) => (
+                      <label key={key} className="flex items-center gap-3 cursor-pointer">
+                        <input type="checkbox" checked={!!data[key]} onChange={e => setData(key, e.target.checked)} className={checkboxClass} />
+                        <span className="text-sm text-gray-700">{label}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Shipping & Delivery */}
+                <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
+                  <h3 className="font-semibold text-gray-900 mb-4 pb-3 border-b border-gray-50 flex items-center gap-2">
+                    <svg className="w-4 h-4 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M9 17a2 2 0 11-4 0 2 2 0 014 0zM19 17a2 2 0 11-4 0 2 2 0 014 0z M13 16V6a1 1 0 00-1-1H4a1 1 0 00-1 1v10a1 1 0 001 1h1m8-1a1 1 0 01-1 1H9m4-1V8a1 1 0 011-1h2.586a1 1 0 01.707.293l3.414 3.414a1 1 0 01.293.707V16a1 1 0 01-1 1h-1m-6-1a1 1 0 001 1h1M5 17a2 2 0 104 0m-4 0a2 2 0 114 0m6 0a2 2 0 104 0m-4 0a2 2 0 114 0" />
+                    </svg>
+                    Delivery & Shipping
+                  </h3>
+                  <label className="flex items-start gap-3 cursor-pointer p-3 rounded-xl bg-emerald-50/70 border border-emerald-200/80 hover:bg-emerald-50 transition-colors">
+                    <input
+                      type="checkbox"
+                      checked={!!data.is_free_shipping}
+                      onChange={e => setData('is_free_shipping', e.target.checked)}
+                      className="h-4 w-4 accent-emerald-600 rounded mt-0.5"
+                    />
+                    <div>
+                      <span className="text-sm font-bold text-emerald-950 block">Free Home Delivery</span>
+                      <span className="text-xs text-emerald-700 block mt-0.5 leading-relaxed">
+                        টিক দিলে এই প্রোডাক্টে কোনো শিপিং চার্জ (ঢাকা / ঢাকার বাইরে) যোগ হবে না এবং ফ্রি ডেলিভারি ব্যানার দেখাবে।
+                      </span>
+                    </div>
+                  </label>
+                </div>
+              </div>
+
+              {/* Readiness Checklist */}
+              <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 space-y-2">
+                <p className="text-xs font-semibold text-gray-700">Catalog readiness</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {readiness.map(([label, ok]) => (
+                    <span
+                      key={label}
+                      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                        ok ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-500'
+                      }`}
+                    >
+                      <span>{ok ? '✓' : '·'}</span>
+                      {label}
+                    </span>
                   ))}
                 </div>
               </div>
 
-              {/* Shipping & Delivery */}
-              <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
-                <h3 className="font-semibold text-gray-900 mb-4 pb-3 border-b border-gray-50 flex items-center gap-2">
-                  <svg className="w-4 h-4 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M9 17a2 2 0 11-4 0 2 2 0 014 0zM19 17a2 2 0 11-4 0 2 2 0 014 0z M13 16V6a1 1 0 00-1-1H4a1 1 0 00-1 1v10a1 1 0 001 1h1m8-1a1 1 0 01-1 1H9m4-1V8a1 1 0 011-1h2.586a1 1 0 01.707.293l3.414 3.414a1 1 0 01.293.707V16a1 1 0 01-1 1h-1m-6-1a1 1 0 001 1h1M5 17a2 2 0 104 0m-4 0a2 2 0 114 0m6 0a2 2 0 104 0m-4 0a2 2 0 114 0" /></svg>
-                  Delivery & Shipping
-                </h3>
-                <label className="flex items-start gap-3 cursor-pointer p-3 rounded-xl bg-emerald-50/70 border border-emerald-200/80 hover:bg-emerald-50 transition-colors">
-                  <input
-                    type="checkbox"
-                    checked={!!data.is_free_shipping}
-                    onChange={e => setData('is_free_shipping', e.target.checked)}
-                    className="h-4 w-4 accent-emerald-600 rounded mt-0.5"
-                  />
-                  <div>
-                    <span className="text-sm font-bold text-emerald-950 block">Free Home Delivery</span>
-                    <span className="text-xs text-emerald-700 block mt-0.5 leading-relaxed">
-                      টিক দিলে এই প্রোডাক্টে কোনো শিপিং চার্জ (ঢাকা / ঢাকার বাইরে) যোগ হবে না এবং ফ্রি ডেলিভারি ব্যানার দেখাবে।
-                    </span>
-                  </div>
-                </label>
-              </div>
-
-              {/* Submit */}
-              <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
-                <button type="submit" disabled={processing || submitting || pricingInvalid || assignment.conflict}
-                  className="w-full py-3 bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white font-semibold rounded-xl transition-colors cursor-pointer">
-                  {processing || submitting ? 'Saving…' : (isEdit ? 'Update Product' : 'Create Product')}
+              {/* Desktop Submit */}
+              <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 space-y-2.5">
+                {pricingInvalid && (
+                  <p className="text-xs text-red-600 font-medium">Resolve pricing conflicts before saving.</p>
+                )}
+                <button
+                  type="submit"
+                  data-save-action="save"
+                  disabled={saveBlocked}
+                  className="w-full py-3 bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white font-semibold rounded-xl transition-colors cursor-pointer"
+                >
+                  {processing || submitting ? 'Saving…' : isEdit ? 'Update Product' : 'Create Product'}
                 </button>
-                {isEdit && (
-                  <button type="button" onClick={() => { window.showConfirm(`Delete "${product.name}"?`, () => router.delete(`/admin/products/${product.id}`)); }}
-                    className="w-full mt-2 py-2.5 bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 text-sm font-medium rounded-xl transition-colors cursor-pointer">
+                {!isEdit && (
+                  <button
+                    type="submit"
+                    data-save-action="save_and_new"
+                    disabled={saveBlocked}
+                    className="w-full py-2.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-sm font-semibold rounded-xl transition-colors cursor-pointer"
+                  >
+                    Create & Add Another
+                  </button>
+                )}
+                {isEdit && canDelete && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      window.showConfirm(`Delete "${product.name}"?`, () => router.delete(`/admin/products/${product.id}`));
+                    }}
+                    className="w-full py-2.5 bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 text-sm font-medium rounded-xl transition-colors cursor-pointer"
+                  >
                     Delete Product
                   </button>
                 )}
               </div>
             </div>
           </div>
+
+          {/* Sticky Mobile / Tablet Save Bar */}
+          <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-gray-200 bg-white/95 backdrop-blur px-4 py-3 flex items-center gap-2 shadow-lg">
+            <button
+              type="submit"
+              data-save-action="save"
+              disabled={saveBlocked}
+              className="flex-1 py-2.5 bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white text-sm font-semibold rounded-xl"
+            >
+              {processing || submitting ? 'Saving…' : isEdit ? 'Update' : 'Create Product'}
+            </button>
+            {!isEdit && (
+              <button
+                type="submit"
+                data-save-action="save_and_new"
+                disabled={saveBlocked}
+                className="px-3.5 py-2.5 bg-slate-900 disabled:opacity-60 text-white text-xs font-semibold rounded-xl"
+              >
+                Save & New
+              </button>
+            )}
+          </div>
         </form>
-        {addingSupplier && <QuickSupplierDialog onClose={() => setAddingSupplier(false)} onCreated={supplier => { setSupplierOptions(current => [...current.filter(item => item.id !== supplier.id), supplier]); setData('supplier_id', supplier.id); setAddingSupplier(false); }} />}
+        {addingSupplier && (
+          <QuickSupplierDialog
+            onClose={() => setAddingSupplier(false)}
+            onCreated={supplier => {
+              setSupplierOptions(current => [...current.filter(item => item.id !== supplier.id), supplier]);
+              setData('supplier_id', supplier.id);
+              setAddingSupplier(false);
+            }}
+          />
+        )}
       </AdminLayout>
     </>
   );

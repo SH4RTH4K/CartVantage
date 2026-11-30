@@ -27,6 +27,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ProductController extends Controller
 {
@@ -34,48 +35,143 @@ class ProductController extends Controller
     {
         $filters = $catalog->filters($request);
         $query = $catalog->query($filters);
-        $totals = (clone $query)->selectRaw('COUNT(*) AS total, SUM(CASE WHEN is_published = 1 THEN 1 ELSE 0 END) AS published, SUM(CASE WHEN is_published = 0 THEN 1 ELSE 0 END) AS draft')->first();
+        $totals = (clone $query)->selectRaw(
+            "COUNT(*) AS total,
+            SUM(CASE WHEN is_published = 1 THEN 1 ELSE 0 END) AS published,
+            SUM(CASE WHEN is_published = 0 THEN 1 ELSE 0 END) AS draft,
+            SUM(CASE WHEN (stock_quantity + sourced_stock_quantity) = 0 THEN 1 ELSE 0 END) AS out_of_stock,
+            SUM(CASE WHEN sale_price IS NOT NULL AND sale_price < regular_price THEN 1 ELSE 0 END) AS on_sale,
+            SUM(CASE WHEN COALESCE(TRIM(meta_title), '') = '' OR COALESCE(TRIM(meta_description), '') = '' THEN 1 ELSE 0 END) AS missing_seo"
+        )->first();
         $catalog->visibility($query, $filters['status']);
         $catalog->sort($query, $filters);
 
+        $pricingService = app(ProductPricingService::class);
+
         return Inertia::render('Admin/Products/Index', [
-            'products' => $query->with('category', 'images', 'supplier:id,name,supplier_code', 'supplierLinks.supplierProduct.supplier')->withCount('variants')
-                ->paginate($filters['per_page'])->appends($catalog->parameters($filters))->through(fn ($product) => [
-                    'id' => $product->id, 'name' => $product->name, 'sku' => $product->sku, 'brand' => $product->brand,
-                    'url_key' => $product->url_key, 'is_published' => $product->is_published,
-                    'price' => $product->sale_price ?? $product->regular_price, 'regular_price' => $product->regular_price, 'sale_price' => $product->sale_price,
-                    ...app(ProductPricingService::class)->inventoryDetails($product),
-                    'stock_quantity' => (int) $product->stock_quantity,
-                    'supplier_stock_quantity' => $product->source_type === 'dropshipping' || $product->supplierLinks->contains('product_created_by_integration', true) ? (int) $product->stock_quantity : null,
-                    'local_stock_quantity' => ($product->source_type === 'dropshipping' || $product->supplierLinks->contains('product_created_by_integration', true) ? 0 : (int) $product->stock_quantity) + (int) $product->sourced_stock_quantity,
-                    ...$product->only(['allow_backorder', 'sourced_stock_quantity', 'available_stock_quantity', 'can_order', 'availability_label', 'hide_stock_quantity']),
-                    'has_variants' => $product->variants_count > 0,
-                    'variants_count' => (int) $product->variants_count, 'image_url' => $product->imageUrl(),
-                    'category' => $product->category ? ['name' => $product->category->name] : null,
-                    'supplier' => $product->supplier?->name ?: $product->supplierLinks->first()?->supplierProduct?->supplier?->name,
-                    'supplier_code' => $product->supplierLinks->first()?->supplierProduct?->product_code ?: $product->supplierLinks->first()?->supplierProduct?->supplier_product_id,
-                    'supplier_product_id' => $product->supplierLinks->first()?->supplierProduct?->supplier_product_id,
-                    'supplier_account_code' => $product->supplier?->supplier_code ?: $product->supplierLinks->first()?->supplierProduct?->supplier?->supplier_code,
-                    'source_type' => $product->source_type ?: ($product->supplierLinks->isNotEmpty() ? 'dropshipping' : 'manual'),
-                    'updated_at' => $product->updated_at?->setTimezone('Asia/Dhaka')->format('d M Y, h:i A'),
-                ]),
+            'products' => $query->with('category', 'images', 'supplier:id,name,supplier_code', 'supplierLinks.supplierProduct.supplier')->withCount(['variants', 'images'])
+                ->paginate($filters['per_page'])->appends($catalog->parameters($filters))->through(fn (Product $product) => $this->serializeIndexRow($product, $pricingService)),
             'categories' => app(CategoryHierarchyService::class)->options(),
             'suppliers' => DropshipSupplier::orderBy('name')->get(['id', 'name']),
             'filters' => $filters, 'q' => $filters['q'], 'category' => $filters['category'], 'status' => $filters['status'],
-            'summary' => ['all' => (int) $totals->total, 'published' => (int) $totals->published, 'draft' => (int) $totals->draft],
+            'summary' => [
+                'all' => (int) $totals->total,
+                'published' => (int) $totals->published,
+                'draft' => (int) $totals->draft,
+                'out_of_stock' => (int) $totals->out_of_stock,
+                'on_sale' => (int) $totals->on_sale,
+                'missing_seo' => (int) $totals->missing_seo,
+            ],
             'canAdd' => $request->user()->hasPermission('products.add'),
             'canEdit' => $request->user()->hasPermission('products.edit'), 'canDelete' => $request->user()->hasPermission('products.delete'),
+            'canExport' => $request->user()->hasPermission('products.view'),
+            'canViewInventory' => $request->user()->hasPermission('inventory.view'),
+            'canViewSeo' => $request->user()->hasPermission('seo_completion.view'),
         ]);
+    }
+
+    public function export(IndexProductRequest $request, ProductCatalogService $catalog): StreamedResponse
+    {
+        $filters = $catalog->filters($request);
+        $query = $catalog->query($filters);
+        $catalog->visibility($query, $filters['status']);
+        $catalog->sort($query, $filters);
+        $query->with('category', 'supplier:id,name,supplier_code', 'supplierLinks.supplierProduct.supplier')->withCount(['variants', 'images']);
+
+        return response()->streamDownload(function () use ($query) {
+            $output = fopen('php://output', 'w');
+            fwrite($output, "\xEF\xBB\xBF");
+            fputcsv($output, ['ID', 'SKU', 'Name', 'Category', 'Brand', 'Type', 'Regular Price', 'Sale Price', 'Discount %', 'Stock', 'Sourced Stock', 'Available Stock', 'Sourcing Enabled', 'Visibility', 'Featured', 'Flash Sale', 'Free Shipping', 'Supplier', 'Source Type', 'Images Count', 'SEO Complete', 'Storefront URL', 'Updated (Dhaka)'], ',', '"', '');
+
+            foreach ($query->lazy(200) as $product) {
+                $supplier = $product->supplier?->name ?: $product->supplierLinks->first()?->supplierProduct?->supplier?->name;
+                $hasSeo = trim((string) $product->meta_title) !== '' && trim((string) $product->meta_description) !== '';
+                $values = [
+                    $product->id,
+                    $product->sku,
+                    $product->name,
+                    $product->category?->name ?? 'Uncategorized',
+                    $product->brand,
+                    $product->variants_count > 0 ? 'Variable' : 'Simple',
+                    $product->regular_price,
+                    $product->sale_price,
+                    $product->discount_percent > 0 ? $product->discount_percent.'%' : '',
+                    (int) $product->stock_quantity,
+                    (int) $product->sourced_stock_quantity,
+                    (int) $product->available_stock_quantity,
+                    $product->allow_backorder ? 'Yes' : 'No',
+                    $product->is_published ? 'Published' : 'Draft',
+                    $product->is_featured ? 'Yes' : 'No',
+                    $product->is_flash_sale ? 'Yes' : 'No',
+                    $product->is_free_shipping ? 'Yes' : 'No',
+                    $supplier,
+                    $product->source_type ?: ($product->supplierLinks->isNotEmpty() ? 'dropshipping' : 'manual'),
+                    (int) $product->images_count,
+                    $hasSeo ? 'Yes' : 'Missing',
+                    url('/product/'.$product->url_key),
+                    $product->updated_at?->setTimezone('Asia/Dhaka')->format('d M Y, h:i A'),
+                ];
+                fputcsv($output, array_map(fn ($value) => is_string($value) && preg_match('/^[=+@\-\t\r]/', $value) ? "'".$value : $value, $values), ',', '"', '');
+            }
+            fclose($output);
+        }, 'products-'.now('Asia/Dhaka')->format('Y-m-d').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8', 'Cache-Control' => 'private, no-store']);
     }
 
     public function create(Request $request)
     {
+        $payload = [
+            'is_published' => true, 'regular_price' => 0, 'stock_quantity' => 0,
+            'allow_backorder' => false, 'sourced_stock_quantity' => 0,
+            'specifications' => [], 'variants' => [], 'images' => [],
+        ];
+
+        $isDuplicate = false;
+        $duplicateId = $request->integer('duplicate');
+        if ($duplicateId > 0) {
+            $source = Product::with('variants')->find($duplicateId);
+            if ($source) {
+                $isDuplicate = true;
+                [$variants, $customGroups] = $this->variantGroups($source, true);
+                $payload = array_merge(
+                    $source->only([
+                        'category_id', 'brand', 'short_description', 'description',
+                        'regular_price', 'sale_price', 'selling_price', 'minimum_price', 'maximum_price',
+                        'enforce_minimum_price', 'enforce_maximum_price', 'protect_minimum_price',
+                        'unit', 'allow_backorder', 'is_featured', 'is_new_arrival', 'is_best_seller',
+                        'is_free_shipping', 'meta_title', 'meta_description', 'meta_keywords',
+                    ]),
+                    [
+                        'name' => $source->name.' (Copy)',
+                        'slug' => '',
+                        'sku' => '',
+                        'supplier_id' => $source->source_type === 'manual' ? $source->supplier_id : '',
+                        'source_type' => 'manual',
+                        'pricing_mode' => 'manual',
+                        'is_published' => false,
+                        'is_flash_sale' => false,
+                        'stock_quantity' => 0,
+                        'sourced_stock_quantity' => 0,
+                        'specifications' => $source->specifications ?? [],
+                        'variants' => $variants,
+                        'custom_variant_groups' => $customGroups,
+                        'images' => [],
+                    ]
+                );
+            }
+        } elseif ($request->integer('category') > 0 && \App\Models\Category::whereKey($request->integer('category'))->exists()) {
+            $payload['category_id'] = $request->integer('category');
+        }
+
         return Inertia::render('Admin/Products/Form', [
-            'product' => ['is_published' => true, 'regular_price' => 0, 'stock_quantity' => 0, 'allow_backorder' => false, 'sourced_stock_quantity' => 0, 'specifications' => [], 'variants' => [], 'images' => []],
+            'product' => $payload,
             'categories' => app(CategoryHierarchyService::class)->options(),
             'suppliers' => $this->supplierOptions(),
             'canManageSuppliers' => $request->user()->hasPermission('suppliers.add'),
             'canViewSuppliers' => $request->user()->hasPermission('suppliers.view'),
+            'canDelete' => false,
+            'canConfigureSku' => $request->user()->hasPermission('sku_configuration.view'),
+            'skuConfig' => $this->skuConfigSummary(),
+            'isDuplicate' => $isDuplicate,
             'returnTo' => ProductCatalogService::returnUrl($request->input('return_to')),
         ]);
     }
@@ -105,40 +201,24 @@ class ProductController extends Controller
             return $product;
         });
 
-        return redirect()->route('admin.products.edit', ['product' => $product->id, ...($request->filled('return_to') ? ['return_to' => ProductCatalogService::returnUrl($request->input('return_to'))] : [])])->with('status', 'Product created.');
+        $returnTo = ProductCatalogService::returnUrl($request->input('return_to'));
+        if ($request->input('save_action') === 'save_and_new') {
+            return redirect()->route('admin.products.create', $request->filled('return_to') ? ['return_to' => $returnTo] : [])
+                ->with('status', "Product \"{$product->name}\" created. Ready to add the next product.");
+        }
+
+        if (! $request->user()->hasPermission('products.edit')) {
+            return redirect($returnTo)->with('status', "Product \"{$product->name}\" created.");
+        }
+
+        return redirect()->route('admin.products.edit', ['product' => $product->id, ...($request->filled('return_to') ? ['return_to' => $returnTo] : [])])->with('status', 'Product created.');
     }
 
     public function edit(Request $request, Product $product)
     {
         $product->load('images', 'variants', 'supplier:id,name,key,supplier_code,supplier_type,is_active', 'supplierLinks.supplierProduct.supplier:id,name,key');
         $assignment = $this->assignmentContext($product);
-
-        // Group variants
-        $variants = $product->variants->map(fn ($v) => [
-            'id' => $v->id,
-            'type' => $v->type,
-            'value' => $v->value,
-            'color_code' => $v->color_code,
-            'price_delta' => $v->price_delta,
-            'stock' => $v->stock,
-            'image_path' => $v->image_path,
-        ])->values();
-
-        // Custom variant groups (any type other than Size, Color, Weight)
-        $customGroups = $product->variants
-            ->whereNotIn('type', ['Size', 'Color', 'Weight'])
-            ->groupBy('type')
-            ->map(fn ($items, $type) => [
-                'name' => $type,
-                'options' => $items->map(fn ($v) => [
-                    'id' => $v->id,
-                    'value' => $v->value,
-                    'price_delta' => $v->price_delta,
-                    'stock' => $v->stock,
-                    'image_path' => $v->image_path,
-                ])->values(),
-            ])
-            ->values();
+        [$variants, $customGroups] = $this->variantGroups($product);
 
         return Inertia::render('Admin/Products/Form', [
             'product' => array_merge($product->toArray(), [
@@ -155,6 +235,10 @@ class ProductController extends Controller
             'assignment' => $assignment,
             'canManageSuppliers' => $request->user()->hasPermission('suppliers.add'),
             'canViewSuppliers' => $request->user()->hasPermission('suppliers.view'),
+            'canDelete' => $request->user()->hasPermission('products.delete'),
+            'canConfigureSku' => $request->user()->hasPermission('sku_configuration.view'),
+            'skuConfig' => $this->skuConfigSummary(),
+            'isDuplicate' => false,
             'pricing' => app(ProductPricingService::class)->context($product),
             'returnTo' => ProductCatalogService::returnUrl($request->input('return_to')),
         ]);
@@ -251,20 +335,24 @@ class ProductController extends Controller
         $ids = $data['ids'];
         $count = count($ids);
 
-        if ($data['bulk_action'] === 'activate') {
-            Product::whereIn('id', $ids)->update(['is_published' => true]);
+        $toggles = [
+            'activate' => ['is_published', true, "{$count} product(s) set to Active."],
+            'deactivate' => ['is_published', false, "{$count} product(s) set to Inactive."],
+            'enable_sourcing' => ['allow_backorder', true, "Source-on-order enabled for {$count} product(s). Actual inventory is unchanged."],
+            'disable_sourcing' => ['allow_backorder', false, "Source-on-order disabled for {$count} product(s). Actual inventory is unchanged."],
+            'feature' => ['is_featured', true, "{$count} product(s) marked as Featured."],
+            'unfeature' => ['is_featured', false, "{$count} product(s) removed from Featured."],
+            'free_shipping_on' => ['is_free_shipping', true, "Free shipping enabled for {$count} product(s)."],
+            'free_shipping_off' => ['is_free_shipping', false, "Free shipping disabled for {$count} product(s)."],
+        ];
+
+        if (isset($toggles[$data['bulk_action']])) {
+            [$column, $value, $message] = $toggles[$data['bulk_action']];
+            Product::whereIn('id', $ids)->update([$column => $value]);
             app(SitemapService::class)->invalidate();
             app(StorefrontPageCache::class)->invalidate();
 
-            return back()->with('status', "{$count} product(s) set to Active.");
-        }
-
-        if ($data['bulk_action'] === 'deactivate') {
-            Product::whereIn('id', $ids)->update(['is_published' => false]);
-            app(SitemapService::class)->invalidate();
-            app(StorefrontPageCache::class)->invalidate();
-
-            return back()->with('status', "{$count} product(s) set to Inactive.");
+            return back()->with('status', $message);
         }
 
         if ($data['bulk_action'] === 'move_category') {
@@ -272,17 +360,6 @@ class ProductController extends Controller
             app(StorefrontPageCache::class)->invalidate();
 
             return back()->with('status', "{$count} product(s) moved to the selected category.");
-        }
-
-        if (in_array($data['bulk_action'], ['enable_sourcing', 'disable_sourcing'], true)) {
-            $enabled = $data['bulk_action'] === 'enable_sourcing';
-            Product::whereIn('id', $ids)->update(['allow_backorder' => $enabled]);
-            app(SitemapService::class)->invalidate();
-            app(StorefrontPageCache::class)->invalidate();
-
-            return back()->with('status', $enabled
-                ? "Source-on-order enabled for {$count} product(s). Actual inventory is unchanged."
-                : "Source-on-order disabled for {$count} product(s). Actual inventory is unchanged.");
         }
 
         abort_unless($data['bulk_action'] === 'delete', 422);
@@ -309,12 +386,69 @@ class ProductController extends Controller
     }
 
     /* ------------------------------------------------------------------ */
+    /** Serialize a product row for the admin catalog list. */
+    private function serializeIndexRow(Product $product, ProductPricingService $pricingService): array
+    {
+        $isDropship = $product->source_type === 'dropshipping' || $product->supplierLinks->contains('product_created_by_integration', true);
+
+        return [
+            'id' => $product->id, 'name' => $product->name, 'sku' => $product->sku, 'brand' => $product->brand,
+            'url_key' => $product->url_key, 'is_published' => $product->is_published,
+            'price' => $product->sale_price ?? $product->regular_price, 'regular_price' => $product->regular_price, 'sale_price' => $product->sale_price,
+            'discount_percent' => $product->discount_percent,
+            ...$pricingService->inventoryDetails($product),
+            'stock_quantity' => (int) $product->stock_quantity,
+            'supplier_stock_quantity' => $isDropship ? (int) $product->stock_quantity : null,
+            'local_stock_quantity' => ($isDropship ? 0 : (int) $product->stock_quantity) + (int) $product->sourced_stock_quantity,
+            ...$product->only(['allow_backorder', 'sourced_stock_quantity', 'available_stock_quantity', 'can_order', 'availability_label', 'hide_stock_quantity', 'is_featured', 'is_new_arrival', 'is_best_seller', 'is_flash_sale', 'is_free_shipping']),
+            'has_variants' => $product->variants_count > 0,
+            'variants_count' => (int) $product->variants_count,
+            'images_count' => (int) $product->images_count,
+            'has_seo' => trim((string) $product->meta_title) !== '' && trim((string) $product->meta_description) !== '',
+            'image_url' => $product->imageUrl(),
+            'category' => $product->category ? ['name' => $product->category->name] : null,
+            'supplier' => $product->supplier?->name ?: $product->supplierLinks->first()?->supplierProduct?->supplier?->name,
+            'supplier_code' => $product->supplierLinks->first()?->supplierProduct?->product_code ?: $product->supplierLinks->first()?->supplierProduct?->supplier_product_id,
+            'supplier_product_id' => $product->supplierLinks->first()?->supplierProduct?->supplier_product_id,
+            'supplier_account_code' => $product->supplier?->supplier_code ?: $product->supplierLinks->first()?->supplierProduct?->supplier?->supplier_code,
+            'source_type' => $product->source_type ?: ($product->supplierLinks->isNotEmpty() ? 'dropshipping' : 'manual'),
+            'updated_at' => $product->updated_at?->setTimezone('Asia/Dhaka')->format('d M Y, h:i A'),
+        ];
+    }
+
+    /** Extract standard and custom variant payloads for product edit or duplication forms. */
+    private function variantGroups(Product $product, bool $forDuplicate = false): array
+    {
+        $mapOption = fn ($v) => [
+            'id' => $forDuplicate ? null : $v->id,
+            'type' => $v->type,
+            'value' => $v->value,
+            'color_code' => $v->color_code,
+            'price_delta' => $v->price_delta,
+            'stock' => $forDuplicate ? 0 : $v->stock,
+            'image_path' => $forDuplicate ? '' : $v->image_path,
+        ];
+
+        $variants = $product->variants->map($mapOption)->values();
+        $customGroups = $product->variants
+            ->whereNotIn('type', ['Size', 'Color', 'Weight'])
+            ->groupBy('type')
+            ->map(fn ($items, $type) => [
+                'name' => $type,
+                'options' => $items->map($mapOption)->values(),
+            ])
+            ->values();
+
+        return [$variants, $customGroups];
+    }
+
     private function sanitizeProductData(array $data, ?Request $request = null, ?Product $product = null): array
     {
         $isVariable = ($data['product_type'] ?? '') === 'variable';
 
         unset(
             $data['product_type'],
+            $data['save_action'],
             $data['spec_labels'],
             $data['spec_values'],
             $data['size_variants'],
@@ -457,143 +591,73 @@ class ProductController extends Controller
         }
     }
 
+    private function skuConfigSummary(): array
+    {
+        $config = app(SkuConfigurationService::class)->config();
+
+        return [
+            'enabled' => (bool) ($config['enabled'] ?? false),
+            'components' => $config['components'] ?? [],
+            'separator' => $config['separator'] ?? '-',
+            'case' => $config['case'] ?? 'upper',
+        ];
+    }
+
     private function syncVariants(Product $product, Request $request): void
     {
         // Always replace from the structured variant editor (empty = clear all options).
         $product->variants()->delete();
 
-        // If simple product selected, do not create variants
         if ($request->input('product_type') === 'simple') {
             return;
         }
 
         $pos = 0;
 
-        // 1. Color Variants
-        $colors = collect($request->input('color_variants', []));
-        foreach ($colors as $i => $row) {
-            $val = trim((string) ($row['value'] ?? ''));
-            if ($val === '') {
-                continue;
+        foreach (['Color' => 'color_variants', 'Size' => 'size_variants', 'Weight' => 'weight_variants'] as $type => $field) {
+            foreach (collect($request->input($field, [])) as $i => $row) {
+                $this->storeVariantRow($product, $type, (array) $row, strtolower($type).'_'.$i, $pos, $type === 'Color');
             }
-
-            $imagePath = ! empty($row['image_path']) ? trim((string) $row['image_path']) : null;
-            if (! empty($row['image_b64'])) {
-                $name = (string) ($row['image_name'] ?? ('color_'.$i.'.jpg'));
-                $decoded = PublicUploader::decodeBase64Payload((string) $row['image_b64'], $name, 'variant_image');
-                if ($decoded) {
-                    $imagePath = PublicUploader::storeBytes($decoded[0], 'products/variants', $decoded[1], 'variant_image');
-                }
-            }
-
-            $colorCode = ! empty($row['color_code']) ? trim((string) $row['color_code']) : null;
-
-            ProductVariant::create([
-                'product_id' => $product->id,
-                'type' => 'Color',
-                'value' => $val,
-                'color_code' => $colorCode,
-                'price_delta' => (float) ($row['price_delta'] ?? 0),
-                'stock' => max(0, (int) ($row['stock'] ?? 0)),
-                'image_path' => $imagePath,
-                'position' => $pos++,
-            ]);
         }
 
-        // 2. Size Variants
-        $sizes = collect($request->input('size_variants', []));
-        foreach ($sizes as $i => $row) {
-            $val = trim((string) ($row['value'] ?? ''));
-            if ($val === '') {
-                continue;
-            }
-
-            $imagePath = ! empty($row['image_path']) ? trim((string) $row['image_path']) : null;
-            if (! empty($row['image_b64'])) {
-                $name = (string) ($row['image_name'] ?? ('size_'.$i.'.jpg'));
-                $decoded = PublicUploader::decodeBase64Payload((string) $row['image_b64'], $name, 'variant_image');
-                if ($decoded) {
-                    $imagePath = PublicUploader::storeBytes($decoded[0], 'products/variants', $decoded[1], 'variant_image');
-                }
-            }
-
-            ProductVariant::create([
-                'product_id' => $product->id,
-                'type' => 'Size',
-                'value' => $val,
-                'color_code' => null,
-                'price_delta' => (float) ($row['price_delta'] ?? 0),
-                'stock' => max(0, (int) ($row['stock'] ?? 0)),
-                'image_path' => $imagePath,
-                'position' => $pos++,
-            ]);
-        }
-
-        // 3. Weight / Legacy Variants
-        $weights = collect($request->input('weight_variants', []));
-        foreach ($weights as $i => $row) {
-            $val = trim((string) ($row['value'] ?? ''));
-            if ($val === '') {
-                continue;
-            }
-
-            $imagePath = ! empty($row['image_path']) ? trim((string) $row['image_path']) : null;
-            if (! empty($row['image_b64'])) {
-                $name = (string) ($row['image_name'] ?? ('weight_'.$i.'.jpg'));
-                $decoded = PublicUploader::decodeBase64Payload((string) $row['image_b64'], $name, 'variant_image');
-                if ($decoded) {
-                    $imagePath = PublicUploader::storeBytes($decoded[0], 'products/variants', $decoded[1], 'variant_image');
-                }
-            }
-
-            ProductVariant::create([
-                'product_id' => $product->id,
-                'type' => 'Weight',
-                'value' => $val,
-                'color_code' => null,
-                'price_delta' => (float) ($row['price_delta'] ?? 0),
-                'stock' => max(0, (int) ($row['stock'] ?? 0)),
-                'image_path' => $imagePath,
-                'position' => $pos++,
-            ]);
-        }
-
-        // 4. Custom Variant Groups (e.g. Storage, Edition, Pack, Material, etc.)
-        $customGroups = collect($request->input('custom_variant_groups', []));
-        foreach ($customGroups as $gIndex => $group) {
+        foreach (collect($request->input('custom_variant_groups', [])) as $gIndex => $group) {
             $groupName = trim((string) ($group['name'] ?? ''));
             if ($groupName === '') {
                 continue;
             }
 
-            $options = collect($group['options'] ?? []);
-            foreach ($options as $optIndex => $opt) {
-                $val = trim((string) ($opt['value'] ?? ''));
-                if ($val === '') {
-                    continue;
-                }
-
-                $imagePath = ! empty($opt['image_path']) ? trim((string) $opt['image_path']) : null;
-                if (! empty($opt['image_b64'])) {
-                    $name = (string) ($opt['image_name'] ?? ("custom_{$gIndex}_{$optIndex}.jpg"));
-                    $decoded = PublicUploader::decodeBase64Payload((string) $opt['image_b64'], $name, 'variant_image');
-                    if ($decoded) {
-                        $imagePath = PublicUploader::storeBytes($decoded[0], 'products/variants', $decoded[1], 'variant_image');
-                    }
-                }
-
-                ProductVariant::create([
-                    'product_id' => $product->id,
-                    'type' => $groupName,
-                    'value' => $val,
-                    'color_code' => null,
-                    'price_delta' => (float) ($opt['price_delta'] ?? 0),
-                    'stock' => max(0, (int) ($opt['stock'] ?? 0)),
-                    'image_path' => $imagePath,
-                    'position' => $pos++,
-                ]);
+            foreach (collect($group['options'] ?? []) as $optIndex => $opt) {
+                $this->storeVariantRow($product, $groupName, (array) $opt, "custom_{$gIndex}_{$optIndex}", $pos);
             }
         }
+    }
+
+    private function storeVariantRow(Product $product, string $type, array $row, string $fallbackPrefix, int &$position, bool $includeColor = false): void
+    {
+        $val = trim((string) ($row['value'] ?? ''));
+        if ($val === '') {
+            return;
+        }
+
+        $imagePath = ! empty($row['image_path']) ? trim((string) $row['image_path']) : null;
+        if (! empty($row['image_b64'])) {
+            $name = (string) ($row['image_name'] ?? ($fallbackPrefix.'.jpg'));
+            $decoded = PublicUploader::decodeBase64Payload((string) $row['image_b64'], $name, 'variant_image');
+            if ($decoded) {
+                $imagePath = PublicUploader::storeBytes($decoded[0], 'products/variants', $decoded[1], 'variant_image');
+            }
+        }
+
+        ProductVariant::create([
+            'product_id' => $product->id,
+            'type' => $type,
+            'value' => $val,
+            'color_code' => $includeColor && ! empty($row['color_code']) ? trim((string) $row['color_code']) : null,
+            'price_delta' => (float) ($row['price_delta'] ?? 0),
+            'stock' => max(0, (int) ($row['stock'] ?? 0)),
+            'image_path' => $imagePath,
+            'position' => $position++,
+        ]);
     }
 
     private function storeImages(Product $product, Request $request): void

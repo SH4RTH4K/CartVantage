@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Order;
+use App\Support\BdPhoneValidator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -14,13 +15,16 @@ class OrderListService
     {
         $data = $request->validate([
             'status' => ['nullable', 'string'], 'q' => ['nullable', 'string', 'max:200'],
-            'method' => ['nullable', 'string'], 'date_filter' => ['nullable', 'string'],
+            'method' => ['nullable', 'string'], 'payment_status' => ['nullable', 'string'],
+            'shipping_zone' => ['nullable', 'string'], 'date_filter' => ['nullable', 'string'],
             'from_date' => ['nullable', 'date_format:Y-m-d'],
             'to_date' => ['nullable', 'date_format:Y-m-d', Rule::when($request->filled('from_date'), ['after_or_equal:from_date'])],
             'sort' => ['nullable', 'string'], 'per_page' => ['nullable', 'integer'],
         ]);
         $status = $data['status'] ?? 'all';
         $method = $data['method'] ?? '';
+        $paymentStatus = $data['payment_status'] ?? '';
+        $shippingZone = $data['shipping_zone'] ?? '';
         $dateFilter = match ($data['date_filter'] ?? 'all') {
             '7_days' => '7days', '30_days' => '30days', 'year' => '1year', default => $data['date_filter'] ?? 'all',
         };
@@ -36,6 +40,8 @@ class OrderListService
             'status' => in_array($status, ['all', ...Order::STATUSES, 'pending_verification', 'awaiting_sourcing'], true) ? $status : 'all',
             'q' => trim($data['q'] ?? ''),
             'method' => in_array($method, Order::PAYMENT_METHODS, true) ? $method : '',
+            'payment_status' => in_array($paymentStatus, Order::PAYMENT_STATUSES, true) ? $paymentStatus : '',
+            'shipping_zone' => in_array($shippingZone, Order::SHIPPING_ZONES, true) ? $shippingZone : '',
             'date_filter' => $dateFilter,
             'from_date' => $dateFilter === 'custom' ? ($data['from_date'] ?? '') : '',
             'to_date' => $dateFilter === 'custom' ? ($data['to_date'] ?? '') : '',
@@ -51,12 +57,34 @@ class OrderListService
         if ($filters['method'] !== '') {
             $query->where('payment_method', $filters['method']);
         }
+        if (($filters['payment_status'] ?? '') !== '') {
+            $query->where('payment_status', $filters['payment_status']);
+        }
+        if (($filters['shipping_zone'] ?? '') !== '') {
+            $query->where('shipping_zone', $filters['shipping_zone']);
+        }
         if ($filters['q'] !== '') {
-            $query->where(fn ($query) => $query->where('order_number', 'like', '%'.$filters['q'].'%')
-                ->orWhere('customer_name', 'like', '%'.$filters['q'].'%')
-                ->orWhere('customer_phone', 'like', '%'.$filters['q'].'%')
-                ->orWhere('customer_email', 'like', '%'.$filters['q'].'%')
-                ->orWhere('payment_txn_id', 'like', '%'.$filters['q'].'%'));
+            $term = $filters['q'];
+            $escaped = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $term);
+            $pattern = '%'.$escaped.'%';
+            $normalizedPhone = BdPhoneValidator::isValid($term)
+                ? BdPhoneValidator::normalize($term)
+                : CustomerCrmService::normalizePhone($term);
+
+            $query->where(function (Builder $query) use ($pattern, $normalizedPhone) {
+                $query->whereRaw("order_number LIKE ? ESCAPE '!'", [$pattern])
+                    ->orWhereRaw("customer_name LIKE ? ESCAPE '!'", [$pattern])
+                    ->orWhereRaw("customer_phone LIKE ? ESCAPE '!'", [$pattern])
+                    ->orWhereRaw("customer_email LIKE ? ESCAPE '!'", [$pattern])
+                    ->orWhereRaw("payment_txn_id LIKE ? ESCAPE '!'", [$pattern])
+                    ->orWhereRaw("payment_sender_number LIKE ? ESCAPE '!'", [$pattern])
+                    ->orWhereRaw("courier_tracking_code LIKE ? ESCAPE '!'", [$pattern])
+                    ->orWhereRaw("courier_consignment_id LIKE ? ESCAPE '!'", [$pattern])
+                    ->orWhereHas('items', fn (Builder $items) => $items->whereRaw("product_name LIKE ? ESCAPE '!'", [$pattern]));
+                if ($normalizedPhone !== '') {
+                    $query->orWhere('customer_phone', $normalizedPhone);
+                }
+            });
         }
         $today = now('Asia/Dhaka')->startOfDay();
         [$from, $until] = match ($filters['date_filter']) {

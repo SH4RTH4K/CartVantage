@@ -32,6 +32,10 @@ class IndexProductRequest extends FormRequest
             'per_page' => ['nullable', 'integer'],
             'source' => ['nullable', 'string'],
             'sourcing' => ['nullable', 'string', 'in:enabled,disabled'],
+            'flag' => ['nullable', 'string'],
+            'health' => ['nullable', 'string'],
+            'min_price' => ['nullable', 'numeric', 'min:0', 'max:99999999'],
+            'max_price' => ['nullable', 'numeric', 'min:0', 'max:99999999'],
         ];
     }
 }

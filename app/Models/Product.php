@@ -150,6 +150,11 @@ class Product extends Model
         return $this->hasMany(DropshipProductLink::class);
     }
 
+    public function orderItems(): HasMany
+    {
+        return $this->hasMany(OrderItem::class);
+    }
+
     public function reviews(): HasMany
     {
         return $this->hasMany(ProductReview::class)->latest();

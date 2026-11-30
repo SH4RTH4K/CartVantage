@@ -78,14 +78,21 @@ class AdminPermissions
 
     /** Explicit mappings for non-CRUD operations. No HTTP-method guessing for execution endpoints. */
     private const OPERATIONS = [
-        'DashboardController' => ['index' => 'dashboard.view'],
-        'AnalyticsController' => ['index' => 'analytics.view'],
+        'DashboardController' => ['index' => 'dashboard.view', 'quickSearch' => 'dashboard.view'],
+        'AnalyticsController' => ['index' => 'analytics.view', 'export' => 'analytics.execute'],
+        'ProductController' => ['export' => 'products.view'],
         'InventoryController' => [
             'index' => 'inventory.view', 'adjust' => 'inventory.edit', 'updateStock' => 'inventory.edit',
             'resume' => 'inventory.execute', 'export' => 'inventory.execute',
             'history' => 'stock_history.view', 'movements' => 'stock_history.view', 'exportHistory' => 'stock_history.execute',
         ],
-        'SkuConfigurationController' => ['index' => 'sku_configuration.view', 'update' => 'sku_configuration.edit', 'preview' => 'sku_configuration.execute', 'apply' => 'sku_configuration.execute'],
+        'SkuConfigurationController' => [
+            'index' => 'sku_configuration.view',
+            'update' => 'sku_configuration.edit',
+            'preview' => 'sku_configuration.execute',
+            'apply' => 'sku_configuration.execute',
+            'runDetails' => 'sku_configuration.view',
+        ],
         'SupplierController' => ['report' => 'supplier_reports.view'],
         'CategoryController' => ['image' => 'categories.view', 'ordering' => 'menu_ordering.view', 'saveOrdering' => 'menu_ordering.edit'],
         'BannerController' => ['bulkStatus' => 'banners.edit', 'bulkPosition' => 'banners.edit', 'bulkDelete' => 'banners.delete'],

@@ -901,18 +901,38 @@ export default function OrderShow({ order, bdcourier, taxPercent = 0, canReceive
 
                   {order.payment_sender_number && (
                     <div className="flex items-center justify-between pt-2 border-t border-gray-50">
-                      <dt className="text-gray-400 text-xs">Sender Phone</dt>
+                      <dt className="text-gray-400 text-xs">
+                        {order.payment_method === 'bank'
+                          ? 'Bank / Sender Account'
+                          : order.payment_method === 'card'
+                            ? 'Card / Slip Info'
+                            : order.payment_method === 'other'
+                              ? 'Payment Channel'
+                              : 'Sender Phone'}
+                      </dt>
                       <dd className="font-mono font-bold text-gray-900 text-xs">
-                        <a href={`tel:${order.payment_sender_number}`} className="hover:text-orange-600 hover:underline">
-                          {order.payment_sender_number}
-                        </a>
+                        {['bkash', 'nagad', 'rocket'].includes(order.payment_method) ? (
+                          <a href={`tel:${order.payment_sender_number}`} className="hover:text-orange-600 hover:underline">
+                            {order.payment_sender_number}
+                          </a>
+                        ) : (
+                          order.payment_sender_number
+                        )}
                       </dd>
                     </div>
                   )}
 
                   {order.payment_txn_id && (
                     <div className="pt-2 border-t border-gray-50">
-                      <dt className="text-gray-400 text-xs mb-1">Transaction ID (TrxID)</dt>
+                      <dt className="text-gray-400 text-xs mb-1">
+                        {order.payment_method === 'card'
+                          ? 'Approval / Auth Code'
+                          : order.payment_method === 'bank'
+                            ? 'Bank Transfer / Deposit Ref'
+                            : order.payment_method === 'other'
+                              ? 'Payment Reference'
+                              : 'Transaction ID (TrxID)'}
+                      </dt>
                       <dd className="font-mono font-bold text-xs bg-amber-50 border border-amber-200 text-amber-900 px-2.5 py-1.5 rounded-lg select-all">
                         {order.payment_txn_id}
                       </dd>

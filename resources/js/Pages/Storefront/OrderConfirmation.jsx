@@ -13,13 +13,18 @@ export default function OrderConfirmationPage({ order, trackingOrder }) {
 
   const isCod = order.payment_method === 'cod';
   const isMobileBanking = ['bkash', 'nagad', 'rocket'].includes(order.payment_method);
-  
-  const paymentMethodLabel = isCod 
-    ? 'Cash on Delivery' 
-    : order.payment_method === 'bkash' ? 'bKash' 
-    : order.payment_method === 'nagad' ? 'Nagad' 
-    : order.payment_method === 'rocket' ? 'Rocket' 
-    : order.payment_method;
+
+  const methodLabels = {
+    cod: 'Cash on Delivery',
+    cash: 'Cash (Counter)',
+    card: 'Card (POS / Bank Card)',
+    bank: 'Bank Transfer',
+    bkash: 'bKash',
+    nagad: 'Nagad',
+    rocket: 'Rocket',
+    other: 'Other',
+  };
+  const paymentMethodLabel = order.payment_method_label || methodLabels[order.payment_method] || order.payment_method;
 
   const shippingZoneLabel = order.shipping_zone === 'inside_dhaka' ? 'Inside Dhaka' : 'Outside Dhaka';
   const { width, height } = useWindowSize();

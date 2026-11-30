@@ -111,14 +111,38 @@ class SkuConfigurationService
 
     public function categories(): array
     {
-        $rows = Category::orderBy('name')->get(['id', 'name', 'parent_id'])->keyBy('id');
+        $rows = Category::withCount('products')->orderBy('name')->get(['id', 'name', 'parent_id'])->keyBy('id');
         return $rows->map(function ($category) use ($rows) {
             $path = [$category->name]; $parent = $category->parent_id; $seen = [$category->id];
             while ($parent && isset($rows[$parent]) && !in_array($parent, $seen)) {
                 $seen[] = $parent; array_unshift($path, $rows[$parent]->name); $parent = $rows[$parent]->parent_id;
             }
-            return ['id' => $category->id, 'name' => $category->name, 'parent_id' => $category->parent_id, 'depth' => count($path) - 1, 'path' => implode(' / ', $path)];
+            return [
+                'id' => $category->id, 'name' => $category->name, 'parent_id' => $category->parent_id,
+                'depth' => count($path) - 1, 'path' => implode(' / ', $path),
+                'products_count' => (int) ($category->products_count ?? 0),
+            ];
         })->sortBy('path')->values()->all();
+    }
+
+    /** Collect a category and all of its descendants safely. */
+    private function descendantCategoryIds(int $rootId, array $categories): array
+    {
+        $childrenByParent = [];
+        foreach ($categories as $category) {
+            $childrenByParent[(int) ($category->parent_id ?? 0)][] = (int) $category->id;
+        }
+        $ids = [];
+        $queue = [$rootId];
+        while ($queue !== []) {
+            $current = array_shift($queue);
+            if (isset($ids[$current])) continue;
+            $ids[$current] = true;
+            foreach ($childrenByParent[$current] ?? [] as $childId) {
+                if (!isset($ids[$childId])) $queue[] = $childId;
+            }
+        }
+        return array_keys($ids);
     }
 
     private function code(Product $product, array $config, int $sequence, array $categories): string
@@ -185,13 +209,28 @@ class SkuConfigurationService
         $this->persist($config, in_array('sequence', $config['components'], true) ? $sequence + 1 : $sequence);
     }
 
-    private function plan(array $config, string $scope, string $source): array
+    private function plan(array $config, string $scope, string $source, ?int $categoryId = null, ?string $search = null): array
     {
+        $categories = Category::all(['id', 'name', 'parent_id'])->keyBy('id')->all();
         $query = Product::query()->orderBy('id');
         if ($scope === 'missing') $query->where(fn ($q) => $q->whereNull('sku')->orWhereRaw("TRIM(sku) = ''"));
         if ($source !== 'all') $query->where('source_type', $source);
+        if ($categoryId !== null) $query->whereIn('category_id', $this->descendantCategoryIds($categoryId, $categories));
+        $normalizedSearch = trim((string) $search);
+        if ($normalizedSearch !== '') {
+            $like = '%'.addcslashes(mb_strtolower($normalizedSearch), '%_\\').'%';
+            $query->where(function ($q) use ($normalizedSearch, $like) {
+                if (preg_match('/^#?(\d+)$/', $normalizedSearch, $match)) {
+                    $q->where('id', (int) $match[1]);
+                } else {
+                    $q->whereRaw('LOWER(name) LIKE ?', [$like]);
+                }
+                $q->orWhereRaw('LOWER(sku) LIKE ?', [$like])
+                    ->orWhereHas('supplier', fn ($sq) => $sq->whereRaw('LOWER(supplier_code) LIKE ?', [$like])->orWhereRaw('LOWER(name) LIKE ?', [$like]))
+                    ->orWhereHas('supplierLinks.supplierProduct', fn ($spq) => $spq->whereRaw('LOWER(product_code) LIKE ?', [$like])->orWhereRaw('LOWER(supplier_product_id) LIKE ?', [$like]));
+            });
+        }
         $products = $query->with('supplier', 'supplierLinks.supplierProduct.supplier')->get();
-        $categories = Category::all(['id', 'name', 'parent_id'])->keyBy('id')->all();
         $occupied = Product::whereNotNull('sku')->get(['id', 'sku'])->mapWithKeys(fn ($p) => [strtolower($p->sku) => $p->id])->all();
         $sequence = $this->nextSequence($config); $changes = []; $errors = [];
         foreach ($products as $product) {
@@ -211,16 +250,23 @@ class SkuConfigurationService
             } catch (\RuntimeException $e) { $errors[] = ['id' => $product->id, 'name' => $product->name, 'message' => $e->getMessage()]; }
         }
         return ['total' => $products->count(), 'changed_count' => count($changes), 'changes' => $changes, 'errors' => $errors, 'next_sequence' => $sequence,
-            'fingerprint' => hash('sha256', json_encode([$this->config(), $config, $scope, $source, $changes, $errors, $sequence, $products->map(fn ($p) => [$p->id, $p->sku, $p->category_id, $p->sku_sequence])->all()]))];
+            'fingerprint' => hash('sha256', json_encode([$this->config(), $config, $scope, $source, $categoryId, $normalizedSearch, $changes, $errors, $sequence, $products->map(fn ($p) => [$p->id, $p->sku, $p->category_id, $p->sku_sequence])->all()]))];
     }
 
-    public function preview(array $config, string $scope, string $source, User $actor): array
+    public function preview(array $config, string $scope, string $source, User $actor, ?int $categoryId = null, ?string $search = null): array
     {
-        $plan = $this->plan($config, $scope, $source);
+        $normalizedSearch = trim((string) $search);
+        $plan = $this->plan($config, $scope, $source, $categoryId, $normalizedSearch);
         $token = Str::random(48);
-        Cache::put('sku-preview:'.$token, ['actor_id' => $actor->id, 'config' => $config, 'scope' => $scope, 'source' => $source, 'fingerprint' => $plan['fingerprint']], now()->addMinutes(20));
-        return ['token' => $token, 'total' => $plan['total'], 'changed_count' => $plan['changed_count'], 'errors' => array_slice($plan['errors'], 0, 50),
-            'samples' => array_slice($plan['changes'], 0, 30), 'next_sequence' => $plan['next_sequence']];
+        Cache::put('sku-preview:'.$token, [
+            'actor_id' => $actor->id, 'config' => $config, 'scope' => $scope, 'source' => $source,
+            'category_id' => $categoryId, 'search' => $normalizedSearch, 'fingerprint' => $plan['fingerprint'],
+        ], now()->addMinutes(20));
+        return [
+            'token' => $token, 'total' => $plan['total'], 'changed_count' => $plan['changed_count'],
+            'total_errors' => count($plan['errors']), 'errors' => array_slice($plan['errors'], 0, 50),
+            'samples' => array_slice($plan['changes'], 0, 30), 'next_sequence' => $plan['next_sequence'],
+        ];
     }
 
     public function apply(string $token, User $actor): int
@@ -231,7 +277,7 @@ class SkuConfigurationService
             // Product edits/imports lock products before the configuration counter as well.
             Product::orderBy('id')->lockForUpdate()->get(['id']);
             $this->lock();
-            $plan = $this->plan($preview['config'], $preview['scope'], $preview['source']);
+            $plan = $this->plan($preview['config'], $preview['scope'], $preview['source'], $preview['category_id'] ?? null, $preview['search'] ?? null);
             if (!hash_equals($preview['fingerprint'], $plan['fingerprint'])) throw ValidationException::withMessages(['preview' => 'Products or numbering changed since preview. Preview the changes again.']);
             if ($plan['errors']) throw ValidationException::withMessages(['preview' => 'Resolve every preview error before applying.']);
             $before = $this->config();
@@ -239,7 +285,10 @@ class SkuConfigurationService
                 Product::findOrFail($row['id'])->forceFill(['sku' => $row['new_sku'], 'sku_managed' => true, 'sku_sequence' => $row['sequence']])->save();
             }
             $this->persist($preview['config'], $plan['next_sequence']);
-            $this->audit($actor, 'existing_updated', $preview['scope'].':'.$preview['source'], $before, $preview['config'], $plan['changes']);
+            $auditScope = $preview['scope'].':'.$preview['source']
+                .(($preview['category_id'] ?? null) ? ':cat-'.$preview['category_id'] : '')
+                .(($preview['search'] ?? '') !== '' ? ':filtered' : '');
+            $this->audit($actor, 'existing_updated', $auditScope, $before, $preview['config'], $plan['changes']);
             return $plan['changed_count'];
         }, 3);
         Cache::forget('sku-preview:'.$token);

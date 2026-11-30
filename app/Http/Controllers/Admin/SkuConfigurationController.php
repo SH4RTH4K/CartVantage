@@ -11,32 +11,183 @@ use Inertia\Inertia;
 
 class SkuConfigurationController extends Controller
 {
-    public function index(SkuConfigurationService $skus)
+    public function index(Request $request, SkuConfigurationService $skus)
     {
+        $user = $request->user();
+        $canEdit = $user->hasPermission('sku_configuration.edit');
+        $canExecute = $user->hasPermission('sku_configuration.execute');
+
         $config = $skus->config();
+        $validTabs = $canExecute ? ['format', 'prefixes', 'existing', 'history'] : ['format', 'prefixes', 'history'];
+        $tab = in_array($request->query('tab'), $validTabs, true) ? $request->query('tab') : 'format';
+        $clevel = in_array((string) $request->query('clevel', 'all'), ['all', '0', '1', '2'], true)
+            ? (string) $request->query('clevel', 'all')
+            : 'all';
+        $cstatus = in_array((string) $request->query('cstatus', 'all'), ['all', 'missing', 'assigned', 'unused'], true)
+            ? (string) $request->query('cstatus', 'all')
+            : 'all';
+
+        $hq = trim((string) $request->query('hq', ''));
+        $haction = in_array($request->query('haction'), ['all', 'configuration_saved', 'existing_updated'], true)
+            ? (string) $request->query('haction')
+            : 'all';
+        $hscope = in_array($request->query('hscope'), ['all', 'future', 'missing', 'all_products'], true)
+            ? (string) $request->query('hscope')
+            : 'all';
+
+        $historyQuery = DB::table('sku_configuration_runs')->latest('id');
+        if ($haction !== 'all') {
+            $historyQuery->where('action', $haction);
+        }
+        if ($hscope === 'future') {
+            $historyQuery->where('scope', 'future');
+        } elseif ($hscope === 'missing') {
+            $historyQuery->where('scope', 'like', 'missing:%');
+        } elseif ($hscope === 'all_products') {
+            $historyQuery->where('scope', 'like', 'all:%');
+        }
+        if ($hq !== '') {
+            $like = '%'.addcslashes(mb_strtolower($hq), '%_\\').'%';
+            $historyQuery->where(function ($q) use ($hq, $like) {
+                if (preg_match('/^#?(\d+)$/', $hq, $match)) {
+                    $q->where('id', (int) $match[1])
+                        ->orWhereRaw('LOWER(actor_name) LIKE ?', [$like]);
+                } else {
+                    $q->whereRaw('LOWER(actor_name) LIKE ?', [$like]);
+                }
+                $q->orWhereRaw('LOWER(scope) LIKE ?', [$like])
+                    ->orWhereExists(function ($sub) use ($like) {
+                        $sub->selectRaw('1')
+                            ->from('sku_change_items')
+                            ->leftJoin('products', 'products.id', '=', 'sku_change_items.product_id')
+                            ->whereColumn('sku_change_items.run_id', 'sku_configuration_runs.id')
+                            ->where(function ($iq) use ($like) {
+                                $iq->whereRaw('LOWER(sku_change_items.old_sku) LIKE ?', [$like])
+                                    ->orWhereRaw('LOWER(sku_change_items.new_sku) LIKE ?', [$like])
+                                    ->orWhereRaw('LOWER(products.name) LIKE ?', [$like]);
+                            });
+                    });
+            });
+        }
+
         return Inertia::render('Admin/SkuConfiguration', [
-            'config' => $config, 'categories' => $skus->categories(), 'next_sequence' => $skus->nextSequence($config),
-            'totals' => ['products' => Product::count(), 'missing' => Product::whereNull('sku')->orWhereRaw("TRIM(sku) = ''")->count()],
-            'history' => DB::table('sku_configuration_runs')->latest('id')->limit(30)->get(['id', 'actor_name', 'action', 'scope', 'changed_count', 'created_at']),
+            'config' => $config,
+            'categories' => $skus->categories(),
+            'next_sequence' => $skus->nextSequence($config),
+            'totals' => [
+                'products' => Product::count(),
+                'missing' => Product::where(fn ($q) => $q->whereNull('sku')->orWhereRaw("TRIM(sku) = ''"))->count(),
+                'managed' => Product::where('sku_managed', true)->count(),
+                'manual' => Product::where(fn ($q) => $q->whereNull('source_type')->orWhere('source_type', 'manual'))->count(),
+                'dropshipping' => Product::where('source_type', 'dropshipping')->count(),
+            ],
+            'history' => $historyQuery
+                ->paginate(15, ['id', 'actor_name', 'action', 'scope', 'changed_count', 'created_at'])
+                ->withQueryString(),
+            'filters' => [
+                'tab' => $tab,
+                'cq' => trim((string) $request->query('cq', '')),
+                'clevel' => $clevel,
+                'cstatus' => $cstatus,
+                'hq' => $hq,
+                'haction' => $haction,
+                'hscope' => $hscope,
+            ],
+            'canEdit' => $canEdit,
+            'canExecute' => $canExecute,
+            'canViewCategories' => $user->hasPermission('categories.view'),
+            'canViewProducts' => $user->hasPermission('products.view'),
         ]);
     }
 
     public function update(Request $request, SkuConfigurationService $skus)
     {
         $skus->save($skus->validate($request->all()), $request->user());
-        return redirect()->route('admin.sku-configuration.index')->with('status', 'SKU configuration and category prefixes saved. Existing SKUs are unchanged.');
+        return redirect()->route('admin.sku-configuration.index', array_filter([
+            'tab' => in_array($request->input('tab'), ['format', 'prefixes'], true) ? $request->input('tab') : null,
+        ]))->with('status', 'SKU configuration and category prefixes saved. Existing SKUs are unchanged.');
     }
 
     public function preview(Request $request, SkuConfigurationService $skus)
     {
-        $data = $request->validate(['config' => ['required', 'array'], 'scope' => ['required', 'in:all,missing'], 'source' => ['required', 'in:all,manual,dropshipping']]);
-        return response()->json($skus->preview($skus->validate($data['config']), $data['scope'], $data['source'], $request->user()));
+        $data = $request->validate([
+            'config' => ['required', 'array'],
+            'scope' => ['required', 'in:all,missing'],
+            'source' => ['required', 'in:all,manual,dropshipping'],
+            'category_id' => ['nullable', 'integer', 'exists:categories,id'],
+            'q' => ['nullable', 'string', 'max:100'],
+        ]);
+
+        return response()->json($skus->preview(
+            $skus->validate($data['config']),
+            $data['scope'],
+            $data['source'],
+            $request->user(),
+            isset($data['category_id']) ? (int) $data['category_id'] : null,
+            $data['q'] ?? null,
+        ));
     }
 
     public function apply(Request $request, SkuConfigurationService $skus)
     {
         $data = $request->validate(['token' => ['required', 'string', 'size:48'], 'confirm' => ['required', 'accepted']]);
         $count = $skus->apply($data['token'], $request->user());
-        return redirect()->route('admin.sku-configuration.index')->with('status', "SKU configuration saved and {$count} existing local SKUs updated.");
+        return redirect()->route('admin.sku-configuration.index', ['tab' => 'history'])
+            ->with('status', "SKU configuration saved and {$count} existing local SKUs updated.");
+    }
+
+    public function runDetails(Request $request, int $run)
+    {
+        $entry = DB::table('sku_configuration_runs')
+            ->where('id', $run)
+            ->first(['id', 'actor_name', 'action', 'scope', 'changed_count', 'config_before', 'config_after', 'created_at']);
+        abort_unless($entry !== null, 404);
+
+        $search = trim((string) $request->query('q', ''));
+        $itemsQuery = DB::table('sku_change_items')
+            ->leftJoin('products', 'products.id', '=', 'sku_change_items.product_id')
+            ->where('sku_change_items.run_id', $run)
+            ->orderBy('sku_change_items.id');
+
+        if ($search !== '') {
+            $like = '%'.addcslashes(mb_strtolower($search), '%_\\').'%';
+            $itemsQuery->where(function ($q) use ($search, $like) {
+                if (preg_match('/^#?(\d+)$/', $search, $match)) {
+                    $q->where('sku_change_items.product_id', (int) $match[1])
+                        ->orWhereRaw('LOWER(sku_change_items.new_sku) LIKE ?', [$like]);
+                } else {
+                    $q->whereRaw('LOWER(sku_change_items.new_sku) LIKE ?', [$like]);
+                }
+                $q->orWhereRaw('LOWER(sku_change_items.old_sku) LIKE ?', [$like])
+                    ->orWhereRaw('LOWER(products.name) LIKE ?', [$like]);
+            });
+        }
+
+        $items = $itemsQuery->paginate(20, [
+            'sku_change_items.id',
+            'sku_change_items.product_id',
+            'products.name as product_name',
+            'sku_change_items.old_sku',
+            'sku_change_items.new_sku',
+        ]);
+
+        return response()->json([
+            'run' => [
+                'id' => $entry->id,
+                'actor_name' => $entry->actor_name,
+                'action' => $entry->action,
+                'scope' => $entry->scope,
+                'changed_count' => (int) $entry->changed_count,
+                'created_at' => $entry->created_at,
+                'config_before' => json_decode((string) $entry->config_before, true) ?: null,
+                'config_after' => json_decode((string) $entry->config_after, true) ?: null,
+            ],
+            'items' => $items->items(),
+            'pagination' => [
+                'current_page' => $items->currentPage(),
+                'last_page' => $items->lastPage(),
+                'total' => $items->total(),
+            ],
+        ]);
     }
 }

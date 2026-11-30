@@ -25,10 +25,27 @@ const ICONS = {
 };
 
 const trackingSteps = ['pending', 'confirmed', 'processing', 'shipped', 'delivered'];
+const ALLOWED_TABS = new Set(['overview', 'orders', 'wishlist', 'profile', 'password']);
+
+function tabFromUrl(url) {
+  const query = typeof url === 'string' && url.includes('?')
+    ? url.split('?')[1]
+    : (typeof window !== 'undefined' ? window.location.search.replace(/^\?/, '') : '');
+  const tab = new URLSearchParams(query).get('tab');
+  return tab && ALLOWED_TABS.has(tab) ? tab : 'overview';
+}
 
 export default function AccountIndex({ user, orders }) {
-  const [activeTab, setActiveTab] = useState('overview');
+  const { url } = usePage();
+  const [activeTab, setActiveTab] = useState(() => tabFromUrl(url));
   const [wishlist, setWishlist] = useState([]);
+
+  useEffect(() => {
+    const requestedTab = tabFromUrl(url);
+    if (requestedTab !== 'overview' || (typeof url === 'string' && url.includes('tab='))) {
+      setActiveTab(requestedTab);
+    }
+  }, [url]);
 
   useEffect(() => {
     const load = () => {

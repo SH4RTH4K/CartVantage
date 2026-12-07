@@ -290,7 +290,8 @@ export default function ShopPage({
       {urlParams.get('per_page') && <input type="hidden" name="per_page" value={urlParams.get('per_page')} />}
     </>
   );
-  const activeVariantValues = (type) => extractArrayParam(`variants[${type}]`);
+  const activeVariantValues = (type) => extractArrayParam(`variants[${type}]`).map(v => v.toLowerCase());
+  const isVariantActive = (type, optionValue) => activeVariantValues(type).includes(String(optionValue || '').trim().toLowerCase());
   const activeVariantCount = (variantFilters?.length > 0
     ? variantFilters.reduce((acc, group) => acc + activeVariantValues(group.type).length, 0)
     : [...new Set([...urlParams.entries()].filter(([k, v]) => k.startsWith('variants[') && v).map(([k, v]) => `${k.replace(/\[\d*\]$/, '')}::${v}`))].length);
@@ -300,6 +301,7 @@ export default function ShopPage({
     urlParams.get('on_sale'),
     isFreeShipping ? '1' : null,
     urlParams.get('min_rating'),
+    urlParams.get('discount_min'),
   ].filter(Boolean).length + activeAvailability.length + activeBrandsList.length + activeVariantCount;
   const hasActiveFilters = activeFilterCount > 0 || Boolean(q) || isFlashView;
 
@@ -489,8 +491,8 @@ export default function ShopPage({
         ? categoryChildren(activeCategoryNode).filter(child => Number(child.products_count || 0) > 0)
         : (browseCategories || []))
     : [];
-  const showCategoryFilter = !activeCategory || Boolean(q) || activeDirectChildren.length > 0;
-  const sidebarCategories = (!activeCategory || Boolean(q)) ? categories : activeDirectChildren;
+  const showCategoryFilter = !activeCategory || activeDirectChildren.length > 0;
+  const sidebarCategories = !activeCategory ? categories : activeDirectChildren;
   const parentCategory = categoryPath.length > 1 ? categoryPath[categoryPath.length - 2] : null;
   const allProductsSearchUrl = q ? `/shop?q=${encodeURIComponent(q)}` : '/shop';
 
@@ -532,6 +534,7 @@ export default function ShopPage({
                     <option value="price_high">Price: High to Low</option>
                     <option value="discount">Biggest Discount</option>
                     <option value="rating">Top Rated</option>
+                    <option value="most_reviewed">Most Reviewed</option>
                     <option value="name">Name: A–Z</option>
                   </select>
                 </label>
@@ -593,12 +596,12 @@ export default function ShopPage({
                 <div className="flex items-center gap-2">
                   <div className="flex items-center flex-1 border border-gray-300 rounded-lg overflow-hidden focus-within:border-[#717fe0] focus-within:ring-1 focus-within:ring-[#717fe0] transition-all bg-white">
                     <span className="pl-3 text-xs text-gray-400 font-medium">৳</span>
-                    <input type="number" name="min" min="0" max={maxPrice} defaultValue={minVal} placeholder="Min" className="w-full min-w-0 px-2 py-2 text-sm focus:outline-none bg-transparent" />
+                    <input type="number" id="t1-min-price" aria-label="Minimum price" name="min" min="0" max={maxPrice} defaultValue={minVal} placeholder="Min" className="w-full min-w-0 px-2 py-2 text-sm focus:outline-none bg-transparent" />
                   </div>
                   <span className="text-gray-400 shrink-0">–</span>
                   <div className="flex items-center flex-1 border border-gray-300 rounded-lg overflow-hidden focus-within:border-[#717fe0] focus-within:ring-1 focus-within:ring-[#717fe0] transition-all bg-white">
                     <span className="pl-3 text-xs text-gray-400 font-medium">৳</span>
-                    <input type="number" name="max" min="0" max={maxPrice} defaultValue={maxVal} placeholder="Max" className="w-full min-w-0 px-2 py-2 text-sm focus:outline-none bg-transparent" />
+                    <input type="number" id="t1-max-price" aria-label="Maximum price" name="max" min="0" max={maxPrice} defaultValue={maxVal} placeholder="Max" className="w-full min-w-0 px-2 py-2 text-sm focus:outline-none bg-transparent" />
                   </div>
                 </div>
                 {scopeRangeText && <p className="mt-1.5 text-[11px] text-gray-500">{scopeRangeText}</p>}
@@ -724,7 +727,7 @@ export default function ShopPage({
                             type="checkbox"
                             name={`variants[${group.type}][]`}
                             value={option.value}
-                            defaultChecked={activeVariantValues(group.type).includes(option.value)}
+                            defaultChecked={isVariantActive(group.type, option.value)}
                             className="w-4 h-4 text-[#717fe0] border-gray-300 rounded focus:ring-[#717fe0]"
                           />
                           <span className="text-gray-600 group-hover:text-[#717fe0] truncate">{option.value}</span>
@@ -864,12 +867,12 @@ export default function ShopPage({
                 <div className="flex items-center gap-2">
                   <div className="flex items-center flex-1 border border-gray-200 rounded-lg overflow-hidden focus-within:border-[#f15a24] focus-within:ring-1 focus-within:ring-[#f15a24] transition-all">
                     <span className="pl-3 text-xs text-gray-400 font-medium">৳</span>
-                    <input type="number" name="min" min="0" max={maxPrice} defaultValue={minVal} placeholder="Min" className="w-full min-w-0 px-2 py-2 text-sm focus:outline-none bg-transparent" />
+                    <input type="number" id="t2-min-price" aria-label="Minimum price" name="min" min="0" max={maxPrice} defaultValue={minVal} placeholder="Min" className="w-full min-w-0 px-2 py-2 text-sm focus:outline-none bg-transparent" />
                   </div>
                   <span className="text-gray-400 shrink-0">–</span>
                   <div className="flex items-center flex-1 border border-gray-200 rounded-lg overflow-hidden focus-within:border-[#f15a24] focus-within:ring-1 focus-within:ring-[#f15a24] transition-all">
                     <span className="pl-3 text-xs text-gray-400 font-medium">৳</span>
-                    <input type="number" name="max" min="0" max={maxPrice} defaultValue={maxVal} placeholder="Max" className="w-full min-w-0 px-2 py-2 text-sm focus:outline-none bg-transparent" />
+                    <input type="number" id="t2-max-price" aria-label="Maximum price" name="max" min="0" max={maxPrice} defaultValue={maxVal} placeholder="Max" className="w-full min-w-0 px-2 py-2 text-sm focus:outline-none bg-transparent" />
                   </div>
                 </div>
                 {scopeRangeText && <p className="mt-1.5 text-[11px] text-gray-500">{scopeRangeText}</p>}
@@ -1034,7 +1037,7 @@ export default function ShopPage({
                               type="checkbox"
                               name={`variants[${group.type}][]`}
                               value={option.value}
-                              defaultChecked={activeVariantValues(group.type).includes(option.value)}
+                              defaultChecked={isVariantActive(group.type, option.value)}
                               className="w-4 h-4 rounded text-[#c83e0b] border-gray-300 focus:ring-[#c83e0b]"
                             />
                             <span className="truncate group-hover:font-medium">{option.value}</span>
@@ -1084,6 +1087,14 @@ export default function ShopPage({
                 <h1 className="text-lg sm:text-xl font-extrabold text-gray-900 tracking-tight truncate">
                   {title}
                 </h1>
+                {activeCategory && q && (
+                  <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                    <span>Searching inside <strong className="text-slate-900">{activeCategory.name}</strong> for &ldquo;{q}&rdquo;</span>
+                    <Link href={allProductsSearchUrl} className="font-bold text-[#c83e0b] hover:underline">
+                      Switch to all store products &rarr;
+                    </Link>
+                  </p>
+                )}
                 {activeCategory && <p className="mt-2 max-w-3xl text-sm leading-relaxed text-gray-600">{String(activeCategory.description || activeCategory.meta_description || '').replace(/<[^>]*>/g, '')}</p>}
                 <p className="text-sm text-gray-500 mt-1 hidden lg:block"><span className="font-bold text-gray-900">{products.total}</span> products found</p>
               </div>
@@ -1101,6 +1112,7 @@ export default function ShopPage({
                   <option value="price_high">Price: High to Low</option>
                   <option value="discount">Biggest Discount</option>
                   <option value="rating">Top Rated</option>
+                  <option value="most_reviewed">Most Reviewed</option>
                   <option value="name">Name: A–Z</option>
                 </select>
                 <select

@@ -218,10 +218,22 @@ class ShopController extends Controller
             ->all();
 
         foreach ($selectedVariants as $type => $values) {
-            $query->whereHas('variants', function ($variantQuery) use ($type, $values) {
-                $variantQuery->where('type', (string) $type)
-                    ->whereIn('value', $values);
+            $lowerType = mb_strtolower(trim((string) $type));
+            $lowerValues = array_values(array_unique(array_map(fn ($v) => mb_strtolower(trim((string) $v)), $values)));
+            $placeholders = implode(', ', array_fill(0, count($lowerValues), '?'));
+            $query->whereHas('variants', function ($variantQuery) use ($lowerType, $placeholders, $lowerValues) {
+                $variantQuery->whereRaw('LOWER(TRIM(type)) = ?', [$lowerType])
+                    ->whereRaw("LOWER(TRIM(value)) IN ({$placeholders})", $lowerValues);
             });
+        }
+
+        if ($request->filled('discount_min')) {
+            $discountMin = max(1, min(99, (int) $request->input('discount_min')));
+            $query->whereNotNull('sale_price')
+                ->where('sale_price', '>', 0)
+                ->where('regular_price', '>', 0)
+                ->whereColumn('sale_price', '<', 'regular_price')
+                ->whereRaw('(((regular_price - sale_price) * 100.0) / regular_price) >= (? + 0)', [$discountMin]);
         }
 
         $requestedSort = match ((string) $request->input('sort', '')) {
@@ -231,7 +243,7 @@ class ShopController extends Controller
             default => (string) $request->input('sort', ''),
         };
         $sort = $requestedSort !== '' ? $requestedSort : ($term !== '' ? 'relevance' : 'popular');
-        if (! in_array($sort, ['relevance', 'popular', 'newest', 'price_low', 'price_high', 'rating', 'name', 'discount'], true)) {
+        if (! in_array($sort, ['relevance', 'popular', 'newest', 'price_low', 'price_high', 'rating', 'most_reviewed', 'name', 'discount'], true)) {
             $sort = $term !== '' ? 'relevance' : 'popular';
         }
         if (! ($outOfStock && ! $inStock && ! $backorderOnly) && ! in_array($sort, ['price_low', 'price_high', 'name'], true)) {
@@ -249,6 +261,7 @@ class ShopController extends Controller
                 'price_high' => $query->orderByRaw('COALESCE(sale_price, regular_price) desc')->orderByDesc('id'),
                 'discount' => $query->orderByRaw('CASE WHEN sale_price IS NOT NULL AND regular_price > 0 AND sale_price < regular_price THEN ((regular_price - sale_price) / regular_price) ELSE 0 END DESC')->orderByDesc('is_flash_sale')->orderByDesc('id'),
                 'rating' => $query->orderByDesc('rating')->orderByDesc('reviews_count')->orderByDesc('id'),
+                'most_reviewed' => $query->orderByDesc('reviews_count')->orderByDesc('rating')->orderByDesc('id'),
                 'name' => $query->orderBy('name')->orderByDesc('id'),
                 'newest' => $query->orderByDesc('created_at')->orderByDesc('id'),
                 default => $query->orderByDesc('is_best_seller')
@@ -389,7 +402,7 @@ class ShopController extends Controller
         $brandCounts = fn () => $resolveBrandRows();
 
         $variantFilters = fn () => ProductVariant::query()
-            ->selectRaw('type, value, COUNT(DISTINCT product_id) as products_count')
+            ->selectRaw('LOWER(TRIM(type)) as type_key, MAX(TRIM(type)) as type, LOWER(TRIM(value)) as value_key, MAX(TRIM(value)) as value, COUNT(DISTINCT product_id) as products_count')
             ->whereHas('product', function ($pq) use ($scopeBase, $applyPriceBounds, $request, $applyOnSale, $applyFreeShipping, $selectedAvailability, $applyAvailabilityBuckets, $selectedBrands) {
                 $pq->tap($scopeBase)
                     ->tap($applyPriceBounds)
@@ -402,18 +415,33 @@ class ShopController extends Controller
             ->where('type', '!=', '')
             ->whereNotNull('value')
             ->where('value', '!=', '')
-            ->groupBy('type', 'value')
-            ->orderBy('type')
-            ->orderBy('value')
+            ->groupByRaw('LOWER(TRIM(type)), LOWER(TRIM(value))')
+            ->orderByRaw('LOWER(TRIM(type))')
+            ->orderByRaw('LOWER(TRIM(value))')
             ->get()
-            ->groupBy('type')
-            ->map(fn ($values, $type) => [
-                'type' => $type,
-                'options' => $values->map(fn ($row) => [
-                    'value' => $row->value,
-                    'products_count' => (int) $row->products_count,
-                ])->values(),
-            ])
+            ->groupBy('type_key')
+            ->map(function ($values) {
+                $rawType = (string) $values->first()->type;
+                $displayType = $rawType === mb_strtolower($rawType)
+                    ? mb_convert_case($rawType, MB_CASE_TITLE)
+                    : $rawType;
+
+                return [
+                    'type' => $displayType,
+                    'options' => $values->map(function ($row) {
+                        $val = (string) $row->value;
+                        // Tidy all-lowercase color/material labels while preserving uppercase sizes/acronyms (XL, M, USB)
+                        $display = $val === mb_strtolower($val) && ! preg_match('/^\d/', $val)
+                            ? mb_convert_case($val, MB_CASE_TITLE)
+                            : $val;
+
+                        return [
+                            'value' => $display,
+                            'products_count' => (int) $row->products_count,
+                        ];
+                    })->values(),
+                ];
+            })
             ->values();
 
         return Inertia::render('Storefront/Shop', [

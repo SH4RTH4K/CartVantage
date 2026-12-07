@@ -9,6 +9,7 @@ use App\Models\AbandonedCheckout;
 use App\Models\Feature;
 use App\Models\Order;
 use App\Models\ProductReview;
+use App\Support\TemplateConfig;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Inertia\Middleware;
@@ -16,26 +17,6 @@ use Throwable;
 
 class HandleInertiaRequests extends Middleware
 {
-    private const TYPOGRAPHY_DEFAULTS = [
-        'template-1' => [
-            'body' => ['font' => 'CozaPoppins, Arial, sans-serif', 'color' => '#666666', 'size' => '14px', 'weight' => '400', 'style' => 'normal', 'transform' => 'none'],
-            'header' => ['font' => 'CozaPoppins, Arial, sans-serif', 'color' => '#333333', 'size' => '14px', 'weight' => '700', 'style' => 'normal', 'transform' => 'none'],
-            'hero' => ['font' => 'CozaPoppins, Arial, sans-serif', 'color' => '#333333', 'size' => '16px', 'weight' => '400', 'style' => 'normal', 'transform' => 'none'],
-            'section' => ['font' => 'CozaPoppins, Arial, sans-serif', 'color' => '#222222', 'size' => '30px', 'weight' => '700', 'style' => 'normal', 'transform' => 'none'],
-            'product' => ['font' => 'CozaPoppins, Arial, sans-serif', 'color' => '#333333', 'size' => '14px', 'weight' => '400', 'style' => 'normal', 'transform' => 'none'],
-            'button' => ['font' => 'CozaPoppins, Arial, sans-serif', 'color' => '#ffffff', 'size' => '14px', 'weight' => '700', 'style' => 'normal', 'transform' => 'uppercase'],
-            'footer' => ['font' => 'CozaPoppins, Arial, sans-serif', 'color' => '#b2b2b2', 'size' => '13px', 'weight' => '400', 'style' => 'normal', 'transform' => 'none'],
-        ],
-        'template-2' => [
-            'body' => ['font' => 'CozaPoppins, Arial, sans-serif', 'color' => '#666666', 'size' => '14px', 'weight' => '400', 'style' => 'normal', 'transform' => 'none'],
-            'header' => ['font' => 'CozaPoppins, Arial, sans-serif', 'color' => '#333333', 'size' => '14px', 'weight' => '700', 'style' => 'normal', 'transform' => 'none'],
-            'hero' => ['font' => 'CozaPoppins, Arial, sans-serif', 'color' => '#333333', 'size' => '16px', 'weight' => '400', 'style' => 'normal', 'transform' => 'none'],
-            'section' => ['font' => 'CozaPoppins, Arial, sans-serif', 'color' => '#222222', 'size' => '30px', 'weight' => '700', 'style' => 'normal', 'transform' => 'none'],
-            'product' => ['font' => 'CozaPoppins, Arial, sans-serif', 'color' => '#333333', 'size' => '14px', 'weight' => '400', 'style' => 'normal', 'transform' => 'none'],
-            'button' => ['font' => 'CozaPoppins, Arial, sans-serif', 'color' => '#ffffff', 'size' => '14px', 'weight' => '700', 'style' => 'normal', 'transform' => 'uppercase'],
-            'footer' => ['font' => 'CozaPoppins, Arial, sans-serif', 'color' => '#b2b2b2', 'size' => '13px', 'weight' => '400', 'style' => 'normal', 'transform' => 'none'],
-        ],
-    ];
 
     /**
      * The root template that is loaded on the first page visit.
@@ -123,7 +104,8 @@ class HandleInertiaRequests extends Middleware
                     'seo_llms_txt_notes' => setting('seo_llms_txt_notes', ''),
                     'seo_https_redirect_enabled' => setting('seo_https_redirect_enabled', app()->environment('production') ? '1' : '0') === '1',
                     'seo_canonical_host' => setting('seo_canonical_host', ''),
-                    'storefront_template' => setting('storefront_template', 'template-2'),
+                    'storefront_template' => TemplateConfig::resolveActiveTemplate($request),
+                    'template_preview' => TemplateConfig::isPreviewingTemplate($request) ? TemplateConfig::resolveActiveTemplate($request) : null,
                     'template_1_navbar_menu' => setting('template_1_navbar_menu', 'coza'),
                     'template_1_site_name_style' => setting('template_1_site_name_style', 'default'),
                     'template_1_show_search' => setting('template_1_show_search', '0') === '1',
@@ -131,13 +113,15 @@ class HandleInertiaRequests extends Middleware
                     'template_1_product_per_row' => setting('template_1_product_per_row', '5'),
                     'template_2_product_per_row' => setting('template_2_product_per_row', '5'),
                     'template_1_products_per_page' => setting('template_1_products_per_page', '12'),
-                    'template_1_inner_page_banner' => Banner::active()
-                        ->placement('hero')
-                        ->whereNotNull('image')
-                        ->where('image', '!=', '')
-                        ->orderBy('position')
-                        ->orderBy('id')
-                        ->value('image'),
+                    'template_1_inner_page_banner' => fn () => (! $isAdmin && TemplateConfig::resolveActiveTemplate($request) === 'template-1')
+                        ? Banner::active()
+                            ->placement('hero')
+                            ->whereNotNull('image')
+                            ->where('image', '!=', '')
+                            ->orderBy('position')
+                            ->orderBy('id')
+                            ->value('image')
+                        : null,
                     'template_2_products_per_page' => setting('template_2_products_per_page', '12'),
                     'template_1_hero_overlay_color' => setting('template_1_hero_overlay_color', '#ffffff'),
                     // Keep product photography true to its original colour by default. Administrators can
@@ -300,10 +284,7 @@ class HandleInertiaRequests extends Middleware
 
     private function typographySettings(string $template): array
     {
-        $raw = setting('theme_typography_' . str_replace('-', '_', $template), '');
-        $saved = json_decode((string) $raw, true);
-
-        return array_replace_recursive(self::TYPOGRAPHY_DEFAULTS[$template], is_array($saved) ? $saved : []);
+        return TemplateConfig::typographySettings($template);
     }
 
     private function flashSaleTimerActive(): bool

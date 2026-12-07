@@ -45,17 +45,28 @@ const templateTwoFooterDefaults = {
   payment_labels: { cod: 'Cash on Delivery', bkash: 'bKash', nagad: 'Nagad', rocket: 'Rocket' },
 };
 
+function safeFooterUrl(raw) {
+  const value = String(raw || '').trim();
+  if (!value || /[\u0000-\u001f\u007f]/.test(value)) return '';
+  if (value.startsWith('/')) return value.startsWith('//') ? '' : value;
+  return /^(https?:\/\/|mailto:|tel:)/i.test(value) ? value : '';
+}
+
 function readTemplateTwoFooter(raw) {
   let saved = raw;
   if (typeof raw === 'string') {
     try { saved = JSON.parse(raw); } catch (e) { saved = {}; }
   }
   const mergeItems = (defaults, values) => defaults.map((item, index) => ({ ...item, ...(values?.[index] || {}) }));
+  const sanitizeLinks = (links) => links.map(link => ({
+    ...link,
+    url: safeFooterUrl(link?.url),
+  }));
   return {
     ...templateTwoFooterDefaults, ...(saved || {}),
     services: mergeItems(templateTwoFooterDefaults.services, saved?.services),
-    shop: { ...templateTwoFooterDefaults.shop, ...(saved?.shop || {}), links: mergeItems(templateTwoFooterDefaults.shop.links, saved?.shop?.links) },
-    quick: { ...templateTwoFooterDefaults.quick, ...(saved?.quick || {}), links: mergeItems(templateTwoFooterDefaults.quick.links, saved?.quick?.links) },
+    shop: { ...templateTwoFooterDefaults.shop, ...(saved?.shop || {}), links: sanitizeLinks(mergeItems(templateTwoFooterDefaults.shop.links, saved?.shop?.links)) },
+    quick: { ...templateTwoFooterDefaults.quick, ...(saved?.quick || {}), links: sanitizeLinks(mergeItems(templateTwoFooterDefaults.quick.links, saved?.quick?.links)) },
     stats: mergeItems(templateTwoFooterDefaults.stats, saved?.stats),
     payment_labels: { ...templateTwoFooterDefaults.payment_labels, ...(saved?.payment_labels || {}) },
   };
@@ -99,7 +110,8 @@ export default function StorefrontLayout({ children, title, description, activeC
   const siteName = app?.name || 'CartVantage';
   const headerSiteName = /^taqi\s*life$/i.test(siteName) ? 'T\u2009A\u2009Q\u2009I\u2003L\u2009I\u2009F\u2009E' : siteName;
   const focusSiteName = /^taqi\s*life$/i.test(siteName) ? 'TAQI LIFE' : siteName;
-  const storefrontTemplate = chatSettings.storefront_template || 'template-2';
+  const storefrontTemplate = chatSettings.storefront_template === 'template-1' ? 'template-1' : 'template-2';
+  const templatePreview = chatSettings.template_preview;
   const isTemplateOne = storefrontTemplate === 'template-1';
   const isTemplateTwo = storefrontTemplate === 'template-2';
   const templateOneSiteNameStyle = chatSettings.template_1_site_name_style || 'default';
@@ -232,6 +244,19 @@ export default function StorefrontLayout({ children, title, description, activeC
   return (
     <>
     <div className={`storefront-theme-root storefront-template-${storefrontTemplate}`} style={typographyStyle}>
+      {templatePreview && (
+        <div className="bg-slate-900 text-white text-xs px-4 py-2 flex flex-wrap items-center justify-center gap-3 z-50">
+          <span className="font-semibold">
+            Previewing {templatePreview.replace('template-', 'Template ')} (live customers still see your saved template)
+          </span>
+          <a href="/admin/settings?tab=theme" className="underline text-orange-300 hover:text-orange-200 font-medium">
+            Back to Template Settings
+          </a>
+          <a href="/" className="underline text-gray-300 hover:text-white font-medium">
+            Exit Preview
+          </a>
+        </div>
+      )}
       <Head>
         {props.structuredData && <script head-key="structured-data" nonce={cspNonce} type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(props.structuredData).replace(/</g, '\\u003c') }} />}
         {seoDescription && <meta head-key="description" name="description" content={seoDescription} />}

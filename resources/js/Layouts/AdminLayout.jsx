@@ -99,6 +99,7 @@ const navGroups = [
         key: 'storefront-ui-group', label: 'Storefront & Design', defaultOpen: false,
         icon: 'M4 5a1 1 0 011-1h14a1 1 0 011 1v2a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 13a1 1 0 011-1h6a1 1 0 011 1v6a1 1 0 01-1 1H5a1 1 0 01-1-1v-6zM16 13a1 1 0 011-1h2a1 1 0 011 1v6a1 1 0 01-1 1h-2a1 1 0 01-1-1v-6z',
         children: [
+          { key: 'storefront-template', label: 'Template & Theme',      href: '/admin/settings?tab=theme',  pattern: /^\/admin\/settings\/?(?:\?(?:[^#]*&)?tab=(?:theme|template)(?:&|$).*)/, perm: 'settings.view', keywords: 'template theme typography footer preview' },
           { key: 'menu-ordering',  label: 'Navbar & Menu Ordering',    href: '/admin/categories/ordering', pattern: /^\/admin\/categories\/ordering/, perm: 'menu_ordering.view', keywords: 'header menu priority' },
           { key: 'banners',        label: 'Banners & Sliders',         href: '/admin/banners',             pattern: /^\/admin\/banners/, perm: 'banners.view', keywords: 'hero carousel' },
           { key: 'landing',        label: 'Landing Pages',             href: '/admin/landing-pages',       pattern: /^\/admin\/landing-pages/, perm: 'landing_pages.view', keywords: 'campaign funnel' },
@@ -210,7 +211,7 @@ const navGroups = [
         perm: 'roles.view',
       },
       {
-        key: 'settings', label: 'Settings', href: '/admin/settings', pattern: /^\/admin\/settings\/?(?:\?.*)?$/, keywords: 'store payment shipping pixel meta theme',
+        key: 'settings', label: 'Settings', href: '/admin/settings', pattern: /^\/admin\/settings\/?(?:\?(?!(?:[^#]*&)?tab=(?:theme|template)(?:&|$|#)).*)?$/, keywords: 'store payment shipping pixel meta theme',
         icon: 'M12 15a3 3 0 100-6 3 3 0 000 6zM19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z',
         perm: 'settings.view',
       },

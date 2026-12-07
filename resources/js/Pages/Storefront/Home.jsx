@@ -224,8 +224,9 @@ export default function HomePage({
   app 
 }) {
   const ctaDefault = app?.settings?.default_cta_text || 'Shop now';
-  const isTemplateOne = app?.settings?.storefront_template === 'template-1';
-  const isTemplateTwo = app?.settings?.storefront_template === 'template-2';
+  const activeTemplate = app?.settings?.storefront_template === 'template-1' ? 'template-1' : 'template-2';
+  const isTemplateOne = activeTemplate === 'template-1';
+  const isTemplateTwo = activeTemplate === 'template-2';
   const heroOverlayColor = app?.settings?.template_1_hero_overlay_color || '#ffffff';
   const heroOverlayOpacity = Math.max(0, Math.min(80, Number(app?.settings?.template_1_hero_overlay_opacity ?? 0))) / 100;
   const heroTextBackgroundColor = app?.settings?.template_1_hero_text_background_color || '#1f2430';

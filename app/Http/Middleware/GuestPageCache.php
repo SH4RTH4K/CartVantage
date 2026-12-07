@@ -85,7 +85,7 @@ class GuestPageCache
 
     private function shouldInspect(Request $request): bool
     {
-        if (! $this->isPublicHtmlRequest($request)) {
+        if ($request->query->has('preview_template') || ! $this->isPublicHtmlRequest($request)) {
             return false;
         }
 

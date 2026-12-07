@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Services\StorefrontPageCache;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 class Setting extends Model
@@ -46,6 +47,23 @@ class Setting extends Model
     public static function put(string $key, $value): void
     {
         static::updateOrCreate(['key' => $key], ['value' => $value]);
+        static::forgetCache();
+        app(StorefrontPageCache::class)->invalidate();
+    }
+
+    /** @param array<string, mixed> $pairs */
+    public static function putMany(array $pairs): void
+    {
+        if ($pairs === []) {
+            return;
+        }
+
+        DB::transaction(function () use ($pairs) {
+            foreach ($pairs as $key => $value) {
+                static::updateOrCreate(['key' => (string) $key], ['value' => $value]);
+            }
+        });
+
         static::forgetCache();
         app(StorefrontPageCache::class)->invalidate();
     }

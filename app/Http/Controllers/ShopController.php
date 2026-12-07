@@ -8,6 +8,7 @@ use App\Models\ProductVariant;
 use App\Services\CategoryHierarchyService;
 use App\Services\CategorySeoService;
 use App\Services\StorefrontSeoService;
+use App\Support\TemplateConfig;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Inertia\Inertia;
@@ -156,7 +157,7 @@ class ShopController extends Controller
             };
         }
 
-        $template = setting('storefront_template', 'template-2');
+        $template = TemplateConfig::resolveActiveTemplate($request);
         $productsPerPageKey = $template === 'template-1'
             ? 'template_1_products_per_page'
             : 'template_2_products_per_page';

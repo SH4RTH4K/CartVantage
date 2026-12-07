@@ -6,6 +6,7 @@ use App\Models\Banner;
 use App\Models\Category;
 use App\Models\Feature;
 use App\Models\Product;
+use App\Support\TemplateConfig;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -16,8 +17,9 @@ class HomeController extends Controller
 {
     public function index()
     {
-        $isTemplateOne = setting('storefront_template', 'template-2') === 'template-1';
-        $isTemplateTwo = setting('storefront_template', 'template-2') === 'template-2';
+        $activeTemplate = TemplateConfig::resolveActiveTemplate();
+        $isTemplateOne = $activeTemplate === 'template-1';
+        $isTemplateTwo = $activeTemplate === 'template-2';
         $overviewAllLimit = min(12, max(1, (int) setting('template_1_overview_all_count', '12')));
         $flashSaleEnabled = setting('homepage_flash_sale_enabled', '1') === '1';
         $flashSaleActive = $this->flashSaleTimerActive();
@@ -375,7 +377,7 @@ class HomeController extends Controller
 
     private function overviewBatchSize(string $tab): int
     {
-        $isTemplateOne = setting('storefront_template', 'template-2') === 'template-1';
+        $isTemplateOne = TemplateConfig::resolveActiveTemplate() === 'template-1';
         $key = $isTemplateOne ? "template_1_overview_{$tab}_count" : null;
         $default = $tab === 'all' ? 16 : 12;
 

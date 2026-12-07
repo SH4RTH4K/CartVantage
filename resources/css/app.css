@@ -1,10 +1,12 @@
 @import 'tailwindcss';
 
-/* Typography settings can select Poppins on any storefront template. */
+/* Typography settings can select Poppins or Playfair Display on any storefront template. */
 @font-face { font-family: CozaPoppins; src: url('/templates/template-1/fonts/Poppins/Poppins-Regular.ttf') format('truetype'); font-weight: 400; font-style: normal; font-display: swap; }
 @font-face { font-family: CozaPoppins; src: url('/templates/template-1/fonts/Poppins/Poppins-Medium.ttf') format('truetype'); font-weight: 500; font-style: normal; font-display: swap; }
 @font-face { font-family: CozaPoppins; src: url('/templates/template-1/fonts/Poppins/Poppins-SemiBold.ttf') format('truetype'); font-weight: 600; font-style: normal; font-display: swap; }
 @font-face { font-family: CozaPoppins; src: url('/templates/template-1/fonts/Poppins/Poppins-Bold.ttf') format('truetype'); font-weight: 700 900; font-style: normal; font-display: swap; }
+@font-face { font-family: CozaPlayfair; src: url('/templates/template-1/fonts/PlayfairDisplay/PlayfairDisplay-Regular.ttf') format('truetype'); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: CozaPlayfair; src: url('/templates/template-1/fonts/PlayfairDisplay/PlayfairDisplay-Bold.ttf') format('truetype'); font-weight: 700 900; font-style: normal; font-display: swap; }
 
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
 @source '../../storage/framework/views/*.php';

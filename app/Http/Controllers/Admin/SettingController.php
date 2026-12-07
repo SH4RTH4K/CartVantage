@@ -7,34 +7,15 @@ use Inertia\Inertia;
 use App\Http\Controllers\Controller;
 use App\Models\Setting;
 use App\Support\PublicUploader;
+use App\Support\TemplateConfig;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
 class SettingController extends Controller
 {
-    private const TYPOGRAPHY_DEFAULTS = [
-        'template-1' => [
-            'body' => ['font' => 'CozaPoppins, Arial, sans-serif', 'color' => '#666666', 'size' => '14px', 'weight' => '400', 'style' => 'normal', 'transform' => 'none'],
-            'header' => ['font' => 'CozaPoppins, Arial, sans-serif', 'color' => '#333333', 'size' => '14px', 'weight' => '700', 'style' => 'normal', 'transform' => 'none'],
-            'hero' => ['font' => 'CozaPoppins, Arial, sans-serif', 'color' => '#333333', 'size' => '16px', 'weight' => '400', 'style' => 'normal', 'transform' => 'none'],
-            'section' => ['font' => 'CozaPoppins, Arial, sans-serif', 'color' => '#222222', 'size' => '30px', 'weight' => '700', 'style' => 'normal', 'transform' => 'none'],
-            'product' => ['font' => 'CozaPoppins, Arial, sans-serif', 'color' => '#333333', 'size' => '14px', 'weight' => '400', 'style' => 'normal', 'transform' => 'none'],
-            'button' => ['font' => 'CozaPoppins, Arial, sans-serif', 'color' => '#ffffff', 'size' => '14px', 'weight' => '700', 'style' => 'normal', 'transform' => 'uppercase'],
-            'footer' => ['font' => 'CozaPoppins, Arial, sans-serif', 'color' => '#b2b2b2', 'size' => '13px', 'weight' => '400', 'style' => 'normal', 'transform' => 'none'],
-        ],
-        'template-2' => [
-            'body' => ['font' => 'CozaPoppins, Arial, sans-serif', 'color' => '#666666', 'size' => '14px', 'weight' => '400', 'style' => 'normal', 'transform' => 'none'],
-            'header' => ['font' => 'CozaPoppins, Arial, sans-serif', 'color' => '#333333', 'size' => '14px', 'weight' => '700', 'style' => 'normal', 'transform' => 'none'],
-            'hero' => ['font' => 'CozaPoppins, Arial, sans-serif', 'color' => '#333333', 'size' => '16px', 'weight' => '400', 'style' => 'normal', 'transform' => 'none'],
-            'section' => ['font' => 'CozaPoppins, Arial, sans-serif', 'color' => '#222222', 'size' => '30px', 'weight' => '700', 'style' => 'normal', 'transform' => 'none'],
-            'product' => ['font' => 'CozaPoppins, Arial, sans-serif', 'color' => '#333333', 'size' => '14px', 'weight' => '400', 'style' => 'normal', 'transform' => 'none'],
-            'button' => ['font' => 'CozaPoppins, Arial, sans-serif', 'color' => '#ffffff', 'size' => '14px', 'weight' => '700', 'style' => 'normal', 'transform' => 'uppercase'],
-            'footer' => ['font' => 'CozaPoppins, Arial, sans-serif', 'color' => '#b2b2b2', 'size' => '13px', 'weight' => '400', 'style' => 'normal', 'transform' => 'none'],
-        ],
-    ];
 
     private const SECTIONS = [
         'brand',
@@ -51,12 +32,30 @@ class SettingController extends Controller
         'theme',
     ];
 
-    public function edit()
+    private const SECRET_KEYS = [
+        'mail_password',
+        'steadfast_api_key',
+        'steadfast_secret_key',
+        'pathao_client_id',
+        'pathao_client_secret',
+        'pathao_username',
+        'pathao_password',
+        'redx_api_token',
+        'fog_bdcourier_api_key',
+    ];
+
+    public function edit(Request $request)
     {
         $settings = Setting::pluck('value', 'key')->all();
         unset($settings['seo_translation_api_key']);
         $settings['tracking_meta_capi_token_saved'] = trim((string) ($settings['tracking_meta_capi_access_token'] ?? '')) !== '';
         unset($settings['tracking_meta_capi_access_token']);
+
+        foreach (self::SECRET_KEYS as $secretKey) {
+            $settings[$secretKey . '_saved'] = trim((string) ($settings[$secretKey] ?? '')) !== '';
+            unset($settings[$secretKey]);
+        }
+
         $settings += [
             'seo_https_redirect_enabled' => app()->environment('production') ? '1' : '0',
             'seo_canonical_host' => $this->defaultCanonicalHost(),
@@ -65,14 +64,33 @@ class SettingController extends Controller
         $settings['has_seo_image'] = trim((string) ($settings['seo_share_image'] ?? '')) !== ''
             && branding_asset_is_usable((string) $settings['seo_share_image']);
 
+        $rawTab = strtolower(trim((string) $request->query('tab', 'brand')));
+        $initialTab = match ($rawTab) {
+            'template' => 'theme',
+            'brand', 'chat', 'homepage', 'theme', 'payments', 'shipping', 'mail', 'seo', 'tracking', 'legal', 'courier', 'fog' => $rawTab,
+            default => 'brand',
+        };
+
+        $user = $request->user();
+
         return Inertia::render('Admin/Settings', [
             'settings' => $settings,
+            'initialTab' => $initialTab,
             'templateStatus' => [
                 'template_1_assets' => is_file(public_path('templates/template-1/images/slide-01.jpg'))
                     && is_file(public_path('templates/template-1/images/banner-01.jpg')),
                 'template_1_css' => is_file(public_path('theme/css/template-1-storefront.css')),
                 'template_1_fonts' => is_file(public_path('templates/template-1/fonts/Poppins/Poppins-Regular.ttf')),
+                'template_2_css' => is_file(public_path('theme/css/storefront-typography.css')),
             ],
+            'templateCoverage' => TemplateConfig::coverageMatrix(),
+            'typographyDefaults' => TemplateConfig::TYPOGRAPHY_DEFAULTS,
+            'canEdit' => (bool) $user?->hasPermission('settings.edit'),
+            'canEditFraudGuard' => (bool) $user?->hasPermission('fraud_guard.edit'),
+            'canExecuteMail' => (bool) $user?->hasPermission('settings.execute'),
+            'canViewFeatures' => (bool) $user?->hasPermission('features.view'),
+            'canViewBanners' => (bool) $user?->hasPermission('banners.view'),
+            'canViewSeoCompletion' => (bool) $user?->hasPermission('seo_completion.view'),
         ]);
     }
 
@@ -399,11 +417,15 @@ class SettingController extends Controller
     private function persistSection(string $section, array $data, Request $request): void
     {
         if ($section === 'theme') {
-            foreach (['template-1', 'template-2'] as $template) {
+            foreach (TemplateConfig::TEMPLATES as $template) {
                 $key = 'theme_typography_' . str_replace('-', '_', $template);
                 if (array_key_exists($key, $data)) {
-                    $data[$key] = $this->normalizeTypography($data[$key], $template);
+                    $data[$key] = TemplateConfig::normalizeTypography($data[$key], $template);
                 }
+            }
+
+            if (array_key_exists('template_2_footer_config', $data)) {
+                $data['template_2_footer_config'] = TemplateConfig::sanitizeFooterConfig($data['template_2_footer_config']);
             }
         }
 
@@ -420,7 +442,6 @@ class SettingController extends Controller
             'chat' => [
                 'chat_enabled', 'whatsapp_number', 'call_number', 'messenger_page',
             ],
-
             'homepage' => [
                 'brands_marquee', 'header_promo_text', 'header_promo_link',
                 'shop_subtitle', 'delivery_eta_text', 'homepage_tab_count',
@@ -431,7 +452,7 @@ class SettingController extends Controller
                 'homepage_category_sections_enabled', 'homepage_category_product_order',
                 'homepage_flash_sale_limit', 'homepage_flash_sale_order',
             ],
-            'payments' => ['bkash_number', 'nagad_number', 'rocket_number'],
+            'payments' => ['bkash_number', 'nagad_number', 'rocket_number', 'cod_delivery_upfront'],
             'shipping' => [
                 'shipping_inside_dhaka', 'shipping_outside_dhaka', 'free_shipping_min_amount',
                 'shipping_pickup_label', 'tax_percent',
@@ -451,13 +472,11 @@ class SettingController extends Controller
             'tracking' => ['tracking_gtm_id', 'tracking_ga4_id', 'tracking_ga4_mode', 'tracking_meta_pixel_id', 'tracking_meta_pixel_consent_required', 'tracking_meta_capi_enabled', 'tracking_hotjar_id'],
             'legal' => ['about_content', 'terms_content', 'privacy_content', 'refund_content', 'shipping_content', 'shipping_page_enabled'],
             'courier' => [
-                'courier_default', 'steadfast_api_key', 'steadfast_secret_key',
-                'pathao_client_id', 'pathao_client_secret', 'pathao_username', 'pathao_password', 'pathao_store_id',
-                'redx_api_token',
+                'courier_default', 'pathao_store_id',
             ],
             'fake_order_guard' => [
                 'fog_ip_cooldown_minutes', 'fog_phone_cooldown_minutes', 'fog_max_orders_per_phone',
-                'fog_bdcourier_api_key', 'fog_bdcourier_min_success_rate', 'fog_bdcourier_block_risk_levels',
+                'fog_bdcourier_min_success_rate', 'fog_bdcourier_block_risk_levels',
             ],
             'theme' => [
                 'storefront_template', 'template_1_navbar_menu', 'template_1_site_name_style', 'template_1_category_per_row',
@@ -487,6 +506,8 @@ class SettingController extends Controller
             default => [],
         };
 
+        $batch = [];
+
         foreach ($keys as $key) {
             if (! array_key_exists($key, $data)) {
                 continue;
@@ -495,144 +516,112 @@ class SettingController extends Controller
             if (in_array($key, ['tracking_gtm_id', 'tracking_ga4_id'], true) && $value !== '') {
                 $value = strtoupper($value);
             }
-            Setting::put($key, $value);
+            $batch[$key] = $value;
         }
 
         if ($section === 'tracking') {
             $newToken = trim((string) $request->input('tracking_meta_capi_access_token', ''));
             if ($newToken !== '') {
-                Setting::put('tracking_meta_capi_access_token', Crypt::encryptString($newToken));
+                $batch['tracking_meta_capi_access_token'] = Crypt::encryptString($newToken);
             } elseif ($request->boolean('tracking_meta_capi_clear_token')) {
-                Setting::put('tracking_meta_capi_access_token', '');
+                $batch['tracking_meta_capi_access_token'] = '';
             }
             $consentRequired = $request->has('tracking_meta_pixel_consent_required')
                 ? $request->boolean('tracking_meta_pixel_consent_required')
                 : true;
-            Setting::put('tracking_meta_pixel_consent_required', $consentRequired ? '1' : '0');
+            $batch['tracking_meta_pixel_consent_required'] = $consentRequired ? '1' : '0';
         }
 
         if ($section === 'shipping') {
-            Setting::put('checkout_delivery_note_enabled', $request->boolean('checkout_delivery_note_enabled') ? '1' : '0');
-            Setting::put('shipping_pickup_enabled', $request->boolean('shipping_pickup_enabled', true) ? '1' : '0');
+            $batch['checkout_delivery_note_enabled'] = $request->boolean('checkout_delivery_note_enabled') ? '1' : '0';
+            $batch['shipping_pickup_enabled'] = $request->boolean('shipping_pickup_enabled', true) ? '1' : '0';
         }
 
         if ($section === 'legal') {
-            Setting::put('shipping_page_enabled', $request->boolean('shipping_page_enabled') ? '1' : '0');
+            $batch['shipping_page_enabled'] = $request->boolean('shipping_page_enabled') ? '1' : '0';
         }
 
         if ($section === 'theme') {
-            Setting::put('template_1_show_search', $request->boolean('template_1_show_search') ? '1' : '0');
-            Setting::put('template_1_category_text_shadow', $request->boolean('template_1_category_text_shadow') ? '1' : '0');
-            Setting::put('template_2_category_text_shadow', $request->boolean('template_2_category_text_shadow') ? '1' : '0');
+            $batch['template_1_show_search'] = $request->boolean('template_1_show_search') ? '1' : '0';
+            $batch['template_1_category_text_shadow'] = $request->boolean('template_1_category_text_shadow') ? '1' : '0';
+            $batch['template_2_category_text_shadow'] = $request->boolean('template_2_category_text_shadow') ? '1' : '0';
         }
 
         if ($section === 'mail') {
-            Setting::put('otp_enabled', $request->boolean('otp_enabled') ? '1' : '0');
-            Setting::put('customer_approval_required', $request->boolean('customer_approval_required') ? '1' : '0');
-            // mail_password is purposefully excluded from $keys above so leaving it blank in the form does not overwrite an existing password
+            $batch['otp_enabled'] = $request->boolean('otp_enabled') ? '1' : '0';
+            $batch['customer_approval_required'] = $request->boolean('customer_approval_required') ? '1' : '0';
+            // mail_password is kept out of $keys so leaving it blank preserves the saved credential
             if ($request->filled('mail_password')) {
-                Setting::put('mail_password', (string) $request->input('mail_password'));
+                $batch['mail_password'] = (string) $request->input('mail_password');
+            }
+        }
+
+        if ($section === 'courier') {
+            foreach (['steadfast_api_key', 'steadfast_secret_key', 'pathao_client_id', 'pathao_client_secret', 'pathao_username', 'pathao_password', 'redx_api_token'] as $courierSecret) {
+                if ($request->filled($courierSecret)) {
+                    $batch[$courierSecret] = (string) $request->input($courierSecret);
+                }
             }
         }
 
         if ($section === 'seo') {
-            Setting::put('seo_keyword_consistency_enabled', $request->boolean('seo_keyword_consistency_enabled') ? '1' : '0');
-            Setting::put('seo_fallback_h1_enabled', $request->boolean('seo_fallback_h1_enabled') ? '1' : '0');
-            Setting::put('seo_llms_txt_enabled', $request->boolean('seo_llms_txt_enabled') ? '1' : '0');
-            Setting::put('seo_https_redirect_enabled', $request->boolean('seo_https_redirect_enabled') ? '1' : '0');
+            $batch['seo_keyword_consistency_enabled'] = $request->boolean('seo_keyword_consistency_enabled') ? '1' : '0';
+            $batch['seo_fallback_h1_enabled'] = $request->boolean('seo_fallback_h1_enabled') ? '1' : '0';
+            $batch['seo_llms_txt_enabled'] = $request->boolean('seo_llms_txt_enabled') ? '1' : '0';
+            $batch['seo_https_redirect_enabled'] = $request->boolean('seo_https_redirect_enabled') ? '1' : '0';
         }
 
         if ($section === 'homepage') {
-            Setting::put('show_brands_marquee', $request->boolean('show_brands_marquee') ? '1' : '0');
-            Setting::put('homepage_flash_sale_enabled', $request->boolean('homepage_flash_sale_enabled') ? '1' : '0');
+            $batch['homepage_category_sections_enabled'] = $request->boolean('homepage_category_sections_enabled', true) ? '1' : '0';
+            $batch['show_brands_marquee'] = $request->boolean('show_brands_marquee') ? '1' : '0';
+            $batch['homepage_flash_sale_enabled'] = $request->boolean('homepage_flash_sale_enabled') ? '1' : '0';
             foreach (['deal_ends_at'] as $dtKey) {
                 if ($request->filled($dtKey)) {
                     $raw = str_replace('T', ' ', (string) $request->input($dtKey));
                     if (strlen($raw) === 16) {
                         $raw .= ':00';
                     }
-                    Setting::put($dtKey, $raw);
+                    $batch[$dtKey] = $raw;
                 } elseif (array_key_exists($dtKey, $data)) {
-                    Setting::put($dtKey, '');
+                    $batch[$dtKey] = '';
                 }
             }
         }
 
         if ($section === 'brand') {
-            Setting::put('footer_copyright_enabled', $request->boolean('footer_copyright_enabled') ? '1' : '0');
-            Setting::put('footer_developer_enabled', $request->boolean('footer_developer_enabled') ? '1' : '0');
+            $batch['footer_copyright_enabled'] = $request->boolean('footer_copyright_enabled') ? '1' : '0';
+            $batch['footer_developer_enabled'] = $request->boolean('footer_developer_enabled') ? '1' : '0';
         }
 
         if ($section === 'payments') {
-                        Setting::put('pay_cod_enabled', $request->boolean('pay_cod_enabled') ? '1' : '0');
-            Setting::put('pay_bkash_enabled', $request->boolean('pay_bkash_enabled') ? '1' : '0');
-            Setting::put('pay_nagad_enabled', $request->boolean('pay_nagad_enabled') ? '1' : '0');
-            Setting::put('pay_rocket_enabled', $request->boolean('pay_rocket_enabled') ? '1' : '0');
-Setting::put('show_cards_in_footer', $request->boolean('show_cards_in_footer') ? '1' : '0');
+            $batch['pay_cod_enabled'] = $request->boolean('pay_cod_enabled') ? '1' : '0';
+            $batch['pay_bkash_enabled'] = $request->boolean('pay_bkash_enabled') ? '1' : '0';
+            $batch['pay_nagad_enabled'] = $request->boolean('pay_nagad_enabled') ? '1' : '0';
+            $batch['pay_rocket_enabled'] = $request->boolean('pay_rocket_enabled') ? '1' : '0';
+            $batch['show_cards_in_footer'] = $request->boolean('show_cards_in_footer') ? '1' : '0';
         }
 
         if ($section === 'fake_order_guard') {
-            Setting::put('fog_enabled',                    $request->boolean('fog_enabled') ? '1' : '0');
-            Setting::put('fog_ip_block_enabled',           $request->boolean('fog_ip_block_enabled') ? '1' : '0');
-            Setting::put('fog_device_block_enabled',       $request->boolean('fog_device_block_enabled') ? '1' : '0');
-            Setting::put('fog_phone_block_enabled',        $request->boolean('fog_phone_block_enabled') ? '1' : '0');
-            Setting::put('fog_fake_number_block_enabled',  $request->boolean('fog_fake_number_block_enabled') ? '1' : '0');
-            Setting::put('fog_auto_block_ip_on_cancel',    $request->boolean('fog_auto_block_ip_on_cancel') ? '1' : '0');
-            // BD Courier
-            Setting::put('fog_bdcourier_enabled',             $request->boolean('fog_bdcourier_enabled') ? '1' : '0');
-            Setting::put('fog_bdcourier_auto_check_checkout', $request->boolean('fog_bdcourier_auto_check_checkout') ? '1' : '0');
+            $batch['fog_enabled'] = $request->boolean('fog_enabled') ? '1' : '0';
+            $batch['fog_ip_block_enabled'] = $request->boolean('fog_ip_block_enabled') ? '1' : '0';
+            $batch['fog_device_block_enabled'] = $request->boolean('fog_device_block_enabled') ? '1' : '0';
+            $batch['fog_phone_block_enabled'] = $request->boolean('fog_phone_block_enabled') ? '1' : '0';
+            $batch['fog_fake_number_block_enabled'] = $request->boolean('fog_fake_number_block_enabled') ? '1' : '0';
+            $batch['fog_auto_block_ip_on_cancel'] = $request->boolean('fog_auto_block_ip_on_cancel') ? '1' : '0';
+            $batch['fog_bdcourier_enabled'] = $request->boolean('fog_bdcourier_enabled') ? '1' : '0';
+            $batch['fog_bdcourier_auto_check_checkout'] = $request->boolean('fog_bdcourier_auto_check_checkout') ? '1' : '0';
             if ($request->filled('fog_bdcourier_api_key')) {
-                Setting::put('fog_bdcourier_api_key', (string) $request->input('fog_bdcourier_api_key'));
+                $batch['fog_bdcourier_api_key'] = (string) $request->input('fog_bdcourier_api_key');
             }
         }
+
+        Setting::putMany($batch);
 
         if ($section === 'brand') {
             $this->handleImage($request, 'logo_file', 'logo', 'remove_logo');
             $this->handleImage($request, 'favicon_file', 'favicon', 'remove_favicon');
             $this->handleImage($request, 'seo_image_file', 'seo_share_image', 'remove_seo_image');
         }
-    }
-
-    private function normalizeTypography($value, string $template): string
-    {
-        $decoded = is_array($value) ? $value : json_decode((string) $value, true);
-        if (! is_array($decoded)) {
-            throw ValidationException::withMessages(['theme_typography_' . str_replace('-', '_', $template) => 'Typography settings must be valid JSON.']);
-        }
-
-        $fonts = [
-            'CozaPoppins, Arial, sans-serif',
-            'CozaPlayfair, Georgia, serif',
-            'Mulish, ui-sans-serif, system-ui, sans-serif',
-            'Outfit, Mulish, ui-sans-serif, system-ui, sans-serif',
-            'Arial, sans-serif',
-            'Georgia, serif',
-            'system-ui, sans-serif',
-        ];
-        $sizes = ['12px', '13px', '14px', '15px', '16px', '18px', '20px', '22px', '24px', '28px', '30px', '32px', '36px', '40px', '48px'];
-        $weights = ['300', '400', '500', '600', '700', '800', '900'];
-        $styles = ['normal', 'italic'];
-        $transforms = ['none', 'uppercase', 'lowercase', 'capitalize'];
-        $normalized = [];
-
-        foreach (self::TYPOGRAPHY_DEFAULTS[$template] as $area => $defaults) {
-            $input = is_array($decoded[$area] ?? null) ? $decoded[$area] : [];
-            $color = (string) ($input['color'] ?? $defaults['color']);
-            if (! preg_match('/^#[0-9A-Fa-f]{6}$/', $color)) {
-                $color = $defaults['color'];
-            }
-
-            $normalized[$area] = [
-                'font' => in_array($input['font'] ?? null, $fonts, true) ? $input['font'] : $defaults['font'],
-                'color' => $color,
-                'size' => in_array($input['size'] ?? null, $sizes, true) ? $input['size'] : $defaults['size'],
-                'weight' => in_array((string) ($input['weight'] ?? ''), $weights, true) ? (string) $input['weight'] : $defaults['weight'],
-                'style' => in_array($input['style'] ?? null, $styles, true) ? $input['style'] : $defaults['style'],
-                'transform' => in_array($input['transform'] ?? null, $transforms, true) ? $input['transform'] : $defaults['transform'],
-            ];
-        }
-
-        return json_encode($normalized, JSON_UNESCAPED_SLASHES);
     }
 
     private function sectionLabel(string $section): string

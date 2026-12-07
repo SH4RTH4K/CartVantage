@@ -1,10 +1,165 @@
 import AdminLayout from '@/Layouts/AdminLayout';
 import { Head, useForm, router } from '@inertiajs/react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { fileToBase64 } from '@/lib/utils';
 
-const inputClass = "w-full border border-gray-200 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-300";
+const inputClass = "w-full border border-gray-200 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-300 disabled:bg-gray-50 disabled:text-gray-400";
 const checkboxClass = "h-4 w-4 accent-orange-500 rounded";
+
+function isSafeFooterLink(url) {
+  const value = String(url || '').trim();
+  if (!value) return true;
+  if (/[\u0000-\u001f\u007f]/.test(value)) return false;
+  if (value.startsWith('/')) return !value.startsWith('//');
+  return /^(https?:\/\/|mailto:|tel:)/i.test(value);
+}
+
+const templateStyleDefaults = {
+  'template-1': {
+    template_1_navbar_menu: 'coza',
+    template_1_site_name_style: 'default',
+    template_1_show_search: false,
+    template_1_category_per_row: '3',
+    template_1_product_per_row: '5',
+    template_1_products_per_page: '12',
+    template_1_hero_overlay_color: '#ffffff',
+    template_1_hero_overlay_opacity: '0',
+    template_1_hero_text_background_color: '#1f2430',
+    template_1_hero_text_background_opacity: '88',
+    template_1_hero_text_position: 'left',
+    template_1_category_title_color: '#ffffff',
+    template_1_category_secondary_color: '#f5f7ff',
+    template_1_category_overlay_color: '#1f2430',
+    template_1_category_overlay_opacity: '58',
+    template_1_category_hover_overlay_opacity: '82',
+    template_1_category_title_size: '28px',
+    template_1_category_title_weight: '700',
+    template_1_category_title_style: 'normal',
+    template_1_category_title_transform: 'none',
+    template_1_category_text_align: 'left',
+    template_1_category_text_shadow: true,
+    template_1_overview_all_count: '16',
+    template_1_overview_featured_count: '12',
+    template_1_overview_new_count: '12',
+    template_1_overview_best_count: '12',
+    homepage_product_overview_order: 'newest',
+  },
+  'template-2': {
+    template_2_product_per_row: '5',
+    template_2_products_per_page: '12',
+    template_2_hero_overlay_color: '#ffffff',
+    template_2_hero_overlay_opacity: '0',
+    template_2_hero_text_background_color: '#1f2430',
+    template_2_hero_text_background_opacity: '35',
+    template_2_hero_text_position: 'left',
+    template_2_category_title_color: '#1f2937',
+    template_2_category_secondary_color: '#f2541c',
+    template_2_category_overlay_color: '#1f2430',
+    template_2_category_overlay_opacity: '0',
+    template_2_category_hover_overlay_opacity: '12',
+    template_2_category_title_size: '14px',
+    template_2_category_title_weight: '700',
+    template_2_category_title_style: 'normal',
+    template_2_category_title_transform: 'none',
+    template_2_category_text_align: 'center',
+    template_2_category_text_shadow: false,
+  },
+};
+
+function hexOpacityRgba(hex, opacity) {
+  const clean = /^#[0-9A-Fa-f]{6}$/.test(String(hex || '')) ? hex : '#1f2430';
+  const r = parseInt(clean.slice(1, 3), 16);
+  const g = parseInt(clean.slice(3, 5), 16);
+  const b = parseInt(clean.slice(5, 7), 16);
+  const alpha = Math.max(0, Math.min(100, Number(opacity ?? 0))) / 100;
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function LiveTemplatePreview({ data, typography }) {
+  const isT1 = data.storefront_template === 'template-1';
+  const overlayColor = isT1 ? data.template_1_hero_overlay_color : data.template_2_hero_overlay_color;
+  const overlayOpacity = isT1 ? data.template_1_hero_overlay_opacity : data.template_2_hero_overlay_opacity;
+  const panelColor = isT1 ? data.template_1_hero_text_background_color : data.template_2_hero_text_background_color;
+  const panelOpacity = isT1 ? data.template_1_hero_text_background_opacity : data.template_2_hero_text_background_opacity;
+  const textPos = isT1 ? data.template_1_hero_text_position : data.template_2_hero_text_position;
+
+  const catColor = isT1 ? data.template_1_category_title_color : data.template_2_category_title_color;
+  const catSubColor = isT1 ? data.template_1_category_secondary_color : data.template_2_category_secondary_color;
+  const catOverlay = isT1 ? data.template_1_category_overlay_color : data.template_2_category_overlay_color;
+  const catOverlayOpacity = isT1 ? data.template_1_category_overlay_opacity : data.template_2_category_overlay_opacity;
+  const catAlign = isT1 ? data.template_1_category_text_align : data.template_2_category_text_align;
+  const catWeight = isT1 ? data.template_1_category_title_weight : data.template_2_category_title_weight;
+  const catTransform = isT1 ? data.template_1_category_title_transform : data.template_2_category_title_transform;
+  const catShadow = isT1 ? data.template_1_category_text_shadow : data.template_2_category_text_shadow;
+
+  const alignClass = textPos === 'center' ? 'justify-center text-center' : textPos === 'right' ? 'justify-end text-right' : 'justify-start text-left';
+  const typoHero = typography?.hero || {};
+  const typoBtn = typography?.button || {};
+
+  return (
+    <div className="rounded-xl border border-gray-200 bg-white p-4 space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <h4 className="text-xs font-bold uppercase tracking-wide text-gray-500">Live Style Preview ({isT1 ? 'Template 1' : 'Template 2'})</h4>
+        <span className="text-[11px] text-gray-400">Reflects unsaved color, overlay &amp; typography choices</span>
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        {/* Hero simulation */}
+        <div
+          className={`md:col-span-2 relative rounded-xl overflow-hidden min-h-[120px] p-4 flex items-center ${alignClass}`}
+          style={{ background: isT1 ? 'linear-gradient(120deg,#d8dff7,#edf2ff)' : 'linear-gradient(120deg,#ffedd5,#fed7aa)' }}
+        >
+          <div className="absolute inset-0 pointer-events-none" style={{ backgroundColor: hexOpacityRgba(overlayColor, overlayOpacity) }} />
+          <div
+            className="relative z-10 rounded-lg px-3.5 py-2.5 max-w-[260px]"
+            style={{
+              backgroundColor: hexOpacityRgba(panelColor, panelOpacity),
+              fontFamily: typoHero.font,
+            }}
+          >
+            <p className="text-xs font-bold" style={{ color: panelOpacity >= 40 ? '#ffffff' : (typoHero.color || '#222222') }}>
+              Seasonal Featured Collection
+            </p>
+            <span
+              className="mt-2 inline-block px-2.5 py-1 rounded text-[11px]"
+              style={{
+                backgroundColor: isT1 ? '#717fe0' : '#f2541c',
+                color: typoBtn.color || '#ffffff',
+                fontWeight: typoBtn.weight || '700',
+                textTransform: typoBtn.transform || 'uppercase',
+              }}
+            >
+              Shop Now
+            </span>
+          </div>
+        </div>
+
+        {/* Category card simulation */}
+        <div
+          className="relative rounded-xl overflow-hidden min-h-[120px] p-4 flex flex-col justify-end border border-gray-100"
+          style={{ background: 'linear-gradient(135deg,#e2e8f0,#cbd5e1)', textAlign: catAlign }}
+        >
+          <div className="absolute inset-0 pointer-events-none" style={{ backgroundColor: hexOpacityRgba(catOverlay, catOverlayOpacity) }} />
+          <div className="relative z-10">
+            <p
+              className="text-sm"
+              style={{
+                color: catColor,
+                fontWeight: catWeight,
+                textTransform: catTransform,
+                textShadow: catShadow ? '0 1px 4px rgba(0,0,0,0.45)' : 'none',
+              }}
+            >
+              Men Fashion
+            </p>
+            <p className="text-xs font-medium mt-0.5" style={{ color: catSubColor }}>
+              New 2026 Drops
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>'"]/g, char => ({
@@ -82,14 +237,15 @@ const typographyDefaults = {
   },
 };
 
-function readTypography(raw, template) {
+function readTypography(raw, template, defaultsSource = typographyDefaults) {
   let saved = raw;
   if (typeof raw === 'string') {
     try { saved = JSON.parse(raw); } catch (e) { saved = {}; }
   }
-  return Object.keys(typographyDefaults[template]).reduce((result, area) => ({
+  const tplDefaults = (defaultsSource && defaultsSource[template]) || typographyDefaults[template];
+  return Object.keys(tplDefaults).reduce((result, area) => ({
     ...result,
-    [area]: { ...typographyDefaults[template][area], ...(saved?.[area] || {}) },
+    [area]: { ...tplDefaults[area], ...(saved?.[area] || {}) },
   }), {});
 }
 
@@ -154,7 +310,7 @@ function readTemplateTwoFooter(raw) {
   };
 }
 
-function TemplateTwoFooterEditor({ value, onChange, errors, enabledPayments }) {
+function TemplateTwoFooterEditor({ value, onChange, errors, enabledPayments, canViewFeatures = false }) {
   const update = (path, nextValue) => {
     const next = structuredClone(value);
     let target = next;
@@ -180,11 +336,40 @@ function TemplateTwoFooterEditor({ value, onChange, errors, enabledPayments }) {
       </div>
 
       <section className="space-y-3 border-t border-orange-100 pt-5">
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-orange-100 bg-white p-4"><div><h5 className="font-bold text-gray-900">Store benefits</h5><p className="mt-1 text-xs text-gray-500">Manage the title, subtitle, icon, order, and visibility in Features &amp; Badges. Active benefits are shown across storefront templates; deactivate all items there to hide this section.</p></div><a href="/admin/features" target="_blank" rel="noreferrer" className="rounded-lg bg-orange-500 px-3 py-2 text-xs font-bold text-white hover:bg-orange-600">Manage Features &amp; Badges ↗</a></div>
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-orange-100 bg-white p-4">
+          <div>
+            <h5 className="font-bold text-gray-900">Store benefits</h5>
+            <p className="mt-1 text-xs text-gray-500">Manage the title, subtitle, icon, order, and visibility in Features &amp; Badges. Active benefits are shown across storefront templates; deactivate all items there to hide this section.</p>
+          </div>
+          {canViewFeatures && (
+            <a href="/admin/features" target="_blank" rel="noreferrer" className="rounded-lg bg-orange-500 px-3 py-2 text-xs font-bold text-white hover:bg-orange-600">
+              Manage Features &amp; Badges ↗
+            </a>
+          )}
+        </div>
       </section>
 
       <section className="grid grid-cols-1 gap-4 border-t border-orange-100 pt-5 lg:grid-cols-2">
-        {['shop', 'quick'].map(column => <div key={column} className="rounded-xl border border-gray-100 bg-white p-4 space-y-3"><Field label={`${column === 'shop' ? 'Shop' : 'Quick links'} column heading`}><input value={value[column].title} onChange={e => update([column, 'title'], e.target.value)} className={inputClass} /></Field>{value[column].links.map((link, index) => <div key={index} className="grid grid-cols-1 gap-2 sm:grid-cols-2"><Field label={`Link ${index + 1} label`}><input value={link.label} onChange={e => updateLink(column, index, 'label', e.target.value)} className={inputClass} /></Field><Field label="URL or path"><input value={link.url} onChange={e => updateLink(column, index, 'url', e.target.value)} className={inputClass} placeholder="/about or https://..." /></Field></div>)}</div>)}
+        {['shop', 'quick'].map(column => (
+          <div key={column} className="rounded-xl border border-gray-100 bg-white p-4 space-y-3">
+            <Field label={`${column === 'shop' ? 'Shop' : 'Quick links'} column heading`}>
+              <input value={value[column].title} onChange={e => update([column, 'title'], e.target.value)} className={inputClass} />
+            </Field>
+            {value[column].links.map((link, index) => {
+              const unsafeUrl = !isSafeFooterLink(link.url);
+              return (
+                <div key={index} className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <Field label={`Link ${index + 1} label`}>
+                    <input value={link.label} onChange={e => updateLink(column, index, 'label', e.target.value)} className={inputClass} />
+                  </Field>
+                  <Field label="URL or path" error={unsafeUrl ? 'Use /path, https://, mailto:, or tel:' : undefined}>
+                    <input value={link.url} onChange={e => updateLink(column, index, 'url', e.target.value)} className={inputClass} placeholder="/about or https://..." />
+                  </Field>
+                </div>
+              );
+            })}
+          </div>
+        ))}
       </section>
 
       <section className="border-t border-orange-100 pt-5">
@@ -232,7 +417,7 @@ function TypographyEditor({ template, value, onChange, onReset }) {
         const current = value[area] || typographyDefaults[template][area];
         return (
           <div key={area} className="rounded-xl border border-gray-100 bg-white p-3">
-            <div className="grid grid-cols-1 lg:grid-cols-[1.2fr_1.5fr_88px_100px_100px_120px] gap-3 items-end">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1.2fr_1.5fr_88px_100px_100px_120px] gap-3 items-end">
               <p className="text-sm font-semibold text-gray-800">{label}</p>
               <Field label="Font family">
                 <select value={current.font} onChange={e => update(area, 'font', e.target.value)} className={inputClass}>
@@ -281,14 +466,16 @@ function TypographyEditor({ template, value, onChange, onReset }) {
   );
 }
 
-export default function Settings({ settings, templateStatus = {} }) {
-  const [activeTab, setActiveTab] = useState(() => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === 'seo' ? 'seo' : 'brand');
-  const [testEmail, setTestEmail] = useState('');
-  const [processing, setProcessing] = useState(false);
-  const [legalPreview, setLegalPreview] = useState(null);
-  const [activeLegalEditor, setActiveLegalEditor] = useState('terms_content');
+const validSettingsTabs = new Set(['brand', 'chat', 'homepage', 'theme', 'payments', 'shipping', 'mail', 'seo', 'tracking', 'legal', 'courier', 'fog']);
 
-  const { data, setData, errors, setError, clearErrors } = useForm({
+function resolveSettingsTab(raw) {
+  const value = String(raw || '').trim().toLowerCase();
+  if (value === 'template') return 'theme';
+  return validSettingsTabs.has(value) ? value : null;
+}
+
+function buildSettingsFormState(settings, resolvedTypographyDefaults) {
+  return {
     // Brand
     site_name: settings.site_name || '', tagline: settings.tagline || '',
     header_logo_height: settings.header_logo_height || '48', header_title_size: settings.header_title_size || '18', header_tagline_size: settings.header_tagline_size || '11',
@@ -302,12 +489,12 @@ export default function Settings({ settings, templateStatus = {} }) {
     contact_hours: settings.contact_hours || '', contact_title: settings.contact_title || '', contact_intro: settings.contact_intro || '',
     facebook_url: settings.facebook_url || '', instagram_url: settings.instagram_url || '', twitter_url: settings.twitter_url || '', youtube_url: settings.youtube_url || '', search_placeholder: settings.search_placeholder || '',
     logo_file: null, favicon_file: null, seo_image_file: null, remove_logo: false, remove_favicon: false, remove_seo_image: false,
-    
+
     // Chat
     chat_enabled: settings.chat_enabled === '1' || settings.chat_enabled === true,
     whatsapp_number: settings.whatsapp_number || '', messenger_page: settings.messenger_page || '',
     call_number: settings.call_number || '',
-    
+
     // Homepage
     show_brands_marquee: settings.show_brands_marquee === '1', brands_marquee: settings.brands_marquee || '',
     header_promo_text: settings.header_promo_text || '', header_promo_link: settings.header_promo_link || '', shop_subtitle: settings.shop_subtitle || '',
@@ -336,21 +523,15 @@ export default function Settings({ settings, templateStatus = {} }) {
     product_page_buy_text: settings.product_page_buy_text || 'ORDER NOW',
     product_page_buy_bg_color: settings.product_page_buy_bg_color || '#0b1c21',
     product_page_buy_text_color: settings.product_page_buy_text_color || '#ffffff',
-
-    // COD Quick Order Button
     product_page_cod_enabled: settings.product_page_cod_enabled !== '0',
     product_page_cod_text: settings.product_page_cod_text || 'ক্যাশ অন ডেলিভারিতে অর্ডার করুন',
     product_page_cod_bg_color: settings.product_page_cod_bg_color || '#16a34a',
     product_page_cod_text_color: settings.product_page_cod_text_color || '#ffffff',
-
-    // WhatsApp Order Button
     product_page_whatsapp_enabled: settings.product_page_whatsapp_enabled !== '0',
     product_page_whatsapp_text: settings.product_page_whatsapp_text || 'WhatsApp Order',
     product_page_whatsapp_number: settings.whatsapp_number || settings.product_page_whatsapp_number || '',
     product_page_whatsapp_bg_color: settings.product_page_whatsapp_bg_color || '#25D366',
     product_page_whatsapp_text_color: settings.product_page_whatsapp_text_color || '#ffffff',
-
-    // Call For Order Button
     product_page_call_enabled: settings.product_page_call_enabled !== '0',
     product_page_call_text: settings.product_page_call_text || 'Call For Order',
     product_page_call_number: settings.product_page_call_number || settings.call_number || settings.contact_phone || '',
@@ -362,7 +543,7 @@ export default function Settings({ settings, templateStatus = {} }) {
     pay_cod_enabled: settings.pay_cod_enabled === '1', pay_bkash_enabled: settings.pay_bkash_enabled === '1', pay_nagad_enabled: settings.pay_nagad_enabled === '1', pay_rocket_enabled: settings.pay_rocket_enabled === '1',
     show_cards_in_footer: settings.show_cards_in_footer === '1',
     cod_delivery_upfront: settings.cod_delivery_upfront !== '0',
-    
+
     // Shipping
     shipping_inside_dhaka: settings.shipping_inside_dhaka || '0', shipping_outside_dhaka: settings.shipping_outside_dhaka || '0',
     free_shipping_min_amount: settings.free_shipping_min_amount || '0',
@@ -373,11 +554,11 @@ export default function Settings({ settings, templateStatus = {} }) {
     shipping_inside_label: settings.shipping_inside_label || '', shipping_outside_label: settings.shipping_outside_label || '', shipping_charge_intro: settings.shipping_charge_intro || 'Your delivery charge is calculated at checkout from the delivery area you choose.', currency_symbol: settings.currency_symbol || '৳', currency_code: settings.currency_code || 'BDT',
     checkout_delivery_note_enabled: settings.checkout_delivery_note_enabled !== '0',
     checkout_delivery_note_label: settings.checkout_delivery_note_label || 'ডেলিভারি সংক্রান্ত বিশেষ নোট (ঐচ্ছিক)',
-    
-    // Mail
+
+    // Mail (passwords are masked by the controller — blank keeps existing)
     otp_enabled: settings.otp_enabled === '1', mail_mailer: settings.mail_mailer || 'log', mail_host: settings.mail_host || '', mail_port: settings.mail_port || '',
     mail_username: settings.mail_username || '', mail_password: '', mail_encryption: settings.mail_encryption || 'none', mail_from_address: settings.mail_from_address || '', mail_from_name: settings.mail_from_name || '',
-    
+
     // SEO
     default_meta_title: settings.default_meta_title || '', default_meta_description: settings.default_meta_description || '', default_meta_keywords: settings.default_meta_keywords || '',
     seo_target_keywords: settings.seo_target_keywords || '',
@@ -388,42 +569,42 @@ export default function Settings({ settings, templateStatus = {} }) {
     seo_llms_txt_notes: settings.seo_llms_txt_notes || '',
     seo_https_redirect_enabled: settings.seo_https_redirect_enabled === '1' || settings.seo_https_redirect_enabled === true,
     seo_canonical_host: settings.seo_canonical_host || 'non_www',
-    
+
     // Tracking
     tracking_gtm_id: settings.tracking_gtm_id || '', tracking_ga4_id: settings.tracking_ga4_id || '', tracking_ga4_mode: settings.tracking_ga4_mode || 'direct', tracking_meta_pixel_id: settings.tracking_meta_pixel_id || '', tracking_meta_pixel_consent_required: settings.tracking_meta_pixel_consent_required !== '0', tracking_meta_capi_enabled: settings.tracking_meta_capi_enabled === '1', tracking_meta_capi_access_token: '', tracking_meta_capi_clear_token: false, tracking_hotjar_id: settings.tracking_hotjar_id || '',
-    
+
     // Legal
     about_content: settings.about_content || '', terms_content: settings.terms_content || '', privacy_content: settings.privacy_content || '', refund_content: settings.refund_content || '', shipping_content: settings.shipping_content || '', shipping_page_enabled: settings.shipping_page_enabled !== '0',
 
-    // Courier APIs
-    courier_default:      settings.courier_default      || 'steadfast',
-    steadfast_api_key:    settings.steadfast_api_key    || '',
-    steadfast_secret_key: settings.steadfast_secret_key || '',
-    pathao_client_id:     settings.pathao_client_id     || '',
-    pathao_client_secret: settings.pathao_client_secret || '',
-    pathao_username:      settings.pathao_username      || '',
-    pathao_password:      settings.pathao_password      || '',
-    pathao_store_id:      settings.pathao_store_id      || '',
-    redx_api_token:       settings.redx_api_token       || '',
+    // Courier APIs (credentials masked — blank preserves saved value)
+    courier_default:      settings.courier_default || 'steadfast',
+    steadfast_api_key:    '',
+    steadfast_secret_key: '',
+    pathao_client_id:     '',
+    pathao_client_secret: '',
+    pathao_username:      '',
+    pathao_password:      '',
+    pathao_store_id:      settings.pathao_store_id || '',
+    redx_api_token:       '',
 
     // Fake Order Guard
-    fog_enabled:                      settings.fog_enabled                      === '1',
-    fog_ip_block_enabled:             settings.fog_ip_block_enabled             === '1',
-    fog_device_block_enabled:         settings.fog_device_block_enabled         === '1',
-    fog_phone_block_enabled:          settings.fog_phone_block_enabled          === '1',
-    fog_fake_number_block_enabled:    settings.fog_fake_number_block_enabled    === '1',
-    fog_auto_block_ip_on_cancel:      settings.fog_auto_block_ip_on_cancel      === '1',
-    fog_bdcourier_enabled:            settings.fog_bdcourier_enabled            === '1',
-    fog_bdcourier_auto_check_checkout:settings.fog_bdcourier_auto_check_checkout=== '1',
-    fog_bdcourier_api_key:            settings.fog_bdcourier_api_key            || '',
-    fog_bdcourier_min_success_rate:   settings.fog_bdcourier_min_success_rate   || '0',
-    fog_bdcourier_block_risk_levels:  settings.fog_bdcourier_block_risk_levels  || 'danger,high',
-    fog_ip_cooldown_minutes:          settings.fog_ip_cooldown_minutes          || '0',
-    fog_phone_cooldown_minutes:       settings.fog_phone_cooldown_minutes       || '0',
-    fog_max_orders_per_phone:         settings.fog_max_orders_per_phone         || '0',
+    fog_enabled:                       settings.fog_enabled === '1',
+    fog_ip_block_enabled:              settings.fog_ip_block_enabled === '1',
+    fog_device_block_enabled:          settings.fog_device_block_enabled === '1',
+    fog_phone_block_enabled:           settings.fog_phone_block_enabled === '1',
+    fog_fake_number_block_enabled:     settings.fog_fake_number_block_enabled === '1',
+    fog_auto_block_ip_on_cancel:       settings.fog_auto_block_ip_on_cancel === '1',
+    fog_bdcourier_enabled:             settings.fog_bdcourier_enabled === '1',
+    fog_bdcourier_auto_check_checkout: settings.fog_bdcourier_auto_check_checkout === '1',
+    fog_bdcourier_api_key:             '',
+    fog_bdcourier_min_success_rate:    settings.fog_bdcourier_min_success_rate || '0',
+    fog_bdcourier_block_risk_levels:   settings.fog_bdcourier_block_risk_levels || 'danger,high',
+    fog_ip_cooldown_minutes:           settings.fog_ip_cooldown_minutes || '0',
+    fog_phone_cooldown_minutes:        settings.fog_phone_cooldown_minutes || '0',
+    fog_max_orders_per_phone:          settings.fog_max_orders_per_phone || '0',
 
     // Storefront Template
-    storefront_template: settings.storefront_template || 'template-2',
+    storefront_template: settings.storefront_template === 'template-1' ? 'template-1' : 'template-2',
     template_1_navbar_menu: settings.template_1_navbar_menu || 'coza',
     template_1_site_name_style: settings.template_1_site_name_style || 'default',
     template_1_show_search: settings.template_1_show_search === '1',
@@ -469,15 +650,61 @@ export default function Settings({ settings, templateStatus = {} }) {
     template_1_overview_new_count: settings.template_1_overview_new_count || '12',
     template_1_overview_best_count: settings.template_1_overview_best_count || '12',
     homepage_product_overview_order: settings.homepage_product_overview_order || 'newest',
-    theme_typography_template_1: readTypography(settings.theme_typography_template_1, 'template-1'),
-    theme_typography_template_2: readTypography(settings.theme_typography_template_2, 'template-2'),
+    theme_typography_template_1: readTypography(settings.theme_typography_template_1, 'template-1', resolvedTypographyDefaults),
+    theme_typography_template_2: readTypography(settings.theme_typography_template_2, 'template-2', resolvedTypographyDefaults),
     template_2_footer_config: readTemplateTwoFooter(settings.template_2_footer_config),
+  };
+}
+
+export default function Settings({
+  settings = {},
+  initialTab = null,
+  templateStatus = {},
+  templateCoverage = [],
+  typographyDefaults: propTypographyDefaults = null,
+  canEdit = false,
+  canEditFraudGuard = false,
+  canExecuteMail = false,
+  canViewFeatures = false,
+  canViewBanners = false,
+  canViewSeoCompletion = false,
+}) {
+  const resolvedTypographyDefaults = propTypographyDefaults || typographyDefaults;
+  const [activeTab, setActiveTab] = useState(() => {
+    const queryTab = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('tab') : null;
+    return resolveSettingsTab(queryTab) || resolveSettingsTab(initialTab) || 'brand';
   });
+  const [tabSearch, setTabSearch] = useState('');
+  const [themeSection, setThemeSection] = useState('all');
+  const [testEmail, setTestEmail] = useState('');
+  const [processing, setProcessing] = useState(false);
+  const [legalPreview, setLegalPreview] = useState(null);
+  const [activeLegalEditor, setActiveLegalEditor] = useState('terms_content');
+
+  const { data, setData, errors, setError, clearErrors } = useForm(() => buildSettingsFormState(settings, resolvedTypographyDefaults));
+
+  useEffect(() => {
+    setData(buildSettingsFormState(settings, resolvedTypographyDefaults));
+  }, [settings]);
+
+  const selectTab = (nextTab) => {
+    const normalized = resolveSettingsTab(nextTab) || 'brand';
+    setActiveTab(normalized);
+    if (typeof window !== 'undefined' && window.history && typeof window.history.replaceState === 'function') {
+      const nextUrl = `/admin/settings?tab=${normalized}`;
+      window.history.replaceState({}, '', nextUrl);
+    }
+  };
 
   const selectedLegalPage = legalPageEditors.find(page => page.id === activeLegalEditor) || legalPageEditors[0];
 
+  const tabCanEdit = activeTab === 'fog' ? canEditFraudGuard : canEdit;
+
   const submitSection = async (e, section) => {
     e.preventDefault();
+    const permitted = section === 'fake_order_guard' ? canEditFraudGuard : canEdit;
+    if (!permitted) return;
+
     clearErrors();
     setProcessing(true);
     try {
@@ -502,6 +729,16 @@ export default function Settings({ settings, templateStatus = {} }) {
         preserveScroll: true,
         onSuccess: () => {
           if (section === 'mail') setData('mail_password', '');
+          if (section === 'courier') {
+            setData('steadfast_api_key', '');
+            setData('steadfast_secret_key', '');
+            setData('pathao_client_id', '');
+            setData('pathao_client_secret', '');
+            setData('pathao_username', '');
+            setData('pathao_password', '');
+            setData('redx_api_token', '');
+          }
+          if (section === 'fake_order_guard') setData('fog_bdcourier_api_key', '');
           if (section === 'tracking') { setData('tracking_meta_capi_access_token', ''); setData('tracking_meta_capi_clear_token', false); }
           if (section === 'brand') { setData('logo_file', null); setData('favicon_file', null); setData('seo_image_file', null); setData('remove_logo', false); setData('remove_favicon', false); setData('remove_seo_image', false); }
         },
@@ -514,74 +751,139 @@ export default function Settings({ settings, templateStatus = {} }) {
     }
   };
 
+  const resetActiveTemplateDefaults = () => {
+    if (!canEdit) return;
+    const tpl = data.storefront_template;
+    const defaults = templateStyleDefaults[tpl] || {};
+    const typoKey = `theme_typography_${tpl.replace('-', '_')}`;
+    const nextData = {
+      ...data,
+      ...defaults,
+      [typoKey]: readTypography({}, tpl, resolvedTypographyDefaults),
+    };
+    if (tpl === 'template-2') {
+      nextData.template_2_footer_config = readTemplateTwoFooter('');
+    }
+    setData(nextData);
+  };
+
   const handleTestMail = () => {
-    if (!testEmail) return alert('Enter email to test.');
+    if (!canExecuteMail || !testEmail) return;
     router.post('/admin/settings/test-mail', { test_email: testEmail }, { preserveScroll: true, onSuccess: () => setTestEmail('') });
   };
 
   const tabs = [
     {
-      id: 'brand', label: 'Brand & General',
+      id: 'brand', label: 'Brand & General', keywords: 'logo favicon site name footer social',
       icon: <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 01-2.83 0L2 12V2h10l8.59 8.59a2 2 0 010 2.82z"/><circle cx="7" cy="7" r="1.5" fill="currentColor" stroke="none"/></svg>
     },
     {
-      id: 'chat', label: 'Live Chat',
+      id: 'chat', label: 'Live Chat', keywords: 'whatsapp messenger call widget',
       icon: <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
     },
     {
-      id: 'homepage', label: 'Homepage Config',
+      id: 'homepage', label: 'Homepage Config', keywords: 'marquee promo flash sale categories',
       icon: <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
     },
     {
-      id: 'theme', label: 'Template',
+      id: 'theme', label: 'Template', keywords: 'theme template-1 template-2 coza hero overlay category typography footer preview',
       icon: <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
     },
     {
-      id: 'payments', label: 'Payments',
+      id: 'payments', label: 'Payments', keywords: 'cod bkash nagad rocket',
       icon: <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>
     },
     {
-      id: 'shipping', label: 'Shipping & Currency',
+      id: 'shipping', label: 'Shipping & Currency', keywords: 'dhaka free delivery note currency tax',
       icon: <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="1" y="3" width="15" height="13" rx="1"/><path d="M16 8h4l3 5v3h-7V8z"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>
     },
     {
-      id: 'mail', label: 'Email & OTP',
+      id: 'mail', label: 'Email & OTP', keywords: 'smtp mailer password approval',
       icon: <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
     },
     {
-      id: 'seo', label: 'SEO',
+      id: 'seo', label: 'SEO', keywords: 'meta canonical llms keywords',
       icon: <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
     },
     {
-      id: 'tracking', label: 'Tracking',
+      id: 'tracking', label: 'Tracking', keywords: 'gtm ga4 meta pixel capi hotjar',
       icon: <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
     },
     {
-      id: 'legal', label: 'Legal Pages',
+      id: 'legal', label: 'Legal Pages', keywords: 'about terms privacy refund shipping policy',
       icon: <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
     },
     {
-      id: 'courier', label: 'Courier APIs',
+      id: 'courier', label: 'Courier APIs', keywords: 'steadfast pathao redx api keys',
       icon: <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 17H3a2 2 0 01-2-2V5a2 2 0 012-2h11a2 2 0 012 2v3"/><rect x="9" y="11" width="14" height="10" rx="2"/><circle cx="12" cy="16" r="1"/></svg>
     },
     {
-      id: 'fog', label: 'Fake Order Guard',
+      id: 'fog', label: 'Fake Order Guard', keywords: 'fraud cooldown bdcourier ip phone',
       icon: <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
     },
   ];
+
+  const normalizedTabQuery = tabSearch.trim().toLowerCase();
+  const filteredTabs = normalizedTabQuery === ''
+    ? tabs
+    : tabs.filter(t => `${t.label} ${t.keywords}`.toLowerCase().includes(normalizedTabQuery));
 
   return (
     <>
       <Head title="Settings" />
       <AdminLayout title="Settings">
         <div className="flex flex-col md:flex-row gap-6">
-          {/* Sidebar Tabs */}
-          <div className="w-full md:w-64 shrink-0">
+          {/* Mobile Horizontal Tab Strip + Search (<768px) */}
+          <div className="md:hidden space-y-2.5">
+            <input
+              type="search"
+              aria-label="Search settings tabs"
+              value={tabSearch}
+              onChange={e => setTabSearch(e.target.value)}
+              placeholder="Search settings section (e.g. template, hero, courier)..."
+              className="w-full border border-gray-200 bg-white rounded-xl px-3.5 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-orange-300"
+            />
+            <div className="flex gap-1.5 overflow-x-auto pb-1">
+              {filteredTabs.map(t => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => selectTab(t.id)}
+                  className={`flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl whitespace-nowrap shrink-0 border transition-colors ${
+                    activeTab === t.id
+                      ? 'bg-orange-50 border-orange-300 text-orange-700'
+                      : 'bg-white border-gray-200 text-gray-600'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Desktop Sidebar Tabs (>=768px) */}
+          <div className="hidden md:block w-64 shrink-0">
             <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden sticky top-20">
+              <div className="p-2.5 border-b border-gray-100">
+                <input
+                  type="search"
+                  aria-label="Search settings"
+                  value={tabSearch}
+                  onChange={e => setTabSearch(e.target.value)}
+                  placeholder="Search settings..."
+                  className="w-full border border-gray-200 bg-gray-50 focus:bg-white rounded-xl px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-orange-300"
+                />
+              </div>
               <nav className="flex flex-col p-2 space-y-1">
-                {tabs.map(t => (
-                  <button key={t.id} onClick={() => setActiveTab(t.id)}
-                    className={`flex items-center gap-2.5 px-4 py-2.5 text-sm font-medium rounded-xl text-left transition-colors ${activeTab === t.id ? 'bg-orange-50 text-orange-600' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-700'}`}>
+                {filteredTabs.length === 0 ? (
+                  <p className="text-xs text-gray-400 px-3 py-4 text-center">No matching settings tab.</p>
+                ) : filteredTabs.map(t => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => selectTab(t.id)}
+                    className={`flex items-center gap-2.5 px-4 py-2.5 text-sm font-medium rounded-xl text-left transition-colors ${activeTab === t.id ? 'bg-orange-50 text-orange-600' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-700'}`}
+                  >
                     <span className={`flex-shrink-0 ${activeTab === t.id ? 'text-orange-500' : 'text-gray-400'}`}>{t.icon}</span>
                     {t.label}
                   </button>
@@ -591,12 +893,24 @@ export default function Settings({ settings, templateStatus = {} }) {
           </div>
 
           {/* Form Area */}
-          <div className="flex-1 max-w-4xl">
+          <div className="flex-1 max-w-4xl space-y-4">
+            {!tabCanEdit && (
+              <div className="rounded-2xl border border-gray-200 bg-gray-50 px-4 py-2.5 flex items-center justify-between gap-2 text-xs text-gray-600">
+                <span>Read-only access — saving changes in this section is disabled for your role.</span>
+                <span className="px-2 py-0.5 rounded-full bg-white border border-gray-200 font-semibold">Read-only view</span>
+              </div>
+            )}
+
+            {errors.testing_mode && (
+              <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-800">
+                {errors.testing_mode}
+              </div>
+            )}
             {activeTab === 'brand' && (
               <form onSubmit={e => submitSection(e, 'brand')} className="space-y-5">
                 <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 space-y-5">
                   <h3 className="font-bold text-gray-900 pb-3 border-b border-gray-50">Brand & Identity</h3>
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <Field label="Site Name" error={errors.site_name}><input value={data.site_name} onChange={e => setData('site_name', e.target.value)} className={inputClass} required /></Field>
                     <Field label="Search Placeholder" error={errors.search_placeholder}><input value={data.search_placeholder} onChange={e => setData('search_placeholder', e.target.value)} className={inputClass} /></Field>
                   </div>
@@ -722,7 +1036,7 @@ export default function Settings({ settings, templateStatus = {} }) {
                   </div>
                   </div>
 
-                <button type="submit" disabled={processing} className="px-6 py-3 bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white font-semibold rounded-xl flex items-center gap-2">
+                <button type="submit" disabled={!canEdit || processing} className="px-6 py-3 bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white font-semibold rounded-xl flex items-center gap-2">
                   <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7"/></svg>
                   Save Brand Settings
                 </button>
@@ -827,7 +1141,7 @@ export default function Settings({ settings, templateStatus = {} }) {
                   </div>
                 </div>
 
-                <button type="submit" disabled={processing} className="px-6 py-3 bg-green-500 hover:bg-green-600 disabled:opacity-60 text-white font-semibold rounded-xl">Save Chat Settings</button>
+                <button type="submit" disabled={!canEdit || processing} className="px-6 py-3 bg-green-500 hover:bg-green-600 disabled:opacity-60 text-white font-semibold rounded-xl">Save Chat Settings</button>
               </form>
             )}
 
@@ -1018,7 +1332,7 @@ export default function Settings({ settings, templateStatus = {} }) {
                   </Field>
                 </div>}
 
-                <button type="submit" disabled={processing} className="px-6 py-3 bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white font-semibold rounded-xl flex items-center gap-2">
+                <button type="submit" disabled={!canEdit || processing} className="px-6 py-3 bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white font-semibold rounded-xl flex items-center gap-2">
                   <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7"/></svg>
                   Save Homepage Settings
                 </button>
@@ -1027,351 +1341,547 @@ export default function Settings({ settings, templateStatus = {} }) {
 
             {activeTab === 'theme' && (
               <form onSubmit={e => submitSection(e, 'theme')} className="space-y-5">
-                <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 space-y-5">
-                  <div className="flex items-center justify-between gap-4 pb-3 border-b border-gray-50">
+                <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 sm:p-6 space-y-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-gray-50">
                     <div>
                       <h3 className="font-bold text-gray-900">Storefront Template</h3>
-                      <p className="text-sm text-gray-500 mt-1">Choose the active customer-facing shop design.</p>
+                      <p className="text-sm text-gray-500 mt-1">Choose the active customer-facing shop design and inspect live preview styles.</p>
                     </div>
-                    <span className="text-xs font-semibold rounded-full bg-orange-50 text-orange-600 px-3 py-1">
-                      Current: {data.storefront_template.replace('template-', 'Template ')}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-semibold rounded-full bg-orange-50 text-orange-600 px-3 py-1">
+                        Current: {data.storefront_template.replace('template-', 'Template ')}
+                      </span>
+                      <a
+                        href={`/?preview_template=${encodeURIComponent(data.storefront_template)}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 px-3 py-1.5 text-xs font-semibold text-gray-700"
+                      >
+                        Preview in Storefront ↗
+                      </a>
+                      <button
+                        type="button"
+                        onClick={resetActiveTemplateDefaults}
+                        disabled={!canEdit || processing}
+                        className="rounded-xl border border-gray-200 bg-gray-50 hover:bg-gray-100 disabled:opacity-50 px-3 py-1.5 text-xs font-semibold text-gray-700"
+                      >
+                        Reset Template Defaults
+                      </button>
+                    </div>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {/* Section Filter Pills */}
+                  <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter template sections">
                     {[
-                      {
-                        id: 'template-1',
-                        name: 'Template 1',
-                        note: 'Coza-style clean fashion/catalog layout',
-                        palette: ['#717fe0', '#222222', '#ffffff'],
-                      },
-                      {
-                        id: 'template-2',
-                        name: 'Template 2',
-                        note: 'Smart marketplace layout with orange deals styling',
-                        palette: ['#f2541c', '#747d8c', '#ffffff'],
-                      },
-                    ].map(template => {
-                      const selected = data.storefront_template === template.id;
-                      return (
-                        <label
-                          key={template.id}
-                          className={`cursor-pointer rounded-2xl border p-4 transition-all ${selected ? 'border-orange-400 bg-orange-50 ring-2 ring-orange-100' : 'border-gray-100 bg-white hover:border-gray-200'}`}
-                        >
-                          <div className="flex items-start justify-between gap-3">
-                            <div>
-                              <p className="font-bold text-gray-900">{template.name}</p>
-                              <p className="text-sm text-gray-500 mt-1">{template.note}</p>
+                      { id: 'all', label: 'All Sections' },
+                      { id: 'design', label: 'Hero & Banners' },
+                      { id: 'layout', label: 'Layout & Counts' },
+                      ...(data.storefront_template === 'template-2' ? [{ id: 'footer', label: 'Footer' }] : []),
+                      { id: 'typography', label: 'Typography' },
+                      { id: 'coverage', label: 'Template Coverage' },
+                    ].map(sec => (
+                      <button
+                        key={sec.id}
+                        type="button"
+                        onClick={() => setThemeSection(sec.id)}
+                        className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-colors ${themeSection === sec.id ? 'bg-orange-500 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}
+                      >
+                        {sec.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <fieldset disabled={!canEdit} className="space-y-5 disabled:opacity-80">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {[
+                        {
+                          id: 'template-1',
+                          name: 'Template 1',
+                          note: 'Coza-style clean fashion/catalog layout',
+                          palette: ['#717fe0', '#222222', '#ffffff'],
+                        },
+                        {
+                          id: 'template-2',
+                          name: 'Template 2',
+                          note: 'Smart marketplace layout with orange deals styling',
+                          palette: ['#f2541c', '#747d8c', '#ffffff'],
+                        },
+                      ].map(template => {
+                        const selected = data.storefront_template === template.id;
+                        return (
+                          <label
+                            key={template.id}
+                            className={`cursor-pointer rounded-2xl border p-4 transition-all ${selected ? 'border-orange-400 bg-orange-50 ring-2 ring-orange-100' : 'border-gray-100 bg-white hover:border-gray-200'}`}
+                          >
+                            <div className="flex items-start justify-between gap-3">
+                              <div>
+                                <p className="font-bold text-gray-900">{template.name}</p>
+                                <p className="text-sm text-gray-500 mt-1">{template.note}</p>
+                              </div>
+                              <input
+                                type="radio"
+                                name="storefront_template"
+                                value={template.id}
+                                checked={selected}
+                                onChange={e => {
+                                  const nextTpl = e.target.value;
+                                  setData('storefront_template', nextTpl);
+                                  if (nextTpl !== 'template-2' && themeSection === 'footer') {
+                                    setThemeSection('all');
+                                  }
+                                }}
+                                className="mt-1 h-4 w-4 accent-orange-500"
+                              />
                             </div>
-                            <input
-                              type="radio"
-                              name="storefront_template"
-                              value={template.id}
-                              checked={selected}
-                              onChange={e => setData('storefront_template', e.target.value)}
-                              className="mt-1 h-4 w-4 accent-orange-500"
-                            />
-                          </div>
-                          <div className="mt-4 rounded-xl border border-gray-100 bg-white p-3">
-                            <div className="h-20 rounded-lg border border-gray-100 overflow-hidden">
-                              <div className="h-4" style={{ backgroundColor: template.palette[1] }} />
-                              <div className="grid grid-cols-3 gap-2 p-3" style={{ backgroundColor: template.palette[2] }}>
-                                <div className="h-10 rounded" style={{ backgroundColor: template.palette[0] }} />
-                                <div className="h-10 rounded bg-gray-100" />
-                                <div className="h-10 rounded bg-gray-100" />
+                            <div className="mt-4 rounded-xl border border-gray-100 bg-white p-3">
+                              <div className="h-20 rounded-lg border border-gray-100 overflow-hidden">
+                                <div className="h-4" style={{ backgroundColor: template.palette[1] }} />
+                                <div className="grid grid-cols-3 gap-2 p-3" style={{ backgroundColor: template.palette[2] }}>
+                                  <div className="h-10 rounded" style={{ backgroundColor: template.palette[0] }} />
+                                  <div className="h-10 rounded bg-gray-100" />
+                                  <div className="h-10 rounded bg-gray-100" />
+                                </div>
                               </div>
                             </div>
-                          </div>
-                        </label>
-                      );
-                    })}
-                  </div>
-
-                  {data.storefront_template === 'template-1' && (
-                    <div className="rounded-2xl border border-gray-100 bg-gray-50 p-4 space-y-4">
-                      <div>
-                        <h4 className="text-sm font-bold text-gray-900">Template 1 Dependencies</h4>
-                        <div className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-3">
-                          {[
-                            ['Assets', templateStatus.template_1_assets],
-                            ['CSS bridge', templateStatus.template_1_css],
-                            ['Fonts', templateStatus.template_1_fonts],
-                          ].map(([label, ok]) => (
-                            <div key={label} className={`rounded-xl border px-3 py-2 text-sm font-semibold ${ok ? 'border-green-200 bg-green-50 text-green-700' : 'border-red-200 bg-red-50 text-red-700'}`}>
-                              {ok ? 'Ready' : 'Missing'}: {label}
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <Field label="Template 1 Navbar Menu" error={errors.template_1_navbar_menu}>
-                          <select value={data.template_1_navbar_menu} onChange={e => setData('template_1_navbar_menu', e.target.value)} className={inputClass}>
-                            <option value="coza">Coza Menu (Home, Shop, Features, Track, Contact)</option>
-                            <option value="categories">Category Menu (from store categories)</option>
-                          </select>
-                        </Field>
-                        <Field label="Site Name Style" error={errors.template_1_site_name_style}>
-                          <select value={data.template_1_site_name_style} onChange={e => setData('template_1_site_name_style', e.target.value)} className={inputClass}>
-                            <option value="default">Style 1 — Default</option>
-                            <option value="particle">Style 2 — Particle text</option>
-                            <option value="focus">Style 3 — True Focus</option>
-                          </select>
-                          <p className="mt-1 text-xs text-gray-500">Styles 2 and 3 add an animated site name in the Template 1 header.</p>
-                        </Field>
-                        <div className="flex items-end pb-2">
-                          <label className="flex items-center gap-3">
-                            <input type="checkbox" checked={data.template_1_show_search} onChange={e => setData('template_1_show_search', e.target.checked)} className={checkboxClass} />
-                            <span className="text-sm font-medium text-gray-700">Show search in navbar</span>
                           </label>
-                        </div>
-                      </div>
+                        );
+                      })}
+                    </div>
+                    {errors.storefront_template && <p className="text-red-500 text-xs">{errors.storefront_template}</p>}
 
-                      <div className="rounded-xl border border-gray-200 bg-white p-4 space-y-4">
-                        <div>
-                          <h4 className="text-sm font-bold text-gray-900">Template-1 Layout Counts</h4>
-                          <p className="text-xs text-gray-500 mt-1">Control category banner rows and catalog pagination for Template-1.</p>
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                          <Field label="Category Banners Per Row" error={errors.template_1_category_per_row}>
-                            <input type="number" min="2" max="5" value={data.template_1_category_per_row} onChange={e => setData('template_1_category_per_row', e.target.value)} className={inputClass} />
-                          </Field>
-                          <Field label="Products Per Row" error={errors.template_1_product_per_row}>
-                            <input type="number" min="2" max="6" value={data.template_1_product_per_row} onChange={e => setData('template_1_product_per_row', e.target.value)} className={inputClass} />
-                          </Field>
-                          <Field label="Products Per Page" error={errors.template_1_products_per_page}>
-                            <input type="number" min="1" max="48" value={data.template_1_products_per_page} onChange={e => setData('template_1_products_per_page', e.target.value)} className={inputClass} />
-                          </Field>
-                        </div>
-                      </div>
+                    {(themeSection === 'all' || themeSection === 'design') && (
+                      <LiveTemplatePreview
+                        data={data}
+                        typography={data[`theme_typography_${data.storefront_template.replace('-', '_')}`]}
+                      />
+                    )}
 
-                      <div className="rounded-xl border border-gray-200 bg-white p-4 space-y-4">
+                    {data.storefront_template === 'template-1' && (themeSection === 'all' || themeSection === 'design' || themeSection === 'layout') && (
+                      <div className="rounded-2xl border border-gray-100 bg-gray-50 p-4 space-y-4">
                         <div>
-                          <h4 className="text-sm font-bold text-gray-900">Hero Slider Style</h4>
-                          <p className="text-xs text-gray-500 mt-1">Hero images and text are managed from Admin &gt; Banners. Use these controls for the Template-1 presentation only.</p>
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-                          <Field label="Text position">
-                            <select value={data.template_1_hero_text_position} onChange={e => setData('template_1_hero_text_position', e.target.value)} className={inputClass}>
-                              <option value="left">Left</option>
-                              <option value="center">Center</option>
-                              <option value="right">Right</option>
-                            </select>
-                          </Field>
-                          <Field label="Overlay color">
-                            <input type="color" value={data.template_1_hero_overlay_color} onChange={e => setData('template_1_hero_overlay_color', e.target.value)} className="h-[42px] w-full cursor-pointer rounded-xl border border-gray-200 bg-white p-1" />
-                          </Field>
-                          <Field label={`Image wash / overlay (${data.template_1_hero_overlay_opacity}%)`}>
-                            <input type="range" min="0" max="80" value={data.template_1_hero_overlay_opacity} onChange={e => setData('template_1_hero_overlay_opacity', e.target.value)} className="mt-3 w-full accent-orange-500" />
-                          </Field>
-                          <Field label="Text panel background">
-                            <input type="color" value={data.template_1_hero_text_background_color} onChange={e => setData('template_1_hero_text_background_color', e.target.value)} className="h-[42px] w-full cursor-pointer rounded-xl border border-gray-200 bg-white p-1" />
-                          </Field>
-                          <Field label={`Text background opacity (${data.template_1_hero_text_background_opacity}%)`}>
-                            <input type="range" min="0" max="100" value={data.template_1_hero_text_background_opacity} onChange={e => setData('template_1_hero_text_background_opacity', e.target.value)} className="mt-3 w-full accent-orange-500" />
-                          </Field>
-                        </div>
-                        <p className="text-xs text-gray-500">Use 0% for the original, brightest image. Increase this only when text needs more contrast over the photo.</p>
-                      </div>
-
-                      <div className="rounded-xl border border-gray-200 bg-white p-4 space-y-4">
-                        <div>
-                          <h4 className="text-sm font-bold text-gray-900">Category Banner Text Style</h4>
-                          <p className="text-xs text-gray-500 mt-1">Control the readability and appearance of text over the category images.</p>
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                          <Field label="Title color">
-                            <input type="color" value={data.template_1_category_title_color} onChange={e => setData('template_1_category_title_color', e.target.value)} className="h-[42px] w-full cursor-pointer rounded-xl border border-gray-200 bg-white p-1" />
-                          </Field>
-                          <Field label="Subtitle / CTA color">
-                            <input type="color" value={data.template_1_category_secondary_color} onChange={e => setData('template_1_category_secondary_color', e.target.value)} className="h-[42px] w-full cursor-pointer rounded-xl border border-gray-200 bg-white p-1" />
-                          </Field>
-                          <Field label="Overlay color">
-                            <input type="color" value={data.template_1_category_overlay_color} onChange={e => setData('template_1_category_overlay_color', e.target.value)} className="h-[42px] w-full cursor-pointer rounded-xl border border-gray-200 bg-white p-1" />
-                          </Field>
-                          <Field label={`Overlay opacity (${data.template_1_category_overlay_opacity}%)`}>
-                            <input type="range" min="0" max="100" value={data.template_1_category_overlay_opacity} onChange={e => setData('template_1_category_overlay_opacity', e.target.value)} className="mt-3 w-full accent-orange-500" />
-                          </Field>
-                          <Field label={`Hover opacity (${data.template_1_category_hover_overlay_opacity}%)`}>
-                            <input type="range" min="0" max="100" value={data.template_1_category_hover_overlay_opacity} onChange={e => setData('template_1_category_hover_overlay_opacity', e.target.value)} className="mt-3 w-full accent-orange-500" />
-                          </Field>
-                          <Field label="Title size">
-                            <select value={data.template_1_category_title_size} onChange={e => setData('template_1_category_title_size', e.target.value)} className={inputClass}>
-                              {['16px', '18px', '20px', '22px', '24px', '28px', '30px', '32px', '36px', '40px', '48px'].map(size => <option key={size} value={size}>{size}</option>)}
-                            </select>
-                          </Field>
-                          <Field label="Title weight">
-                            <select value={data.template_1_category_title_weight} onChange={e => setData('template_1_category_title_weight', e.target.value)} className={inputClass}>
-                              {['400', '500', '600', '700', '800', '900'].map(weight => <option key={weight} value={weight}>{weight}</option>)}
-                            </select>
-                          </Field>
-                          <Field label="Text alignment">
-                            <select value={data.template_1_category_text_align} onChange={e => setData('template_1_category_text_align', e.target.value)} className={inputClass}>
-                              <option value="left">Left</option>
-                              <option value="center">Center</option>
-                              <option value="right">Right</option>
-                            </select>
-                          </Field>
-                          <Field label="Title style">
-                            <select value={data.template_1_category_title_style} onChange={e => setData('template_1_category_title_style', e.target.value)} className={inputClass}>
-                              <option value="normal">Normal</option>
-                              <option value="italic">Italic</option>
-                            </select>
-                          </Field>
-                          <Field label="Title text case">
-                            <select value={data.template_1_category_title_transform} onChange={e => setData('template_1_category_title_transform', e.target.value)} className={inputClass}>
-                              <option value="none">Normal case</option>
-                              <option value="capitalize">Capitalize</option>
-                              <option value="uppercase">Uppercase</option>
-                              <option value="lowercase">Lowercase</option>
-                            </select>
-                          </Field>
-                          <div className="flex items-end pb-2">
-                            <label className="flex items-center gap-3">
-                              <input type="checkbox" checked={data.template_1_category_text_shadow} onChange={e => setData('template_1_category_text_shadow', e.target.checked)} className={checkboxClass} />
-                              <span className="text-sm font-medium text-gray-700">Text shadow for contrast</span>
-                            </label>
+                          <h4 className="text-sm font-bold text-gray-900">Template 1 Dependencies</h4>
+                          {(!templateStatus.template_1_assets || !templateStatus.template_1_css || !templateStatus.template_1_fonts) && (
+                            <p className="mt-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
+                              One or more Template 1 assets are missing on disk. Verify <code>public/templates/template-1/</code> and rebuild frontend assets before switching production traffic.
+                            </p>
+                          )}
+                          <div className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            {[
+                              ['Assets', templateStatus.template_1_assets],
+                              ['CSS bridge', templateStatus.template_1_css],
+                              ['Fonts', templateStatus.template_1_fonts],
+                            ].map(([label, ok]) => (
+                              <div key={label} className={`rounded-xl border px-3 py-2 text-sm font-semibold ${ok ? 'border-green-200 bg-green-50 text-green-700' : 'border-red-200 bg-red-50 text-red-700'}`}>
+                                {ok ? 'Ready' : 'Missing'}: {label}
+                              </div>
+                            ))}
                           </div>
                         </div>
-                      </div>
 
-                      <div className="rounded-xl border border-gray-200 bg-white p-4 space-y-4">
-                        <div>
-                          <h4 className="text-sm font-bold text-gray-900">Product Overview Counts</h4>
-                          <p className="text-xs text-gray-500 mt-1">Choose how many products appear in each Template-1 overview tab and whether a new product mix appears after each homepage refresh.</p>
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-                          <Field label="All Products">
-                            <input type="number" min="1" max="48" value={data.template_1_overview_all_count} onChange={e => setData('template_1_overview_all_count', e.target.value)} className={inputClass} />
-                          </Field>
-                          <Field label="Featured">
-                            <input type="number" min="1" max="48" value={data.template_1_overview_featured_count} onChange={e => setData('template_1_overview_featured_count', e.target.value)} className={inputClass} />
-                          </Field>
-                          <Field label="New Arrivals">
-                            <input type="number" min="1" max="48" value={data.template_1_overview_new_count} onChange={e => setData('template_1_overview_new_count', e.target.value)} className={inputClass} />
-                          </Field>
-                          <Field label="Best Sellers">
-                            <input type="number" min="1" max="48" value={data.template_1_overview_best_count} onChange={e => setData('template_1_overview_best_count', e.target.value)} className={inputClass} />
-                          </Field>
-                          <Field label="Refresh order">
-                            <select value={data.homepage_product_overview_order} onChange={e => setData('homepage_product_overview_order', e.target.value)} className={inputClass}>
-                              <option value="newest">Keep newest first</option>
-                              <option value="shuffle">Shuffle on each refresh</option>
-                            </select>
-                          </Field>
-                        </div>
-                      </div>
-                    </div>
-                  )}
+                        {(themeSection === 'all' || themeSection === 'layout') && (
+                          <>
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                              <Field label="Template 1 Navbar Menu" error={errors.template_1_navbar_menu}>
+                                <select value={data.template_1_navbar_menu} onChange={e => setData('template_1_navbar_menu', e.target.value)} className={inputClass}>
+                                  <option value="coza">Coza Menu (Home, Shop, Features, Track, Contact)</option>
+                                  <option value="categories">Category Menu (from store categories)</option>
+                                </select>
+                              </Field>
+                              <Field label="Site Name Style" error={errors.template_1_site_name_style}>
+                                <select value={data.template_1_site_name_style} onChange={e => setData('template_1_site_name_style', e.target.value)} className={inputClass}>
+                                  <option value="default">Style 1 — Default</option>
+                                  <option value="particle">Style 2 — Particle text</option>
+                                  <option value="focus">Style 3 — True Focus</option>
+                                </select>
+                                <p className="mt-1 text-xs text-gray-500">Styles 2 and 3 add an animated site name in the Template 1 header.</p>
+                              </Field>
+                              <div className="flex items-end pb-2">
+                                <label className="flex items-center gap-3">
+                                  <input type="checkbox" checked={data.template_1_show_search} onChange={e => setData('template_1_show_search', e.target.checked)} className={checkboxClass} />
+                                  <span className="text-sm font-medium text-gray-700">Show search in navbar</span>
+                                </label>
+                              </div>
+                            </div>
 
-                  {data.storefront_template === 'template-2' && (
-                    <div className="rounded-2xl border border-gray-100 bg-gray-50 p-4 space-y-4">
-                      <div className="rounded-xl border border-gray-200 bg-white p-4 space-y-4">
-                        <div>
-                          <h4 className="text-sm font-bold text-gray-900">Hero Slider Style</h4>
-                          <p className="text-xs text-gray-500 mt-1">Hero images and text are managed from Admin &gt; Banners. These controls set the Template-2 default presentation; each banner's position can still be set individually.</p>
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-                          <Field label="Default text position" error={errors.template_2_hero_text_position}>
-                            <select value={data.template_2_hero_text_position} onChange={e => setData('template_2_hero_text_position', e.target.value)} className={inputClass}>
-                              <option value="left">Left</option>
-                              <option value="center">Center</option>
-                              <option value="right">Right</option>
-                            </select>
-                          </Field>
-                          <Field label="Overlay color" error={errors.template_2_hero_overlay_color}>
-                            <input type="color" value={data.template_2_hero_overlay_color} onChange={e => setData('template_2_hero_overlay_color', e.target.value)} className="h-[42px] w-full cursor-pointer rounded-xl border border-gray-200 bg-white p-1" />
-                          </Field>
-                          <Field label={`Image wash / overlay (${data.template_2_hero_overlay_opacity}%)`} error={errors.template_2_hero_overlay_opacity}>
-                            <input type="range" min="0" max="80" value={data.template_2_hero_overlay_opacity} onChange={e => setData('template_2_hero_overlay_opacity', e.target.value)} className="mt-3 w-full accent-orange-500" />
-                          </Field>
-                          <Field label="Text panel background" error={errors.template_2_hero_text_background_color}>
-                            <input type="color" value={data.template_2_hero_text_background_color} onChange={e => setData('template_2_hero_text_background_color', e.target.value)} className="h-[42px] w-full cursor-pointer rounded-xl border border-gray-200 bg-white p-1" />
-                          </Field>
-                          <Field label={`Text background opacity (${data.template_2_hero_text_background_opacity}%)`} error={errors.template_2_hero_text_background_opacity}>
-                            <input type="range" min="0" max="100" value={data.template_2_hero_text_background_opacity} onChange={e => setData('template_2_hero_text_background_opacity', e.target.value)} className="mt-3 w-full accent-orange-500" />
-                          </Field>
-                        </div>
-                        <p className="text-xs text-gray-500">Use 0% overlay to preserve the original image. The text panel can be increased separately for better readability.</p>
-                      </div>
-                      <div className="rounded-xl border border-gray-200 bg-white p-4 space-y-4">
-                        <div>
-                          <h4 className="text-sm font-bold text-gray-900">Category Banner Text Style</h4>
-                          <p className="text-xs text-gray-500 mt-1">Control the category icon/banner tile overlay and category-name text in Template-2.</p>
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                          <Field label="Title color"><input type="color" value={data.template_2_category_title_color} onChange={e => setData('template_2_category_title_color', e.target.value)} className="h-[42px] w-full cursor-pointer rounded-xl border border-gray-200 bg-white p-1" /></Field>
-                          <Field label="Subtitle / accent color"><input type="color" value={data.template_2_category_secondary_color} onChange={e => setData('template_2_category_secondary_color', e.target.value)} className="h-[42px] w-full cursor-pointer rounded-xl border border-gray-200 bg-white p-1" /></Field>
-                          <Field label="Tile overlay color"><input type="color" value={data.template_2_category_overlay_color} onChange={e => setData('template_2_category_overlay_color', e.target.value)} className="h-[42px] w-full cursor-pointer rounded-xl border border-gray-200 bg-white p-1" /></Field>
-                          <Field label={`Tile overlay opacity (${data.template_2_category_overlay_opacity}%)`}><input type="range" min="0" max="100" value={data.template_2_category_overlay_opacity} onChange={e => setData('template_2_category_overlay_opacity', e.target.value)} className="mt-3 w-full accent-orange-500" /></Field>
-                          <Field label={`Tile hover opacity (${data.template_2_category_hover_overlay_opacity}%)`}><input type="range" min="0" max="100" value={data.template_2_category_hover_overlay_opacity} onChange={e => setData('template_2_category_hover_overlay_opacity', e.target.value)} className="mt-3 w-full accent-orange-500" /></Field>
-                          <Field label="Title size"><select value={data.template_2_category_title_size} onChange={e => setData('template_2_category_title_size', e.target.value)} className={inputClass}>{['12px', '13px', '14px', '15px', '16px', '18px', '20px', '22px', '24px'].map(size => <option key={size} value={size}>{size}</option>)}</select></Field>
-                          <Field label="Title weight"><select value={data.template_2_category_title_weight} onChange={e => setData('template_2_category_title_weight', e.target.value)} className={inputClass}>{['400', '500', '600', '700', '800', '900'].map(weight => <option key={weight} value={weight}>{weight}</option>)}</select></Field>
-                          <Field label="Text alignment"><select value={data.template_2_category_text_align} onChange={e => setData('template_2_category_text_align', e.target.value)} className={inputClass}><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></Field>
-                          <Field label="Title style"><select value={data.template_2_category_title_style} onChange={e => setData('template_2_category_title_style', e.target.value)} className={inputClass}><option value="normal">Normal</option><option value="italic">Italic</option></select></Field>
-                          <Field label="Title text case"><select value={data.template_2_category_title_transform} onChange={e => setData('template_2_category_title_transform', e.target.value)} className={inputClass}><option value="none">Normal case</option><option value="capitalize">Capitalize</option><option value="uppercase">Uppercase</option><option value="lowercase">Lowercase</option></select></Field>
-                          <div className="flex items-end pb-2"><label className="flex items-center gap-3"><input type="checkbox" checked={data.template_2_category_text_shadow} onChange={e => setData('template_2_category_text_shadow', e.target.checked)} className={checkboxClass} /><span className="text-sm font-medium text-gray-700">Text shadow for contrast</span></label></div>
-                        </div>
-                      </div>
-                      <div className="rounded-xl border border-gray-200 bg-white p-4 space-y-4">
-                        <div>
-                          <h4 className="text-sm font-bold text-gray-900">Template-2 Product Listing Layout</h4>
-                          <p className="text-xs text-gray-500 mt-1">Control Template-2 product grid density and shop pagination. Homepage category sections are managed globally from Homepage Config.</p>
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                          <Field label="Products Per Row" error={errors.template_2_product_per_row}>
-                            <input type="number" min="2" max="6" value={data.template_2_product_per_row} onChange={e => setData('template_2_product_per_row', e.target.value)} className={inputClass} />
-                          </Field>
-                          <Field label="Products Per Page" error={errors.template_2_products_per_page}>
-                            <input type="number" min="1" max="48" value={data.template_2_products_per_page} onChange={e => setData('template_2_products_per_page', e.target.value)} className={inputClass} />
-                          </Field>
-                        </div>
-                      </div>
-                    </div>
-                  )}
+                            <div className="rounded-xl border border-gray-200 bg-white p-4 space-y-4">
+                              <div>
+                                <h4 className="text-sm font-bold text-gray-900">Template-1 Layout Counts</h4>
+                                <p className="text-xs text-gray-500 mt-1">Control category banner rows and catalog pagination for Template-1.</p>
+                              </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                                <Field label="Category Banners Per Row" error={errors.template_1_category_per_row}>
+                                  <input type="number" min="2" max="5" value={data.template_1_category_per_row} onChange={e => setData('template_1_category_per_row', e.target.value)} className={inputClass} />
+                                </Field>
+                                <Field label="Products Per Row" error={errors.template_1_product_per_row}>
+                                  <input type="number" min="2" max="6" value={data.template_1_product_per_row} onChange={e => setData('template_1_product_per_row', e.target.value)} className={inputClass} />
+                                </Field>
+                                <Field label="Products Per Page" error={errors.template_1_products_per_page}>
+                                  <input type="number" min="1" max="48" value={data.template_1_products_per_page} onChange={e => setData('template_1_products_per_page', e.target.value)} className={inputClass} />
+                                </Field>
+                              </div>
+                            </div>
 
-                  {data.storefront_template === 'template-2' && (
-                    <TemplateTwoFooterEditor
-                      value={data.template_2_footer_config}
-                      onChange={next => setData('template_2_footer_config', next)}
-                      errors={errors}
-                      enabledPayments={{ cod: data.pay_cod_enabled, bkash: data.pay_bkash_enabled, nagad: data.pay_nagad_enabled, rocket: data.pay_rocket_enabled }}
-                    />
-                  )}
+                            <div className="rounded-xl border border-gray-200 bg-white p-4 space-y-4">
+                              <div>
+                                <h4 className="text-sm font-bold text-gray-900">Product Overview Counts</h4>
+                                <p className="text-xs text-gray-500 mt-1">First load renders up to 12 items immediately; Load More expands up to your configured limit (max 48).</p>
+                              </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+                                <Field label="All Products (First load max 12)" error={errors.template_1_overview_all_count}>
+                                  <input type="number" min="1" max="48" value={data.template_1_overview_all_count} onChange={e => setData('template_1_overview_all_count', e.target.value)} className={inputClass} />
+                                </Field>
+                                <Field label="Featured (Load More batch up to 48)" error={errors.template_1_overview_featured_count}>
+                                  <input type="number" min="1" max="48" value={data.template_1_overview_featured_count} onChange={e => setData('template_1_overview_featured_count', e.target.value)} className={inputClass} />
+                                </Field>
+                                <Field label="New Arrivals" error={errors.template_1_overview_new_count}>
+                                  <input type="number" min="1" max="48" value={data.template_1_overview_new_count} onChange={e => setData('template_1_overview_new_count', e.target.value)} className={inputClass} />
+                                </Field>
+                                <Field label="Best Sellers" error={errors.template_1_overview_best_count}>
+                                  <input type="number" min="1" max="48" value={data.template_1_overview_best_count} onChange={e => setData('template_1_overview_best_count', e.target.value)} className={inputClass} />
+                                </Field>
+                                <Field label="Refresh order" error={errors.homepage_product_overview_order}>
+                                  <select value={data.homepage_product_overview_order} onChange={e => setData('homepage_product_overview_order', e.target.value)} className={inputClass}>
+                                    <option value="newest">Keep newest first</option>
+                                    <option value="shuffle">Shuffle on each refresh</option>
+                                  </select>
+                                </Field>
+                              </div>
+                            </div>
+                          </>
+                        )}
 
-                  <div className="rounded-2xl border border-gray-100 bg-gray-50 p-4 space-y-4">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
+                        {(themeSection === 'all' || themeSection === 'design') && (
+                          <>
+                            <div className="rounded-xl border border-gray-200 bg-white p-4 space-y-4">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                  <h4 className="text-sm font-bold text-gray-900">Hero Slider Style</h4>
+                                  <p className="text-xs text-gray-500 mt-1">Hero images and text are managed from Banners. Use these controls for Template-1 presentation.</p>
+                                </div>
+                                {canViewBanners && (
+                                  <a href="/admin/banners" className="text-xs font-semibold text-orange-600 hover:underline">Manage Banners ↗</a>
+                                )}
+                              </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+                                <Field label="Text position" error={errors.template_1_hero_text_position}>
+                                  <select value={data.template_1_hero_text_position} onChange={e => setData('template_1_hero_text_position', e.target.value)} className={inputClass}>
+                                    <option value="left">Left</option>
+                                    <option value="center">Center</option>
+                                    <option value="right">Right</option>
+                                  </select>
+                                </Field>
+                                <Field label="Overlay color" error={errors.template_1_hero_overlay_color}>
+                                  <div className="flex items-center gap-2">
+                                    <input type="color" value={data.template_1_hero_overlay_color} onChange={e => setData('template_1_hero_overlay_color', e.target.value)} className="h-[42px] w-full cursor-pointer rounded-xl border border-gray-200 bg-white p-1" />
+                                    <code className="text-[11px] font-mono text-gray-500 uppercase">{data.template_1_hero_overlay_color}</code>
+                                  </div>
+                                </Field>
+                                <Field label={`Image wash / overlay (${data.template_1_hero_overlay_opacity}%)`} error={errors.template_1_hero_overlay_opacity}>
+                                  <input type="range" min="0" max="80" value={data.template_1_hero_overlay_opacity} onChange={e => setData('template_1_hero_overlay_opacity', e.target.value)} className="mt-3 w-full accent-orange-500" />
+                                </Field>
+                                <Field label="Text panel background" error={errors.template_1_hero_text_background_color}>
+                                  <div className="flex items-center gap-2">
+                                    <input type="color" value={data.template_1_hero_text_background_color} onChange={e => setData('template_1_hero_text_background_color', e.target.value)} className="h-[42px] w-full cursor-pointer rounded-xl border border-gray-200 bg-white p-1" />
+                                    <code className="text-[11px] font-mono text-gray-500 uppercase">{data.template_1_hero_text_background_color}</code>
+                                  </div>
+                                </Field>
+                                <Field label={`Text background opacity (${data.template_1_hero_text_background_opacity}%)`} error={errors.template_1_hero_text_background_opacity}>
+                                  <input type="range" min="0" max="100" value={data.template_1_hero_text_background_opacity} onChange={e => setData('template_1_hero_text_background_opacity', e.target.value)} className="mt-3 w-full accent-orange-500" />
+                                </Field>
+                              </div>
+                              <p className="text-xs text-gray-500">Use 0% for the original, brightest image. Increase this only when text needs more contrast over the photo.</p>
+                            </div>
+
+                            <div className="rounded-xl border border-gray-200 bg-white p-4 space-y-4">
+                              <div>
+                                <h4 className="text-sm font-bold text-gray-900">Category Banner Text Style</h4>
+                                <p className="text-xs text-gray-500 mt-1">Control the readability and appearance of text over the category images.</p>
+                              </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                                <Field label="Title color" error={errors.template_1_category_title_color}>
+                                  <div className="flex items-center gap-2">
+                                    <input type="color" value={data.template_1_category_title_color} onChange={e => setData('template_1_category_title_color', e.target.value)} className="h-[42px] w-full cursor-pointer rounded-xl border border-gray-200 bg-white p-1" />
+                                    <code className="text-[11px] font-mono text-gray-500 uppercase">{data.template_1_category_title_color}</code>
+                                  </div>
+                                </Field>
+                                <Field label="Subtitle / CTA color" error={errors.template_1_category_secondary_color}>
+                                  <div className="flex items-center gap-2">
+                                    <input type="color" value={data.template_1_category_secondary_color} onChange={e => setData('template_1_category_secondary_color', e.target.value)} className="h-[42px] w-full cursor-pointer rounded-xl border border-gray-200 bg-white p-1" />
+                                    <code className="text-[11px] font-mono text-gray-500 uppercase">{data.template_1_category_secondary_color}</code>
+                                  </div>
+                                </Field>
+                                <Field label="Overlay color" error={errors.template_1_category_overlay_color}>
+                                  <div className="flex items-center gap-2">
+                                    <input type="color" value={data.template_1_category_overlay_color} onChange={e => setData('template_1_category_overlay_color', e.target.value)} className="h-[42px] w-full cursor-pointer rounded-xl border border-gray-200 bg-white p-1" />
+                                    <code className="text-[11px] font-mono text-gray-500 uppercase">{data.template_1_category_overlay_color}</code>
+                                  </div>
+                                </Field>
+                                <Field label={`Overlay opacity (${data.template_1_category_overlay_opacity}%)`} error={errors.template_1_category_overlay_opacity}>
+                                  <input type="range" min="0" max="100" value={data.template_1_category_overlay_opacity} onChange={e => setData('template_1_category_overlay_opacity', e.target.value)} className="mt-3 w-full accent-orange-500" />
+                                </Field>
+                                <Field label={`Hover opacity (${data.template_1_category_hover_overlay_opacity}%)`} error={errors.template_1_category_hover_overlay_opacity}>
+                                  <input type="range" min="0" max="100" value={data.template_1_category_hover_overlay_opacity} onChange={e => setData('template_1_category_hover_overlay_opacity', e.target.value)} className="mt-3 w-full accent-orange-500" />
+                                </Field>
+                                <Field label="Title size" error={errors.template_1_category_title_size}>
+                                  <select value={data.template_1_category_title_size} onChange={e => setData('template_1_category_title_size', e.target.value)} className={inputClass}>
+                                    {['16px', '18px', '20px', '22px', '24px', '28px', '30px', '32px', '36px', '40px', '48px'].map(size => <option key={size} value={size}>{size}</option>)}
+                                  </select>
+                                </Field>
+                                <Field label="Title weight" error={errors.template_1_category_title_weight}>
+                                  <select value={data.template_1_category_title_weight} onChange={e => setData('template_1_category_title_weight', e.target.value)} className={inputClass}>
+                                    {['400', '500', '600', '700', '800', '900'].map(weight => <option key={weight} value={weight}>{weight}</option>)}
+                                  </select>
+                                </Field>
+                                <Field label="Text alignment" error={errors.template_1_category_text_align}>
+                                  <select value={data.template_1_category_text_align} onChange={e => setData('template_1_category_text_align', e.target.value)} className={inputClass}>
+                                    <option value="left">Left</option>
+                                    <option value="center">Center</option>
+                                    <option value="right">Right</option>
+                                  </select>
+                                </Field>
+                                <Field label="Title style" error={errors.template_1_category_title_style}>
+                                  <select value={data.template_1_category_title_style} onChange={e => setData('template_1_category_title_style', e.target.value)} className={inputClass}>
+                                    <option value="normal">Normal</option>
+                                    <option value="italic">Italic</option>
+                                  </select>
+                                </Field>
+                                <Field label="Title text case" error={errors.template_1_category_title_transform}>
+                                  <select value={data.template_1_category_title_transform} onChange={e => setData('template_1_category_title_transform', e.target.value)} className={inputClass}>
+                                    <option value="none">Normal case</option>
+                                    <option value="capitalize">Capitalize</option>
+                                    <option value="uppercase">Uppercase</option>
+                                    <option value="lowercase">Lowercase</option>
+                                  </select>
+                                </Field>
+                                <div className="flex items-end pb-2">
+                                  <label className="flex items-center gap-3">
+                                    <input type="checkbox" checked={data.template_1_category_text_shadow} onChange={e => setData('template_1_category_text_shadow', e.target.checked)} className={checkboxClass} />
+                                    <span className="text-sm font-medium text-gray-700">Text shadow for contrast</span>
+                                  </label>
+                                </div>
+                              </div>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    )}
+
+                    {data.storefront_template === 'template-2' && (themeSection === 'all' || themeSection === 'design' || themeSection === 'layout') && (
+                      <div className="rounded-2xl border border-gray-100 bg-gray-50 p-4 space-y-4">
+                        {(themeSection === 'all' || themeSection === 'design') && (
+                          <>
+                            <div className="rounded-xl border border-gray-200 bg-white p-4 space-y-4">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                  <h4 className="text-sm font-bold text-gray-900">Hero Slider Style</h4>
+                                  <p className="text-xs text-gray-500 mt-1">Hero images and text are managed from Banners. These controls set Template-2 default presentation.</p>
+                                </div>
+                                {canViewBanners && (
+                                  <a href="/admin/banners" className="text-xs font-semibold text-orange-600 hover:underline">Manage Banners ↗</a>
+                                )}
+                              </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+                                <Field label="Default text position" error={errors.template_2_hero_text_position}>
+                                  <select value={data.template_2_hero_text_position} onChange={e => setData('template_2_hero_text_position', e.target.value)} className={inputClass}>
+                                    <option value="left">Left</option>
+                                    <option value="center">Center</option>
+                                    <option value="right">Right</option>
+                                  </select>
+                                </Field>
+                                <Field label="Overlay color" error={errors.template_2_hero_overlay_color}>
+                                  <div className="flex items-center gap-2">
+                                    <input type="color" value={data.template_2_hero_overlay_color} onChange={e => setData('template_2_hero_overlay_color', e.target.value)} className="h-[42px] w-full cursor-pointer rounded-xl border border-gray-200 bg-white p-1" />
+                                    <code className="text-[11px] font-mono text-gray-500 uppercase">{data.template_2_hero_overlay_color}</code>
+                                  </div>
+                                </Field>
+                                <Field label={`Image wash / overlay (${data.template_2_hero_overlay_opacity}%)`} error={errors.template_2_hero_overlay_opacity}>
+                                  <input type="range" min="0" max="80" value={data.template_2_hero_overlay_opacity} onChange={e => setData('template_2_hero_overlay_opacity', e.target.value)} className="mt-3 w-full accent-orange-500" />
+                                </Field>
+                                <Field label="Text panel background" error={errors.template_2_hero_text_background_color}>
+                                  <div className="flex items-center gap-2">
+                                    <input type="color" value={data.template_2_hero_text_background_color} onChange={e => setData('template_2_hero_text_background_color', e.target.value)} className="h-[42px] w-full cursor-pointer rounded-xl border border-gray-200 bg-white p-1" />
+                                    <code className="text-[11px] font-mono text-gray-500 uppercase">{data.template_2_hero_text_background_color}</code>
+                                  </div>
+                                </Field>
+                                <Field label={`Text background opacity (${data.template_2_hero_text_background_opacity}%)`} error={errors.template_2_hero_text_background_opacity}>
+                                  <input type="range" min="0" max="100" value={data.template_2_hero_text_background_opacity} onChange={e => setData('template_2_hero_text_background_opacity', e.target.value)} className="mt-3 w-full accent-orange-500" />
+                                </Field>
+                              </div>
+                              <p className="text-xs text-gray-500">Use 0% overlay to preserve the original image. The text panel can be increased separately for better readability.</p>
+                            </div>
+                            <div className="rounded-xl border border-gray-200 bg-white p-4 space-y-4">
+                              <div>
+                                <h4 className="text-sm font-bold text-gray-900">Category Banner Text Style</h4>
+                                <p className="text-xs text-gray-500 mt-1">Control the category icon/banner tile overlay and category-name text in Template-2.</p>
+                              </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                                <Field label="Title color" error={errors.template_2_category_title_color}>
+                                  <div className="flex items-center gap-2">
+                                    <input type="color" value={data.template_2_category_title_color} onChange={e => setData('template_2_category_title_color', e.target.value)} className="h-[42px] w-full cursor-pointer rounded-xl border border-gray-200 bg-white p-1" />
+                                    <code className="text-[11px] font-mono text-gray-500 uppercase">{data.template_2_category_title_color}</code>
+                                  </div>
+                                </Field>
+                                <Field label="Subtitle / accent color" error={errors.template_2_category_secondary_color}>
+                                  <div className="flex items-center gap-2">
+                                    <input type="color" value={data.template_2_category_secondary_color} onChange={e => setData('template_2_category_secondary_color', e.target.value)} className="h-[42px] w-full cursor-pointer rounded-xl border border-gray-200 bg-white p-1" />
+                                    <code className="text-[11px] font-mono text-gray-500 uppercase">{data.template_2_category_secondary_color}</code>
+                                  </div>
+                                </Field>
+                                <Field label="Tile overlay color" error={errors.template_2_category_overlay_color}>
+                                  <div className="flex items-center gap-2">
+                                    <input type="color" value={data.template_2_category_overlay_color} onChange={e => setData('template_2_category_overlay_color', e.target.value)} className="h-[42px] w-full cursor-pointer rounded-xl border border-gray-200 bg-white p-1" />
+                                    <code className="text-[11px] font-mono text-gray-500 uppercase">{data.template_2_category_overlay_color}</code>
+                                  </div>
+                                </Field>
+                                <Field label={`Tile overlay opacity (${data.template_2_category_overlay_opacity}%)`} error={errors.template_2_category_overlay_opacity}>
+                                  <input type="range" min="0" max="100" value={data.template_2_category_overlay_opacity} onChange={e => setData('template_2_category_overlay_opacity', e.target.value)} className="mt-3 w-full accent-orange-500" />
+                                </Field>
+                                <Field label={`Tile hover opacity (${data.template_2_category_hover_overlay_opacity}%)`} error={errors.template_2_category_hover_overlay_opacity}>
+                                  <input type="range" min="0" max="100" value={data.template_2_category_hover_overlay_opacity} onChange={e => setData('template_2_category_hover_overlay_opacity', e.target.value)} className="mt-3 w-full accent-orange-500" />
+                                </Field>
+                                <Field label="Title size" error={errors.template_2_category_title_size}>
+                                  <select value={data.template_2_category_title_size} onChange={e => setData('template_2_category_title_size', e.target.value)} className={inputClass}>
+                                    {['12px', '13px', '14px', '15px', '16px', '18px', '20px', '22px', '24px'].map(size => <option key={size} value={size}>{size}</option>)}
+                                  </select>
+                                </Field>
+                                <Field label="Title weight" error={errors.template_2_category_title_weight}>
+                                  <select value={data.template_2_category_title_weight} onChange={e => setData('template_2_category_title_weight', e.target.value)} className={inputClass}>
+                                    {['400', '500', '600', '700', '800', '900'].map(weight => <option key={weight} value={weight}>{weight}</option>)}
+                                  </select>
+                                </Field>
+                                <Field label="Text alignment" error={errors.template_2_category_text_align}>
+                                  <select value={data.template_2_category_text_align} onChange={e => setData('template_2_category_text_align', e.target.value)} className={inputClass}>
+                                    <option value="left">Left</option>
+                                    <option value="center">Center</option>
+                                    <option value="right">Right</option>
+                                  </select>
+                                </Field>
+                                <Field label="Title style" error={errors.template_2_category_title_style}>
+                                  <select value={data.template_2_category_title_style} onChange={e => setData('template_2_category_title_style', e.target.value)} className={inputClass}>
+                                    <option value="normal">Normal</option>
+                                    <option value="italic">Italic</option>
+                                  </select>
+                                </Field>
+                                <Field label="Title text case" error={errors.template_2_category_title_transform}>
+                                  <select value={data.template_2_category_title_transform} onChange={e => setData('template_2_category_title_transform', e.target.value)} className={inputClass}>
+                                    <option value="none">Normal case</option>
+                                    <option value="capitalize">Capitalize</option>
+                                    <option value="uppercase">Uppercase</option>
+                                    <option value="lowercase">Lowercase</option>
+                                  </select>
+                                </Field>
+                                <div className="flex items-end pb-2">
+                                  <label className="flex items-center gap-3">
+                                    <input type="checkbox" checked={data.template_2_category_text_shadow} onChange={e => setData('template_2_category_text_shadow', e.target.checked)} className={checkboxClass} />
+                                    <span className="text-sm font-medium text-gray-700">Text shadow for contrast</span>
+                                  </label>
+                                </div>
+                              </div>
+                            </div>
+                          </>
+                        )}
+
+                        {(themeSection === 'all' || themeSection === 'layout') && (
+                          <div className="rounded-xl border border-gray-200 bg-white p-4 space-y-4">
+                            <div>
+                              <h4 className="text-sm font-bold text-gray-900">Template-2 Product Listing Layout</h4>
+                              <p className="text-xs text-gray-500 mt-1">Control Template-2 product grid density and shop pagination. Homepage category sections are managed globally from Homepage Config.</p>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                              <Field label="Products Per Row" error={errors.template_2_product_per_row}>
+                                <input type="number" min="2" max="6" value={data.template_2_product_per_row} onChange={e => setData('template_2_product_per_row', e.target.value)} className={inputClass} />
+                              </Field>
+                              <Field label="Products Per Page" error={errors.template_2_products_per_page}>
+                                <input type="number" min="1" max="48" value={data.template_2_products_per_page} onChange={e => setData('template_2_products_per_page', e.target.value)} className={inputClass} />
+                              </Field>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {data.storefront_template === 'template-2' && (themeSection === 'all' || themeSection === 'footer') && (
+                      <TemplateTwoFooterEditor
+                        value={data.template_2_footer_config}
+                        onChange={next => setData('template_2_footer_config', next)}
+                        errors={errors}
+                        enabledPayments={{ cod: data.pay_cod_enabled, bkash: data.pay_bkash_enabled, nagad: data.pay_nagad_enabled, rocket: data.pay_rocket_enabled }}
+                        canViewFeatures={canViewFeatures}
+                      />
+                    )}
+
+                    {(themeSection === 'all' || themeSection === 'typography') && (
+                      <div className="rounded-2xl border border-gray-100 bg-gray-50 p-4 space-y-4">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div>
+                            <h3 className="font-bold text-gray-900">Typography controls</h3>
+                            <p className="text-sm text-gray-500 mt-1">Choose text appearance independently for each storefront template and section.</p>
+                          </div>
+                          <span className="rounded-full bg-white border border-gray-200 px-3 py-1 text-xs font-semibold text-gray-500">Saved with Template settings</span>
+                        </div>
+
+                        {(() => {
+                          const template = data.storefront_template;
+                          const key = `theme_typography_${template.replace('-', '_')}`;
+                          return (
+                            <div className="rounded-xl border border-gray-200 bg-gray-100/70 p-3 sm:p-4">
+                              <div className="flex items-center justify-between gap-3 mb-3">
+                                <h4 className="text-sm font-bold text-gray-900">{template.replace('template-', 'Template ')} typography</h4>
+                                <span className="text-xs text-green-600 font-semibold">Active template</span>
+                              </div>
+                              <TypographyEditor
+                                template={template}
+                                value={data[key]}
+                                onChange={next => setData(key, next)}
+                                onReset={() => setData(key, readTypography({}, template, resolvedTypographyDefaults))}
+                              />
+                              {errors[key] && <p className="text-red-500 text-xs mt-2">{errors[key]}</p>}
+                            </div>
+                          );
+                        })()}
+                      </div>
+                    )}
+                  </fieldset>
+
+                  {templateCoverage.length > 0 && (themeSection === 'all' || themeSection === 'coverage') && (
+                    <div className="rounded-2xl border border-gray-200 bg-gray-50 p-4 space-y-3">
                       <div>
-                        <h3 className="font-bold text-gray-900">Typography controls</h3>
-                        <p className="text-sm text-gray-500 mt-1">Choose text appearance independently for each storefront template and section.</p>
+                        <h4 className="text-sm font-bold text-gray-900">Template Coverage</h4>
+                        <p className="text-xs text-gray-500 mt-0.5">Reference matrix showing how each page renders under Template 1 vs Template 2.</p>
                       </div>
-                      <span className="rounded-full bg-white border border-gray-200 px-3 py-1 text-xs font-semibold text-gray-500">Saved with Template settings</span>
+                      <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
+                        <table className="min-w-full text-xs">
+                          <thead className="bg-gray-50 text-gray-500 uppercase tracking-wide text-[11px]">
+                            <tr>
+                              <th className="text-left px-3 py-2 font-semibold">Surface</th>
+                              <th className="text-left px-3 py-2 font-semibold">Coverage</th>
+                              <th className="text-left px-3 py-2 font-semibold">Notes</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-gray-100 text-gray-700">
+                            {templateCoverage.map(row => (
+                              <tr key={row.surface}>
+                                <td className="px-3 py-2 font-semibold text-gray-900">{row.surface}</td>
+                                <td className="px-3 py-2">
+                                  <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${row.level === 'Full' ? 'bg-green-50 text-green-700' : row.level === 'Partial' ? 'bg-amber-50 text-amber-700' : 'bg-gray-100 text-gray-700'}`}>
+                                    {row.level}
+                                  </span>
+                                </td>
+                                <td className="px-3 py-2 text-gray-600">{row.notes}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
                     </div>
-
-                    {(() => {
-                      const template = data.storefront_template;
-                      const key = `theme_typography_${template.replace('-', '_')}`;
-                      return (
-                        <div className="rounded-xl border border-gray-200 bg-gray-100/70 p-3 sm:p-4">
-                          <div className="flex items-center justify-between gap-3 mb-3">
-                            <h4 className="text-sm font-bold text-gray-900">{template.replace('template-', 'Template ')} typography</h4>
-                            <span className="text-xs text-green-600 font-semibold">Active template</span>
-                          </div>
-                          <TypographyEditor
-                            template={template}
-                            value={data[key]}
-                            onChange={next => setData(key, next)}
-                            onReset={() => setData(key, readTypography({}, template))}
-                          />
-                          {errors[key] && <p className="text-red-500 text-xs mt-2">{errors[key]}</p>}
-                        </div>
-                      );
-                    })()}
-                  </div>
+                  )}
                 </div>
-                <button type="submit" disabled={processing} className="px-6 py-3 bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white font-semibold rounded-xl">
-                  Save Template & Typography
+                <button
+                  type="submit"
+                  disabled={!canEdit || processing}
+                  className="px-6 py-3 bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white font-semibold rounded-xl"
+                >
+                  Save Template &amp; Typography
                 </button>
               </form>
             )}
@@ -1380,7 +1890,7 @@ export default function Settings({ settings, templateStatus = {} }) {
               <form onSubmit={e => submitSection(e, 'payments')} className="space-y-5">
                 <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 space-y-5">
                   <h3 className="font-bold text-gray-900 pb-3 border-b border-gray-50">Payment Gateways</h3>
-                  <div className="grid grid-cols-2 gap-6">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                     <div>
                       <label className="flex items-center gap-3 mb-2"><input type="checkbox" checked={data.pay_bkash_enabled} onChange={e => setData('pay_bkash_enabled', e.target.checked)} className={checkboxClass} /> <span className="font-medium text-pink-600">bKash</span></label>
                       <Field error={errors.bkash_number}><input value={data.bkash_number} onChange={e => setData('bkash_number', e.target.value)} className={inputClass} placeholder="bKash Number" /></Field>
@@ -1424,7 +1934,7 @@ export default function Settings({ settings, templateStatus = {} }) {
                     </label>
                   </div>
                 </div>
-                <button type="submit" disabled={processing} className="px-6 py-3 bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white font-semibold rounded-xl">Save Payment Settings</button>
+                <button type="submit" disabled={!canEdit || processing} className="px-6 py-3 bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white font-semibold rounded-xl">Save Payment Settings</button>
               </form>
             )}
 
@@ -1495,7 +2005,7 @@ export default function Settings({ settings, templateStatus = {} }) {
                     </Field>
                   </div>
                 </div>
-                <button type="submit" disabled={processing} className="px-6 py-3 bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white font-semibold rounded-xl">Save Shipping Settings</button>
+                <button type="submit" disabled={!canEdit || processing} className="px-6 py-3 bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white font-semibold rounded-xl">Save Shipping Settings</button>
               </form>
             )}
 
@@ -1505,7 +2015,7 @@ export default function Settings({ settings, templateStatus = {} }) {
                   <h3 className="font-bold text-gray-900 pb-3 border-b border-gray-50">Mail Configuration</h3>
                   <label className="flex items-center gap-3"><input type="checkbox" checked={data.otp_enabled} onChange={e => setData('otp_enabled', e.target.checked)} className={checkboxClass} /> <span className="text-sm font-medium">Enable OTP Login/Verification</span></label>
                   
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <Field label="Mailer" error={errors.mail_mailer}>
                       <select value={data.mail_mailer} onChange={e => setData('mail_mailer', e.target.value)} className={inputClass}>
                         <option value="log">Log (Testing)</option>
@@ -1522,23 +2032,25 @@ export default function Settings({ settings, templateStatus = {} }) {
                     <Field label="Host" error={errors.mail_host}><input value={data.mail_host} onChange={e => setData('mail_host', e.target.value)} className={inputClass} /></Field>
                     <Field label="Port" error={errors.mail_port}><input value={data.mail_port} onChange={e => setData('mail_port', e.target.value)} className={inputClass} /></Field>
                     <Field label="Username" error={errors.mail_username}><input value={data.mail_username} onChange={e => setData('mail_username', e.target.value)} className={inputClass} /></Field>
-                    <Field label="Password" error={errors.mail_password}><input type="password" value={data.mail_password} onChange={e => setData('mail_password', e.target.value)} className={inputClass} placeholder="Leave blank to keep unchanged" /></Field>
+                    <Field label={settings.mail_password_saved ? 'Password (Saved)' : 'Password'} error={errors.mail_password}><input type="password" value={data.mail_password} onChange={e => setData('mail_password', e.target.value)} className={inputClass} placeholder={settings.mail_password_saved ? 'Saved — leave blank to keep unchanged' : 'Leave blank to keep unchanged'} /></Field>
                     <Field label="From Address" error={errors.mail_from_address}><input value={data.mail_from_address} onChange={e => setData('mail_from_address', e.target.value)} className={inputClass} /></Field>
                     <Field label="From Name" error={errors.mail_from_name}><input value={data.mail_from_name} onChange={e => setData('mail_from_name', e.target.value)} className={inputClass} /></Field>
                   </div>
 
-                  <div className="pt-4 border-t border-gray-50 flex gap-2">
-                    <input type="email" value={testEmail} onChange={e => setTestEmail(e.target.value)} placeholder="Email to test..." className={`${inputClass} max-w-xs`} />
-                    <button type="button" onClick={handleTestMail} className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm font-medium rounded-xl">Send Test Mail</button>
+                  <div className="pt-4 border-t border-gray-50 flex flex-wrap gap-2">
+                    <input type="email" value={testEmail} onChange={e => setTestEmail(e.target.value)} placeholder="Email to test..." className={`${inputClass} max-w-xs`} disabled={!canExecuteMail} />
+                    <button type="button" onClick={handleTestMail} disabled={!canExecuteMail || !testEmail} className="px-4 py-2 bg-gray-100 hover:bg-gray-200 disabled:opacity-50 text-gray-700 text-sm font-medium rounded-xl">Send Test Mail</button>
                   </div>
                 </div>
-                <button type="submit" disabled={processing} className="px-6 py-3 bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white font-semibold rounded-xl">Save Mail Settings</button>
+                <button type="submit" disabled={!canEdit || processing} className="px-6 py-3 bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white font-semibold rounded-xl">Save Mail Settings</button>
               </form>
             )}
 
             {activeTab === 'seo' && (
               <form onSubmit={e => submitSection(e, 'seo')} className="space-y-5">
-                <div className="rounded-2xl border border-orange-100 bg-orange-50 p-5"><h3 className="font-semibold text-gray-900">Category and product SEO</h3><p className="mt-1 text-sm text-gray-600">Preview and fill missing SEO fields across the catalog while keeping existing text.</p><a href="/admin/settings/seo-completion" className="mt-3 inline-flex rounded-xl bg-white px-4 py-2 text-sm font-semibold text-orange-700 shadow-sm">Open catalog SEO</a></div>
+                {canViewSeoCompletion && (
+                  <div className="rounded-2xl border border-orange-100 bg-orange-50 p-5"><h3 className="font-semibold text-gray-900">Category and product SEO</h3><p className="mt-1 text-sm text-gray-600">Preview and fill missing SEO fields across the catalog while keeping existing text.</p><a href="/admin/settings/seo-completion" className="mt-3 inline-flex rounded-xl bg-white px-4 py-2 text-sm font-semibold text-orange-700 shadow-sm">Open catalog SEO</a></div>
+                )}
                 <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 space-y-5">
                   <h3 className="font-bold text-gray-900 pb-3 border-b border-gray-50">Default SEO Setup</h3>
                   <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-4 text-sm text-emerald-950">
@@ -1610,7 +2122,7 @@ export default function Settings({ settings, templateStatus = {} }) {
                     </Field>
                   </div>
                 </div>
-                <button type="submit" disabled={processing} className="px-6 py-3 bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white font-semibold rounded-xl">Save SEO Settings</button>
+                <button type="submit" disabled={!canEdit || processing} className="px-6 py-3 bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white font-semibold rounded-xl">Save SEO Settings</button>
               </form>
             )}
 
@@ -1696,7 +2208,7 @@ export default function Settings({ settings, templateStatus = {} }) {
                     </Field>
                   </div>
                 </div>
-                <button type="submit" disabled={processing} className="px-6 py-3 bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white font-semibold rounded-xl">Save Tracking Settings</button>
+                <button type="submit" disabled={!canEdit || processing} className="px-6 py-3 bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white font-semibold rounded-xl">Save Tracking Settings</button>
               </form>
             )}
 
@@ -1743,7 +2255,7 @@ export default function Settings({ settings, templateStatus = {} }) {
                     </button>
                   </section>
                 </div>
-                <button type="submit" disabled={processing} className="px-6 py-3 bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white font-semibold rounded-xl">Save Legal Pages</button>
+                <button type="submit" disabled={!canEdit || processing} className="px-6 py-3 bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white font-semibold rounded-xl">Save Legal Pages</button>
               </form>
             )}
 
@@ -1766,80 +2278,81 @@ export default function Settings({ settings, templateStatus = {} }) {
 
             {activeTab === 'courier' && (
               <form onSubmit={e => submitSection(e, 'courier')} className="space-y-5">
-
-                {/* Default Courier */}
-                <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 space-y-4">
-                  <h3 className="font-bold text-gray-900 pb-3 border-b border-gray-50 flex items-center gap-2">
-                    <svg className="w-5 h-5 text-orange-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M9 17a2 2 0 11-4 0 2 2 0 014 0zM19 17a2 2 0 11-4 0 2 2 0 014 0z"/><path strokeLinecap="round" strokeLinejoin="round" d="M13 16V6a1 1 0 00-1-1H4a1 1 0 00-1 1v10a1 1 0 001 1h1m8-1a1 1 0 01-1 1H9m4-1V8a1 1 0 011-1h2.586a1 1 0 01.707.293l3.414 3.414a1 1 0 01.293.707V16a1 1 0 01-1 1h-1m-6-1a1 1 0 001 1h1M5 17a2 2 0 104 0m-4 0a2 2 0 114 0m6 0a2 2 0 104 0m-4 0a2 2 0 114 0"/></svg> Courier Integration
-                  </h3>
-                  <Field label="Default Courier" error={errors.courier_default}>
-                    <select value={data.courier_default} onChange={e => setData('courier_default', e.target.value)} className={inputClass}>
-                      <option value="steadfast">Steadfast Courier</option>
-                      <option value="pathao">Pathao Courier</option>
-                      <option value="redx">RedX Courier</option>
-                    </select>
-                  </Field>
-                  <p className="text-xs text-gray-400 bg-gray-50 rounded-xl p-3">
-                    ✅ Keys entered here are saved in the database and override any <code>.env</code> values. Fields left blank will fall back to <code>.env</code> values.
-                  </p>
-                </div>
-
-                {/* Steadfast */}
-                <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 space-y-4">
-                  <div className="flex items-center gap-2 pb-3 border-b border-gray-50">
-                    <span className="inline-block w-3 h-3 rounded-full bg-green-500"></span>
-                    <h3 className="font-bold text-gray-900">Steadfast Courier</h3>
-                    <a href="https://steadfast.com.bd/dashboard" target="_blank" rel="noreferrer" className="ml-auto text-xs text-orange-500 hover:underline">Open Dashboard ↗</a>
+                <fieldset disabled={!canEdit} className="space-y-5 disabled:opacity-80">
+                  {/* Default Courier */}
+                  <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 space-y-4">
+                    <h3 className="font-bold text-gray-900 pb-3 border-b border-gray-50 flex items-center gap-2">
+                      <svg className="w-5 h-5 text-orange-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M9 17a2 2 0 11-4 0 2 2 0 014 0zM19 17a2 2 0 11-4 0 2 2 0 014 0z"/><path strokeLinecap="round" strokeLinejoin="round" d="M13 16V6a1 1 0 00-1-1H4a1 1 0 00-1 1v10a1 1 0 001 1h1m8-1a1 1 0 01-1 1H9m4-1V8a1 1 0 011-1h2.586a1 1 0 01.707.293l3.414 3.414a1 1 0 01.293.707V16a1 1 0 01-1 1h-1m-6-1a1 1 0 001 1h1M5 17a2 2 0 104 0m-4 0a2 2 0 114 0m6 0a2 2 0 104 0m-4 0a2 2 0 114 0"/></svg> Courier Integration
+                    </h3>
+                    <Field label="Default Courier" error={errors.courier_default}>
+                      <select value={data.courier_default} onChange={e => setData('courier_default', e.target.value)} className={inputClass}>
+                        <option value="steadfast">Steadfast Courier</option>
+                        <option value="pathao">Pathao Courier</option>
+                        <option value="redx">RedX Courier</option>
+                      </select>
+                    </Field>
+                    <p className="text-xs text-gray-400 bg-gray-50 rounded-xl p-3">
+                      Keys entered here are saved in the database and override any <code>.env</code> values. Saved credentials remain hidden for security — leave them blank to keep existing values unchanged.
+                    </p>
                   </div>
-                  <div className="grid grid-cols-2 gap-4">
-                    <Field label="API Key" error={errors.steadfast_api_key}>
-                      <input value={data.steadfast_api_key} onChange={e => setData('steadfast_api_key', e.target.value)} className={inputClass} placeholder="Get from Steadfast merchant portal" />
-                    </Field>
-                    <Field label="Secret Key" error={errors.steadfast_secret_key}>
-                      <input type="password" value={data.steadfast_secret_key} onChange={e => setData('steadfast_secret_key', e.target.value)} className={inputClass} placeholder="••••••••••••" />
-                    </Field>
-                  </div>
-                </div>
 
-                {/* Pathao */}
-                <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 space-y-4">
-                  <div className="flex items-center gap-2 pb-3 border-b border-gray-50">
-                    <span className="inline-block w-3 h-3 rounded-full bg-blue-500"></span>
-                    <h3 className="font-bold text-gray-900">Pathao Courier</h3>
-                    <a href="https://pathao.com/courier/" target="_blank" rel="noreferrer" className="ml-auto text-xs text-orange-500 hover:underline">Open Dashboard ↗</a>
+                  {/* Steadfast */}
+                  <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 space-y-4">
+                    <div className="flex items-center gap-2 pb-3 border-b border-gray-50">
+                      <span className="inline-block w-3 h-3 rounded-full bg-green-500"></span>
+                      <h3 className="font-bold text-gray-900">Steadfast Courier</h3>
+                      <a href="https://steadfast.com.bd/dashboard" target="_blank" rel="noreferrer" className="ml-auto text-xs text-orange-500 hover:underline">Open Dashboard ↗</a>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <Field label={settings.steadfast_api_key_saved ? 'API Key (Saved)' : 'API Key'} error={errors.steadfast_api_key}>
+                        <input type="password" value={data.steadfast_api_key} onChange={e => setData('steadfast_api_key', e.target.value)} className={inputClass} placeholder={settings.steadfast_api_key_saved ? 'Saved — leave blank to keep unchanged' : 'Get from Steadfast merchant portal'} />
+                      </Field>
+                      <Field label={settings.steadfast_secret_key_saved ? 'Secret Key (Saved)' : 'Secret Key'} error={errors.steadfast_secret_key}>
+                        <input type="password" value={data.steadfast_secret_key} onChange={e => setData('steadfast_secret_key', e.target.value)} className={inputClass} placeholder={settings.steadfast_secret_key_saved ? 'Saved — leave blank to keep unchanged' : 'Enter Secret Key'} />
+                      </Field>
+                    </div>
                   </div>
-                  <div className="grid grid-cols-2 gap-4">
-                    <Field label="Client ID" error={errors.pathao_client_id}>
-                      <input value={data.pathao_client_id} onChange={e => setData('pathao_client_id', e.target.value)} className={inputClass} />
-                    </Field>
-                    <Field label="Client Secret" error={errors.pathao_client_secret}>
-                      <input type="password" value={data.pathao_client_secret} onChange={e => setData('pathao_client_secret', e.target.value)} className={inputClass} placeholder="••••••••••••" />
-                    </Field>
-                    <Field label="Username (Email)" error={errors.pathao_username}>
-                      <input value={data.pathao_username} onChange={e => setData('pathao_username', e.target.value)} className={inputClass} />
-                    </Field>
-                    <Field label="Password" error={errors.pathao_password}>
-                      <input type="password" value={data.pathao_password} onChange={e => setData('pathao_password', e.target.value)} className={inputClass} placeholder="••••••••••••" />
-                    </Field>
-                    <Field label="Store ID" error={errors.pathao_store_id}>
-                      <input value={data.pathao_store_id} onChange={e => setData('pathao_store_id', e.target.value)} className={inputClass} placeholder="From Pathao merchant stores" />
-                    </Field>
-                  </div>
-                </div>
 
-                {/* RedX */}
-                <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 space-y-4">
-                  <div className="flex items-center gap-2 pb-3 border-b border-gray-50">
-                    <span className="inline-block w-3 h-3 rounded-full bg-red-500"></span>
-                    <h3 className="font-bold text-gray-900">RedX Courier</h3>
-                    <a href="https://redx.com.bd/" target="_blank" rel="noreferrer" className="ml-auto text-xs text-orange-500 hover:underline">Open Dashboard ↗</a>
+                  {/* Pathao */}
+                  <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 space-y-4">
+                    <div className="flex items-center gap-2 pb-3 border-b border-gray-50">
+                      <span className="inline-block w-3 h-3 rounded-full bg-blue-500"></span>
+                      <h3 className="font-bold text-gray-900">Pathao Courier</h3>
+                      <a href="https://pathao.com/courier/" target="_blank" rel="noreferrer" className="ml-auto text-xs text-orange-500 hover:underline">Open Dashboard ↗</a>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <Field label={settings.pathao_client_id_saved ? 'Client ID (Saved)' : 'Client ID'} error={errors.pathao_client_id}>
+                        <input type="password" value={data.pathao_client_id} onChange={e => setData('pathao_client_id', e.target.value)} className={inputClass} placeholder={settings.pathao_client_id_saved ? 'Saved — leave blank to keep unchanged' : 'Enter Pathao Client ID'} />
+                      </Field>
+                      <Field label={settings.pathao_client_secret_saved ? 'Client Secret (Saved)' : 'Client Secret'} error={errors.pathao_client_secret}>
+                        <input type="password" value={data.pathao_client_secret} onChange={e => setData('pathao_client_secret', e.target.value)} className={inputClass} placeholder={settings.pathao_client_secret_saved ? 'Saved — leave blank to keep unchanged' : 'Enter Client Secret'} />
+                      </Field>
+                      <Field label={settings.pathao_username_saved ? 'Username / Email (Saved)' : 'Username (Email)'} error={errors.pathao_username}>
+                        <input value={data.pathao_username} onChange={e => setData('pathao_username', e.target.value)} className={inputClass} placeholder={settings.pathao_username_saved ? 'Saved — leave blank to keep unchanged' : 'Pathao merchant email'} />
+                      </Field>
+                      <Field label={settings.pathao_password_saved ? 'Password (Saved)' : 'Password'} error={errors.pathao_password}>
+                        <input type="password" value={data.pathao_password} onChange={e => setData('pathao_password', e.target.value)} className={inputClass} placeholder={settings.pathao_password_saved ? 'Saved — leave blank to keep unchanged' : 'Enter Password'} />
+                      </Field>
+                      <Field label="Store ID" error={errors.pathao_store_id}>
+                        <input value={data.pathao_store_id} onChange={e => setData('pathao_store_id', e.target.value)} className={inputClass} placeholder="From Pathao merchant stores" />
+                      </Field>
+                    </div>
                   </div>
-                  <Field label="API Access Token" error={errors.redx_api_token}>
-                    <input type="password" value={data.redx_api_token} onChange={e => setData('redx_api_token', e.target.value)} className={inputClass} placeholder="Bearer token from RedX merchant portal" />
-                  </Field>
-                </div>
 
-                <button type="submit" disabled={processing} className="px-6 py-3 bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white font-semibold rounded-xl flex items-center gap-2">
+                  {/* RedX */}
+                  <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 space-y-4">
+                    <div className="flex items-center gap-2 pb-3 border-b border-gray-50">
+                      <span className="inline-block w-3 h-3 rounded-full bg-red-500"></span>
+                      <h3 className="font-bold text-gray-900">RedX Courier</h3>
+                      <a href="https://redx.com.bd/" target="_blank" rel="noreferrer" className="ml-auto text-xs text-orange-500 hover:underline">Open Dashboard ↗</a>
+                    </div>
+                    <Field label={settings.redx_api_token_saved ? 'API Access Token (Saved)' : 'API Access Token'} error={errors.redx_api_token}>
+                      <input type="password" value={data.redx_api_token} onChange={e => setData('redx_api_token', e.target.value)} className={inputClass} placeholder={settings.redx_api_token_saved ? 'Saved — leave blank to keep unchanged' : 'Bearer token from RedX merchant portal'} />
+                    </Field>
+                  </div>
+                </fieldset>
+
+                <button type="submit" disabled={!canEdit || processing} className="px-6 py-3 bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white font-semibold rounded-xl flex items-center gap-2">
                   <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7"/></svg>
                   Save Courier Settings
                 </button>
@@ -1848,65 +2361,67 @@ export default function Settings({ settings, templateStatus = {} }) {
 
             {activeTab === 'fog' && (
               <form onSubmit={e => submitSection(e, 'fake_order_guard')} className="space-y-5">
-                <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 space-y-5">
-                  <div className="flex items-center justify-between pb-3 border-b border-gray-50">
-                    <h3 className="font-bold text-gray-900"><svg className="w-4 h-4 text-orange-500 shrink-0 inline-block mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>Fake Order Guard</h3>
-                    <a href="/admin/fake-order-guard" target="_blank" rel="noreferrer" className="text-xs text-orange-500 hover:underline">Open FOG Dashboard ↗</a>
-                  </div>
-                  <p className="text-xs text-gray-400 bg-amber-50 border border-amber-200 rounded-xl p-3">
-                    ⚠ Fake Order Guard blocks suspicious checkouts based on IP, device fingerprint, phone number, and BD Courier delivery history.
-                  </p>
+                <fieldset disabled={!canEditFraudGuard} className="space-y-5 disabled:opacity-80">
+                  <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 space-y-5">
+                    <div className="flex items-center justify-between pb-3 border-b border-gray-50">
+                      <h3 className="font-bold text-gray-900"><svg className="w-4 h-4 text-orange-500 shrink-0 inline-block mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>Fake Order Guard</h3>
+                      <a href="/admin/fake-order-guard" target="_blank" rel="noreferrer" className="text-xs text-orange-500 hover:underline">Open FOG Dashboard ↗</a>
+                    </div>
+                    <p className="text-xs text-gray-400 bg-amber-50 border border-amber-200 rounded-xl p-3">
+                      ⚠ Fake Order Guard blocks suspicious checkouts based on IP, device fingerprint, phone number, and BD Courier delivery history.
+                    </p>
 
-                  {/* Master Switches */}
-                  <div className="space-y-3">
-                    <p className="text-sm font-semibold text-gray-700">Master Switches</p>
-                    <label className="flex items-center gap-3"><input type="checkbox" checked={data.fog_enabled ?? (settings.fog_enabled === '1')} onChange={e => setData('fog_enabled', e.target.checked)} className={checkboxClass} /> <span className="text-sm font-medium">Enable Fake Order Guard</span></label>
-                    <label className="flex items-center gap-3"><input type="checkbox" checked={data.fog_ip_block_enabled ?? (settings.fog_ip_block_enabled === '1')} onChange={e => setData('fog_ip_block_enabled', e.target.checked)} className={checkboxClass} /> <span className="text-sm">Block by IP Address</span></label>
-                    <label className="flex items-center gap-3"><input type="checkbox" checked={data.fog_device_block_enabled ?? (settings.fog_device_block_enabled === '1')} onChange={e => setData('fog_device_block_enabled', e.target.checked)} className={checkboxClass} /> <span className="text-sm">Block by Device Fingerprint</span></label>
-                    <label className="flex items-center gap-3"><input type="checkbox" checked={data.fog_phone_block_enabled ?? (settings.fog_phone_block_enabled === '1')} onChange={e => setData('fog_phone_block_enabled', e.target.checked)} className={checkboxClass} /> <span className="text-sm">Block by Phone Number</span></label>
-                    <label className="flex items-center gap-3"><input type="checkbox" checked={data.fog_fake_number_block_enabled ?? (settings.fog_fake_number_block_enabled === '1')} onChange={e => setData('fog_fake_number_block_enabled', e.target.checked)} className={checkboxClass} /> <span className="text-sm">Block Fake/Sequential Phone Numbers</span></label>
-                    <label className="flex items-center gap-3"><input type="checkbox" checked={data.fog_auto_block_ip_on_cancel ?? (settings.fog_auto_block_ip_on_cancel === '1')} onChange={e => setData('fog_auto_block_ip_on_cancel', e.target.checked)} className={checkboxClass} /> <span className="text-sm">Auto-Block IP When Order Cancelled</span></label>
+                    {/* Master Switches */}
+                    <div className="space-y-3">
+                      <p className="text-sm font-semibold text-gray-700">Master Switches</p>
+                      <label className="flex items-center gap-3"><input type="checkbox" checked={data.fog_enabled ?? (settings.fog_enabled === '1')} onChange={e => setData('fog_enabled', e.target.checked)} className={checkboxClass} /> <span className="text-sm font-medium">Enable Fake Order Guard</span></label>
+                      <label className="flex items-center gap-3"><input type="checkbox" checked={data.fog_ip_block_enabled ?? (settings.fog_ip_block_enabled === '1')} onChange={e => setData('fog_ip_block_enabled', e.target.checked)} className={checkboxClass} /> <span className="text-sm">Block by IP Address</span></label>
+                      <label className="flex items-center gap-3"><input type="checkbox" checked={data.fog_device_block_enabled ?? (settings.fog_device_block_enabled === '1')} onChange={e => setData('fog_device_block_enabled', e.target.checked)} className={checkboxClass} /> <span className="text-sm">Block by Device Fingerprint</span></label>
+                      <label className="flex items-center gap-3"><input type="checkbox" checked={data.fog_phone_block_enabled ?? (settings.fog_phone_block_enabled === '1')} onChange={e => setData('fog_phone_block_enabled', e.target.checked)} className={checkboxClass} /> <span className="text-sm">Block by Phone Number</span></label>
+                      <label className="flex items-center gap-3"><input type="checkbox" checked={data.fog_fake_number_block_enabled ?? (settings.fog_fake_number_block_enabled === '1')} onChange={e => setData('fog_fake_number_block_enabled', e.target.checked)} className={checkboxClass} /> <span className="text-sm">Block Fake/Sequential Phone Numbers</span></label>
+                      <label className="flex items-center gap-3"><input type="checkbox" checked={data.fog_auto_block_ip_on_cancel ?? (settings.fog_auto_block_ip_on_cancel === '1')} onChange={e => setData('fog_auto_block_ip_on_cancel', e.target.checked)} className={checkboxClass} /> <span className="text-sm">Auto-Block IP When Order Cancelled</span></label>
+                    </div>
+
+                    {/* Cooldown settings */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-gray-50">
+                      <Field label="IP Cooldown (minutes)" error={errors.fog_ip_cooldown_minutes}>
+                        <input type="number" min="0" max="1440" value={data.fog_ip_cooldown_minutes ?? (settings.fog_ip_cooldown_minutes || '0')} onChange={e => setData('fog_ip_cooldown_minutes', e.target.value)} className={inputClass} placeholder="0 = disabled" />
+                      </Field>
+                      <Field label="Phone Cooldown (minutes)" error={errors.fog_phone_cooldown_minutes}>
+                        <input type="number" min="0" max="1440" value={data.fog_phone_cooldown_minutes ?? (settings.fog_phone_cooldown_minutes || '0')} onChange={e => setData('fog_phone_cooldown_minutes', e.target.value)} className={inputClass} placeholder="0 = disabled" />
+                      </Field>
+                      <Field label="Max Orders per Phone" error={errors.fog_max_orders_per_phone}>
+                        <input type="number" min="0" max="100" value={data.fog_max_orders_per_phone ?? (settings.fog_max_orders_per_phone || '0')} onChange={e => setData('fog_max_orders_per_phone', e.target.value)} className={inputClass} placeholder="0 = unlimited" />
+                      </Field>
+                    </div>
                   </div>
 
-                  {/* Cooldown settings */}
-                  <div className="grid grid-cols-2 gap-4 pt-4 border-t border-gray-50">
-                    <Field label="IP Cooldown (minutes)" error={errors.fog_ip_cooldown_minutes}>
-                      <input type="number" min="0" max="1440" value={data.fog_ip_cooldown_minutes ?? (settings.fog_ip_cooldown_minutes || '0')} onChange={e => setData('fog_ip_cooldown_minutes', e.target.value)} className={inputClass} placeholder="0 = disabled" />
-                    </Field>
-                    <Field label="Phone Cooldown (minutes)" error={errors.fog_phone_cooldown_minutes}>
-                      <input type="number" min="0" max="1440" value={data.fog_phone_cooldown_minutes ?? (settings.fog_phone_cooldown_minutes || '0')} onChange={e => setData('fog_phone_cooldown_minutes', e.target.value)} className={inputClass} placeholder="0 = disabled" />
-                    </Field>
-                    <Field label="Max Orders per Phone" error={errors.fog_max_orders_per_phone}>
-                      <input type="number" min="0" max="100" value={data.fog_max_orders_per_phone ?? (settings.fog_max_orders_per_phone || '0')} onChange={e => setData('fog_max_orders_per_phone', e.target.value)} className={inputClass} placeholder="0 = unlimited" />
-                    </Field>
+                  {/* BD Courier */}
+                  <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 space-y-5">
+                    <div className="flex items-center gap-2 pb-3 border-b border-gray-50">
+                      <span className="inline-block w-3 h-3 rounded-full bg-indigo-500"></span>
+                      <h3 className="font-bold text-gray-900">BD Courier Fraud Check</h3>
+                      <a href="https://bdcourier.com" target="_blank" rel="noreferrer" className="ml-auto text-xs text-orange-500 hover:underline">BD Courier ↗</a>
+                    </div>
+                    <label className="flex items-center gap-3"><input type="checkbox" checked={data.fog_bdcourier_enabled ?? (settings.fog_bdcourier_enabled === '1')} onChange={e => setData('fog_bdcourier_enabled', e.target.checked)} className={checkboxClass} /> <span className="text-sm font-medium">Enable BD Courier phone check at checkout</span></label>
+                    <label className="flex items-center gap-3"><input type="checkbox" checked={data.fog_bdcourier_auto_check_checkout ?? (settings.fog_bdcourier_auto_check_checkout === '1')} onChange={e => setData('fog_bdcourier_auto_check_checkout', e.target.checked)} className={checkboxClass} /> <span className="text-sm">Auto-check phone at checkout (flag for admin review)</span></label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <Field label={settings.fog_bdcourier_api_key_saved ? 'BD Courier API Key (Saved)' : 'BD Courier API Key'} error={errors.fog_bdcourier_api_key}>
+                        <input type="password" value={data.fog_bdcourier_api_key} onChange={e => setData('fog_bdcourier_api_key', e.target.value)} className={inputClass} placeholder={settings.fog_bdcourier_api_key_saved ? 'Saved — leave blank to keep unchanged' : 'Your BD Courier API key'} />
+                      </Field>
+                      <Field label="Flag below success rate (%)" error={errors.fog_bdcourier_min_success_rate}>
+                        <input type="number" min="0" max="100" value={data.fog_bdcourier_min_success_rate ?? (settings.fog_bdcourier_min_success_rate || '0')} onChange={e => setData('fog_bdcourier_min_success_rate', e.target.value)} className={inputClass} placeholder="0 = no minimum" />
+                      </Field>
+                      <Field label="Risk levels to flag (comma-separated)" error={errors.fog_bdcourier_block_risk_levels}>
+                        <input value={data.fog_bdcourier_block_risk_levels ?? (settings.fog_bdcourier_block_risk_levels || 'danger,high')} onChange={e => setData('fog_bdcourier_block_risk_levels', e.target.value)} className={inputClass} placeholder="danger,high" />
+                      </Field>
+                    </div>
+                    <p className="text-xs text-gray-400">Risk results are saved on the order for admin review. Valid customers can still submit orders. Levels: <code>safe</code>, <code>low</code>, <code>medium</code>, <code>high</code>, <code>danger</code>.</p>
                   </div>
-                </div>
-
-                {/* BD Courier */}
-                <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 space-y-5">
-                  <div className="flex items-center gap-2 pb-3 border-b border-gray-50">
-                    <span className="inline-block w-3 h-3 rounded-full bg-indigo-500"></span>
-                    <h3 className="font-bold text-gray-900">BD Courier Fraud Check</h3>
-                    <a href="https://bdcourier.com" target="_blank" rel="noreferrer" className="ml-auto text-xs text-orange-500 hover:underline">BD Courier ↗</a>
-                  </div>
-                  <label className="flex items-center gap-3"><input type="checkbox" checked={data.fog_bdcourier_enabled ?? (settings.fog_bdcourier_enabled === '1')} onChange={e => setData('fog_bdcourier_enabled', e.target.checked)} className={checkboxClass} /> <span className="text-sm font-medium">Enable BD Courier phone check at checkout</span></label>
-                  <label className="flex items-center gap-3"><input type="checkbox" checked={data.fog_bdcourier_auto_check_checkout ?? (settings.fog_bdcourier_auto_check_checkout === '1')} onChange={e => setData('fog_bdcourier_auto_check_checkout', e.target.checked)} className={checkboxClass} /> <span className="text-sm">Auto-check phone at checkout (flag for admin review)</span></label>
-                  <div className="grid grid-cols-2 gap-4">
-                    <Field label="BD Courier API Key" error={errors.fog_bdcourier_api_key}>
-                      <input type="password" value={data.fog_bdcourier_api_key ?? (settings.fog_bdcourier_api_key || '')} onChange={e => setData('fog_bdcourier_api_key', e.target.value)} className={inputClass} placeholder="Your BD Courier API key" />
-                    </Field>
-                    <Field label="Flag below success rate (%)" error={errors.fog_bdcourier_min_success_rate}>
-                      <input type="number" min="0" max="100" value={data.fog_bdcourier_min_success_rate ?? (settings.fog_bdcourier_min_success_rate || '0')} onChange={e => setData('fog_bdcourier_min_success_rate', e.target.value)} className={inputClass} placeholder="0 = no minimum" />
-                    </Field>
-                    <Field label="Risk levels to flag (comma-separated)" error={errors.fog_bdcourier_block_risk_levels}>
-                      <input value={data.fog_bdcourier_block_risk_levels ?? (settings.fog_bdcourier_block_risk_levels || 'danger,high')} onChange={e => setData('fog_bdcourier_block_risk_levels', e.target.value)} className={inputClass} placeholder="danger,high" />
-                    </Field>
-                  </div>
-                  <p className="text-xs text-gray-400">Risk results are saved on the order for admin review. Valid customers can still submit orders. Levels: <code>safe</code>, <code>low</code>, <code>medium</code>, <code>high</code>, <code>danger</code>.</p>
-                </div>
+                </fieldset>
 
                 <div className="flex gap-3 flex-wrap">
-                  <button type="submit" disabled={processing} className="px-6 py-3 bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white font-semibold rounded-xl flex items-center gap-2">
+                  <button type="submit" disabled={!canEditFraudGuard || processing} className="px-6 py-3 bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white font-semibold rounded-xl flex items-center gap-2">
                     <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7"/></svg>
                     Save FOG Settings
                   </button>

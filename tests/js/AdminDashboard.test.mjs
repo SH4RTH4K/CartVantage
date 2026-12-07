@@ -180,6 +180,15 @@ test('AdminLayout isolates active links, shows SEO/Password routes, collapsed gr
     await transView.close();
   }
 
+  // 2b. Template & Theme (?tab=theme) activates /admin/settings?tab=theme without double-highlighting /admin/settings
+  const themeView = await mountLayout('/admin/settings?tab=theme', superAdmin);
+  try {
+    const activeLinks = themeView.renderer.root.findAllByProps({ 'aria-current': 'page' }).map(a => a.props.href);
+    assert.deepEqual(activeLinks, ['/admin/settings?tab=theme']);
+  } finally {
+    await themeView.close();
+  }
+
   // 3. SEO Completion link + parent group badges + menu filter + compact rail toggle
   const navView = await mountLayout('/admin/admins/password', superAdmin, { pending_reviews: 4, new_messages: 7 });
   try {

@@ -403,6 +403,19 @@ Admin Left Menu Bar & Shell (AdminLayout)
    └─ Global Quick Search (`/admin/quick-search`, `DashboardController::quickSearch()`):
          ├─ Gated on `orders.view | products.view | customers.view | coupons.view | messages.view` with `/` or `Ctrl/Cmd+K` focus, `AbortController`, & request-sequence race protection
          └─ Searches Orders, Products, Customers, Coupons (`coupons.view`), Contact Messages (`messages.view`), `?scope=` filter, & permitted client-side `Pages` shortcuts
+
+### 5o. Storefront Template & Theme Settings Flow (`/admin/settings?tab=theme`)
+- **Single Source of Truth (`app/Support/TemplateConfig.php`):**
+  - Centralizes `TYPOGRAPHY_DEFAULTS`, font/size/weight/style/transform enums, `normalizeTemplate()`, `resolveActiveTemplate()`, `isPreviewingTemplate()`, `normalizeTypography()`, `isSafeFooterUrl()`, `sanitizeFooterConfig()`, and `coverageMatrix()`.
+- **Routing, Preview & Caching:**
+  - Sidebar entry **Template & Theme** under `Storefront & Design` links directly to `/admin/settings?tab=theme` without double-highlighting **Settings**.
+  - Opening `Settings` honors `?tab=theme` / `?tab=template` (plus all settings tabs via `resolveSettingsTab`) and synchronizes browser query history cleanly.
+  - Authenticated admins can preview either template safely via `/?preview_template=template-1` or `/?preview_template=template-2` (or **Preview in Storefront ↗**); `GuestPageCache` bypasses caching whenever `?preview_template=` is present, guests ignore the parameter, and `StorefrontLayout` shows a preview banner.
+  - Legacy `/home-02` and `/home-03` permanently redirect (`301`) to `/`; `template_1_inner_page_banner` loads lazily only for non-admin Template 1 requests; Google Fonts (`Mulish`, `Outfit`) and `@font-face CozaPlayfair` load globally.
+- **Security, RBAC & Validation:**
+  - `SettingController::edit()` masks all 9 secrets (`mail_password`, `steadfast_*`, `pathao_*`, `redx_api_token`, `fog_bdcourier_api_key`) via `<key>_saved` booleans and blank-to-keep persistence; `Settings.jsx` enforces `canEdit`, `canEditFraudGuard`, `canExecuteMail`, `canViewFeatures`, `canViewBanners`, and `canViewSeoCompletion`.
+  - Footer links in `template_2_footer_config` reject unsafe protocols (`javascript:`, `vbscript:`, `data:`, `//`) both on save (`TemplateConfig::sanitizeFooterConfig`) and on render (`safeFooterUrl` in `StorefrontLayout.jsx`).
+  - `Setting::putMany()` wraps section writes in `DB::transaction()` with a single cache & `StorefrontPageCache::invalidate()` bump.
 ```
 
 ---

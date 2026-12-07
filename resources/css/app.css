@@ -1,5 +1,11 @@
 @import 'tailwindcss';
 
+/* Self-hosted UI and typography webfonts (unicode-range/swap avoids blocking 3rd-party requests). */
+@font-face { font-family: 'Inter Tight'; src: url('/fonts/InterTight.woff2') format('woff2'); font-weight: 400 800; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Inter Tight'; src: url('/fonts/InterTight-Italic.woff2') format('woff2'); font-weight: 400 800; font-style: italic; font-display: swap; }
+@font-face { font-family: Mulish; src: url('/fonts/Mulish.woff2') format('woff2'); font-weight: 400 800; font-style: normal; font-display: swap; }
+@font-face { font-family: Outfit; src: url('/fonts/Outfit.woff2') format('woff2'); font-weight: 400 800; font-style: normal; font-display: swap; }
+
 /* Typography settings can select Poppins or Playfair Display on any storefront template. */
 @font-face { font-family: CozaPoppins; src: url('/templates/template-1/fonts/Poppins/Poppins-Regular.ttf') format('truetype'); font-weight: 400; font-style: normal; font-display: swap; }
 @font-face { font-family: CozaPoppins; src: url('/templates/template-1/fonts/Poppins/Poppins-Medium.ttf') format('truetype'); font-weight: 500; font-style: normal; font-display: swap; }

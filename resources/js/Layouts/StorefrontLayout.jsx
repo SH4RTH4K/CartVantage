@@ -1,16 +1,17 @@
 import { Link, usePage, router } from '@inertiajs/react';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { Head } from '@inertiajs/react';
-import CartDrawer from '@/Components/Storefront/CartDrawer';
 import CategoryIcon from '@/Components/Storefront/CategoryIcon';
-import VisitorPopupModal from '@/Components/Storefront/VisitorPopupModal';
-import ParticleText from '@/Components/Storefront/ParticleText';
-import TrueFocus from '@/Components/Storefront/TrueFocus';
-import { imageUrl, whatsappNumber } from '@/lib/utils';
+import { imageUrl, money, whatsappNumber } from '@/lib/utils';
 import { sanitizeHtml } from '@/lib/sanitizeHtml';
 import { trackSearch } from '@/lib/tracking';
 import { DesktopCategoryItem, MobileCategoryLinks } from '@/Components/Storefront/CategoryNavigation';
 import PageTransition from '@/Components/Storefront/PageTransition';
+
+const CartDrawer = lazy(() => import('@/Components/Storefront/CartDrawer'));
+const VisitorPopupModal = lazy(() => import('@/Components/Storefront/VisitorPopupModal'));
+const ParticleText = lazy(() => import('@/Components/Storefront/ParticleText'));
+const TrueFocus = lazy(() => import('@/Components/Storefront/TrueFocus'));
 
 function CartIcon({ count = 0, onClick }) {
   return (
@@ -72,8 +73,18 @@ function readTemplateTwoFooter(raw) {
   };
 }
 
+function readSearchQueryFromLocation() {
+  if (typeof window === 'undefined') return '';
+  try {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('q') ?? params.get('search') ?? '';
+  } catch {
+    return '';
+  }
+}
+
 export default function StorefrontLayout({ children, title, description, activeCategory = null }) {
-  const { props } = usePage();
+  const { props, url } = usePage();
   const { auth, app, flash, cartCount = 0, categories = [], storefrontFeatures = [], hasFlashSale = false, promoText = '', promoLink = '', popup } = props;
   const hasPromoText = typeof promoText === 'string' && promoText.trim() !== '';
   const rawCategories = categories || [];
@@ -83,12 +94,17 @@ export default function StorefrontLayout({ children, title, description, activeC
   const activeCategoryId = activeCategory?.id || null;
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [searchQ, setSearchQ] = useState('');
+  const [searchQ, setSearchQ] = useState(readSearchQueryFromLocation);
+  const [suggestions, setSuggestions] = useState({ products: [], categories: [] });
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  const [suggestLoading, setSuggestLoading] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [showBackToTop, setShowBackToTop] = useState(false);
   const chatRef = useRef(null);
+  const desktopSearchRef = useRef(null);
+  const mobileSearchRef = useRef(null);
 
   useEffect(() => {
     const updateBackToTopVisibility = () => setShowBackToTop(window.scrollY > 480);
@@ -230,10 +246,184 @@ export default function StorefrontLayout({ children, title, description, activeC
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
+  useEffect(() => {
+    const nextQuery = typeof props?.filters?.q === 'string'
+      ? props.filters.q
+      : (typeof props?.filters?.search === 'string' ? props.filters.search : readSearchQueryFromLocation());
+    setSearchQ(nextQuery);
+    setSuggestionsOpen(false);
+  }, [url, props?.filters?.q, props?.filters?.search]);
+
+  useEffect(() => {
+    if (!suggestionsOpen) return undefined;
+    const handlePointerDown = (event) => {
+      const inDesktop = desktopSearchRef.current?.contains(event.target);
+      const inMobile = mobileSearchRef.current?.contains(event.target);
+      if (!inDesktop && !inMobile) {
+        setSuggestionsOpen(false);
+      }
+    };
+    const handleEscape = (event) => {
+      if (event.key === 'Escape') {
+        setSuggestionsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('keydown', handleEscape);
+    };
+  }, [suggestionsOpen]);
+
+  useEffect(() => {
+    const trimmed = searchQ.trim();
+    if (trimmed.length < 2) {
+      setSuggestions({ products: [], categories: [] });
+      setSuggestLoading(false);
+      return undefined;
+    }
+    if (!suggestionsOpen) {
+      return undefined;
+    }
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    setSuggestLoading(true);
+    const timerId = setTimeout(async () => {
+      try {
+        const response = await fetch(`/search/suggestions?q=${encodeURIComponent(trimmed)}`, {
+          headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+          signal: controller?.signal,
+        });
+        if (!response.ok) {
+          setSuggestLoading(false);
+          return;
+        }
+        const data = await response.json();
+        setSuggestions({
+          products: Array.isArray(data?.products) ? data.products.slice(0, 5) : [],
+          categories: Array.isArray(data?.categories) ? data.categories.slice(0, 3) : [],
+        });
+      } catch (error) {
+        if (error?.name !== 'AbortError') {
+          setSuggestions({ products: [], categories: [] });
+        }
+      } finally {
+        setSuggestLoading(false);
+      }
+    }, 220);
+
+    return () => {
+      clearTimeout(timerId);
+      controller?.abort();
+    };
+  }, [searchQ, suggestionsOpen]);
+
+  const handleSearchChange = (value) => {
+    setSearchQ(value);
+    if (value.trim().length >= 2) {
+      setSuggestionsOpen(true);
+    } else {
+      setSuggestionsOpen(false);
+    }
+  };
+
   const handleSearch = (e) => {
     e.preventDefault();
-    trackSearch(searchQ);
-    router.visit(`/shop${searchQ ? '?q=' + encodeURIComponent(searchQ) : ''}`);
+    const trimmed = searchQ.trim();
+    setSuggestionsOpen(false);
+    setSearchOpen(false);
+    if (trimmed) {
+      trackSearch(trimmed);
+    }
+    router.visit(`/shop${trimmed ? '?q=' + encodeURIComponent(trimmed) : ''}`);
+  };
+
+  const renderSearchSuggestions = () => {
+    const trimmed = searchQ.trim();
+    if (!suggestionsOpen || trimmed.length < 2) return null;
+    const categoryItems = suggestions.categories || [];
+    const productItems = suggestions.products || [];
+    const hasResults = categoryItems.length > 0 || productItems.length > 0;
+
+    return (
+      <div
+        role="listbox"
+        aria-label="Search suggestions"
+        className="absolute left-0 right-0 top-full mt-2 z-50 rounded-2xl border border-gray-100 bg-white shadow-xl overflow-hidden text-left"
+      >
+        {suggestLoading && !hasResults && (
+          <div className="px-4 py-3 text-xs text-gray-500">Searching...</div>
+        )}
+
+        {categoryItems.length > 0 && (
+          <div className="border-b border-gray-100 px-3 py-2">
+            <p className="px-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-gray-400">Categories</p>
+            <div className="flex flex-wrap gap-1.5">
+              {categoryItems.map((category) => (
+                <Link
+                  key={`cat-${category.id}`}
+                  href={category.url}
+                  role="option"
+                  onClick={() => { setSuggestionsOpen(false); setSearchOpen(false); }}
+                  className="inline-flex items-center rounded-full bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-[#f15a24]/10 hover:text-[#f15a24] transition-colors"
+                >
+                  {category.name}
+                </Link>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {productItems.length > 0 && (
+          <div className="divide-y divide-gray-50">
+            {productItems.map((product) => {
+              const hasDiscount = Number(product.regular_price) > Number(product.price);
+              return (
+                <Link
+                  key={`prod-${product.id}`}
+                  href={product.url}
+                  role="option"
+                  onClick={() => { setSuggestionsOpen(false); setSearchOpen(false); }}
+                  className="flex items-center gap-3 px-3.5 py-2.5 hover:bg-gray-50 transition-colors"
+                >
+                  <img
+                    src={imageUrl(product.image, product.name)}
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                    className="h-10 w-10 rounded-lg object-cover bg-gray-100 shrink-0"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium text-gray-800">{product.name}</p>
+                    <div className="flex items-center gap-2 text-xs">
+                      <span className="font-semibold text-[#f15a24]">{money(product.price)}</span>
+                      {hasDiscount && (
+                        <span className="text-gray-400 line-through">{money(product.regular_price)}</span>
+                      )}
+                    </div>
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+        )}
+
+        {!suggestLoading && !hasResults && (
+          <div className="px-4 py-3 text-xs text-gray-500">
+            No quick matches — press Enter to search all products.
+          </div>
+        )}
+
+        <Link
+          href={`/shop?q=${encodeURIComponent(trimmed)}`}
+          onClick={() => { setSuggestionsOpen(false); setSearchOpen(false); trackSearch(trimmed); }}
+          className="flex items-center justify-between border-t border-gray-100 bg-gray-50/70 px-4 py-2.5 text-xs font-semibold text-gray-700 hover:bg-gray-100 hover:text-[#f15a24] transition-colors"
+        >
+          <span className="truncate">View all results for &ldquo;{trimmed}&rdquo;</span>
+          <span aria-hidden="true">&rarr;</span>
+        </Link>
+      </div>
+    );
   };
 
   const handleLogout = (e) => {
@@ -316,44 +506,48 @@ export default function StorefrontLayout({ children, title, description, activeC
 
             <a href="/" className={`flex items-center gap-2.5 shrink-0 md:mr-4 flex-1 md:flex-none justify-center md:justify-start ${isTemplateOne ? 'template-1-logo-block' : ''}`} aria-label={app?.name || 'Home'}>
               {app?.logo_url
-                ? <img src="/media/logo/0/320" alt="" width="320" height="320" decoding="async" className="w-auto max-w-[180px] object-contain" style={{ height: `${headerLogoHeight}px` }} />
+                ? <img src={app.logo_url} alt="" width="320" height="320" decoding="async" className="w-auto max-w-[180px] object-contain" style={{ height: `${headerLogoHeight}px` }} />
                 : null
               }
               <div className="hidden sm:flex w-40 min-w-0 flex-col items-start text-left leading-tight">
                 {isTemplateOne && templateOneSiteNameStyle === 'particle' ? (
-                  <ParticleText
-                    text={headerSiteName}
-                    particleSize={1.7}
-                    density={1}
-                    color="#111827"
-                    highlightColor="#c2410c"
-                    scatter={28}
-                    gatherDuration={700}
-                    stagger={180}
-                    pointerRepel={9}
-                    repelRadius={44}
-                    idleDrift={0.25}
-                    trigger="hover"
-                    fontSize={headerTitleSize}
-                    fontWeight={900}
-                    fontFamily="inherit"
-                    glow={false}
-                    align="left"
-                    className="storefront-site-name-effect"
-                    style={{ width: '100%', height: `${Math.max(22, headerTitleSize * 1.35)}px` }}
-                  />
+                  <Suspense fallback={<span className="truncate font-black tracking-tight text-[#0b1c21]" style={{ fontSize: `${headerTitleSize}px` }}>{siteName}</span>}>
+                    <ParticleText
+                      text={headerSiteName}
+                      particleSize={1.7}
+                      density={1}
+                      color="#111827"
+                      highlightColor="#c2410c"
+                      scatter={28}
+                      gatherDuration={700}
+                      stagger={180}
+                      pointerRepel={9}
+                      repelRadius={44}
+                      idleDrift={0.25}
+                      trigger="hover"
+                      fontSize={headerTitleSize}
+                      fontWeight={900}
+                      fontFamily="inherit"
+                      glow={false}
+                      align="left"
+                      className="storefront-site-name-effect"
+                      style={{ width: '100%', height: `${Math.max(22, headerTitleSize * 1.35)}px` }}
+                    />
+                  </Suspense>
                 ) : isTemplateOne && templateOneSiteNameStyle === 'focus' ? (
-                  <TrueFocus
-                    sentence={focusSiteName}
-                    blurAmount={1.15}
-                    borderColor="#f15a24"
-                    glowColor="rgb(241 90 36 / 0.4)"
-                    animationDuration={0.55}
-                    pauseBetweenAnimations={1.35}
-                    fontSize={`${headerTitleSize}px`}
-                    fontWeight={900}
-                    textColor="#0b1c21"
-                  />
+                  <Suspense fallback={<span className="truncate font-black tracking-tight text-[#0b1c21]" style={{ fontSize: `${headerTitleSize}px` }}>{siteName}</span>}>
+                    <TrueFocus
+                      sentence={focusSiteName}
+                      blurAmount={1.15}
+                      borderColor="#f15a24"
+                      glowColor="rgb(241 90 36 / 0.4)"
+                      animationDuration={0.55}
+                      pauseBetweenAnimations={1.35}
+                      fontSize={`${headerTitleSize}px`}
+                      fontWeight={900}
+                      textColor="#0b1c21"
+                    />
+                  </Suspense>
                 ) : (
                   <span className="truncate font-black tracking-tight text-[#0b1c21]" style={{ fontSize: `${headerTitleSize}px` }}>{siteName}</span>
                 )}
@@ -391,14 +585,23 @@ export default function StorefrontLayout({ children, title, description, activeC
             )}
 
             {/* Desktop search */}
-            <form onSubmit={handleSearch} className={`${isTemplateOne ? (templateOneShowSearch ? 'template-1-header-search hidden md:flex' : 'hidden') : 'hidden md:flex max-w-2xl'} flex-1 min-w-0 group relative`}>
+            <form ref={desktopSearchRef} onSubmit={handleSearch} className={`${isTemplateOne ? (templateOneShowSearch ? 'template-1-header-search hidden md:flex' : 'hidden') : 'hidden md:flex max-w-2xl'} flex-1 min-w-0 group relative`}>
               <div className="flex w-full items-center rounded-full bg-white/80 border border-gray-200/60 focus-within:border-[#f15a24] focus-within:ring-1 focus-within:ring-[#f15a24]/20 overflow-hidden transition-all shadow-sm h-11 pl-4 pr-2">
                 <svg className="h-5 w-5 text-gray-400 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
                   <circle cx="11" cy="11" r="7"/><path strokeLinecap="round" d="m20 20-3-3"/>
                 </svg>
-                <input id="desktop-search" type="text" value={searchQ} onChange={e => setSearchQ(e.target.value)}
+                <input
+                  id="desktop-search"
+                  type="text"
+                  value={searchQ}
+                  onChange={e => handleSearchChange(e.target.value)}
+                  onFocus={() => { if (searchQ.trim().length >= 2) setSuggestionsOpen(true); }}
+                  autoComplete="off"
+                  aria-autocomplete="list"
+                  aria-expanded={suggestionsOpen && searchQ.trim().length >= 2}
                   placeholder="What are you looking for?"
-                  className="flex-1 h-full px-3 text-sm bg-transparent border-none focus:outline-none focus:ring-0 text-gray-800 placeholder-gray-400" />
+                  className="flex-1 h-full px-3 text-sm bg-transparent border-none focus:outline-none focus:ring-0 text-gray-800 placeholder-gray-400"
+                />
                 
                 <button type="submit" aria-label="Search products" title="Search products"
                   className="shrink-0 inline-flex items-center justify-center h-8 w-8 rounded-full text-gray-500 hover:text-white hover:bg-[#f15a24] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f15a24]/40 transition-colors">
@@ -407,6 +610,7 @@ export default function StorefrontLayout({ children, title, description, activeC
                   </svg>
                 </button>
               </div>
+              {renderSearchSuggestions()}
             </form>
 
             {/* Right icons (Desktop & Mobile adjustments) */}
@@ -466,17 +670,27 @@ export default function StorefrontLayout({ children, title, description, activeC
 
         {/* Mobile search drop-down */}
         {searchOpen && (
-          <div className="md:hidden border-t border-gray-100 bg-white px-4 py-3 shadow-sm">
+          <div ref={mobileSearchRef} className="md:hidden relative border-t border-gray-100 bg-white px-4 py-3 shadow-sm">
             <form onSubmit={handleSearch} className="flex items-center rounded-lg bg-gray-100/80 border border-gray-200 focus-within:border-[#f15a24] focus-within:bg-white overflow-hidden transition-all">
-              <input type="text" value={searchQ} onChange={e => setSearchQ(e.target.value)}
+              <input
+                type="text"
+                value={searchQ}
+                onChange={e => handleSearchChange(e.target.value)}
+                onFocus={() => { if (searchQ.trim().length >= 2) setSuggestionsOpen(true); }}
+                autoComplete="off"
+                aria-autocomplete="list"
+                aria-expanded={suggestionsOpen && searchQ.trim().length >= 2}
                 placeholder={`Search in ${app?.name || 'store'}...`}
-                className="flex-1 min-w-0 h-10 px-4 text-sm bg-transparent border-none focus:outline-none focus:ring-0" autoFocus />
-              <button type="submit" className="shrink-0 h-10 px-4 text-gray-500 hover:text-[#f15a24] flex items-center justify-center">
+                className="flex-1 min-w-0 h-10 px-4 text-sm bg-transparent border-none focus:outline-none focus:ring-0"
+                autoFocus
+              />
+              <button type="submit" aria-label="Search products" className="shrink-0 h-10 px-4 text-gray-500 hover:text-[#f15a24] flex items-center justify-center">
                 <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
                   <circle cx="11" cy="11" r="7"/><path strokeLinecap="round" d="m20 20-3-3"/>
                 </svg>
               </button>
             </form>
+            {renderSearchSuggestions()}
           </div>
         )}
 
@@ -770,8 +984,12 @@ export default function StorefrontLayout({ children, title, description, activeC
         </a>
       </div>
 
-      {/* Cart Drawer */}
-      <CartDrawer isOpen={cartOpen} onClose={() => setCartOpen(false)} />
+      {/* Cart Drawer (lazy-loaded on first open) */}
+      {cartOpen && (
+        <Suspense fallback={null}>
+          <CartDrawer isOpen={cartOpen} onClose={() => setCartOpen(false)} />
+        </Suspense>
+      )}
 
       {/* Floating Live Chat Widget */}
       {showChat && (
@@ -887,7 +1105,11 @@ export default function StorefrontLayout({ children, title, description, activeC
         </button>
       )}
 
-      <VisitorPopupModal popup={popup} />
+      {popup?.enabled && (
+        <Suspense fallback={null}>
+          <VisitorPopupModal popup={popup} />
+        </Suspense>
+      )}
     </div>
     </>
   );

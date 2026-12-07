@@ -274,7 +274,8 @@ export default function ShopPage({
               </div>
               <label className="template-1-shop-sort">
                 <span>Order by</span>
-                <select value={sort || 'popular'} onChange={handleSortChange} aria-label="Order products">
+                <select value={sort || (q ? 'relevance' : 'popular')} onChange={handleSortChange} aria-label="Order products">
+                  {q && <option value="relevance">Best Match</option>}
                   <option value="popular">Popular</option>
                   <option value="newest">Newest First</option>
                   <option value="price_low">Price: Low to High</option>
@@ -400,8 +401,8 @@ export default function ShopPage({
           ) : (
             <>
               <div className={`grid ${productGridClass} gap-7 sm:gap-8 lg:gap-x-7 lg:gap-y-12`}>
-                {loadedProducts.data.map(product => (
-                  <ProductCard key={product.id} product={product} />
+                {loadedProducts.data.map((product, index) => (
+                  <ProductCard key={product.id} product={product} priority={index < 4} />
                 ))}
               </div>
 
@@ -612,11 +613,13 @@ export default function ShopPage({
                 <p className="text-sm text-gray-500 mt-1 hidden lg:block"><span className="font-bold text-gray-900">{products.total}</span> products found</p>
               </div>
               <div className="shrink-0 w-full sm:w-auto">
-                <select 
-                  value={sort || 'popular'}
+                <select
+                  aria-label="Order products"
+                  value={sort || (q ? 'relevance' : 'popular')}
                   onChange={handleSortChange} 
                   className="w-full sm:w-48 border-gray-200 rounded-lg text-sm px-3 py-2 focus:ring-[#f15a24] focus:border-[#f15a24] bg-gray-50 cursor-pointer font-medium text-gray-700"
                 >
+                  {q && <option value="relevance">Sort: Best Match</option>}
                   <option value="popular">Sort: Popular</option>
                   <option value="newest">Newest First</option>
                   <option value="price_low">Price: Low to High</option>
@@ -640,8 +643,8 @@ export default function ShopPage({
             ) : (
               <>
                 <div className={`grid ${productGridClass} gap-3 sm:gap-4 lg:gap-5`}>
-                  {loadedProducts.data.map(product => (
-                    <ProductCard key={product.id} product={product} />
+                  {loadedProducts.data.map((product, index) => (
+                    <ProductCard key={product.id} product={product} priority={index < 4} />
                   ))}
                 </div>
 

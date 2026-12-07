@@ -48,6 +48,30 @@
     <FilesMatch "\.(css|js|woff2?|ttf|otf|eot|svg|png|jpe?g|webp|avif|gif|ico)$">
         Header set Cache-Control "public, max-age=31536000, immutable"
     </FilesMatch>
+    <FilesMatch "\.js\.br$">
+        ForceType application/javascript
+        Header set Content-Encoding "br"
+        Header set Cache-Control "public, max-age=31536000, immutable"
+        Header append Vary "Accept-Encoding"
+    </FilesMatch>
+    <FilesMatch "\.js\.gz$">
+        ForceType application/javascript
+        Header set Content-Encoding "gzip"
+        Header set Cache-Control "public, max-age=31536000, immutable"
+        Header append Vary "Accept-Encoding"
+    </FilesMatch>
+    <FilesMatch "\.css\.br$">
+        ForceType text/css
+        Header set Content-Encoding "br"
+        Header set Cache-Control "public, max-age=31536000, immutable"
+        Header append Vary "Accept-Encoding"
+    </FilesMatch>
+    <FilesMatch "\.css\.gz$">
+        ForceType text/css
+        Header set Content-Encoding "gzip"
+        Header set Cache-Control "public, max-age=31536000, immutable"
+        Header append Vary "Accept-Encoding"
+    </FilesMatch>
     # HTML — never cache
     <FilesMatch "\.php$">
         Header set Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
@@ -110,6 +134,17 @@
 
     RewriteCond %{HTTP:x-xsrf-token} .
     RewriteRule .* - [E=HTTP_X_XSRF_TOKEN:%{HTTP:X-XSRF-Token}]
+
+    # Serve pre-compressed Brotli/Gzip Vite assets cleanly on Apache & LiteSpeed
+    RewriteCond %{HTTP:Accept-Encoding} br
+    RewriteCond %{REQUEST_URI} ^/build/assets/.+\.(js|css)$
+    RewriteCond %{REQUEST_FILENAME}\.br -f
+    RewriteRule ^build/assets/(.+\.(js|css))$ build/assets/$1.br [L]
+
+    RewriteCond %{HTTP:Accept-Encoding} gzip
+    RewriteCond %{REQUEST_URI} ^/build/assets/.+\.(js|css)$
+    RewriteCond %{REQUEST_FILENAME}\.gz -f
+    RewriteRule ^build/assets/(.+\.(js|css))$ build/assets/$1.gz [L]
 
     # Serve real public files as-is (CSS/JS/images/favicon/robots, etc.).
     RewriteCond %{REQUEST_FILENAME} -f

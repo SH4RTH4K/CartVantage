@@ -7,12 +7,13 @@ use App\Models\Category;
 use App\Models\ProductImage;
 use App\Services\CategoryHierarchyService;
 use App\Services\StorefrontImageService;
+use Illuminate\Http\Request;
 
 class StorefrontImageController extends Controller
 {
-    public function __invoke(string $kind, int $id, int $width, StorefrontImageService $images)
+    public function __invoke(Request $request, string $kind, int $id, int $width, StorefrontImageService $images)
     {
-        abort_unless(in_array($width, [160, 320, 640, 960, 1280], true), 404);
+        abort_unless(in_array($width, StorefrontImageService::WIDTHS, true), 404);
         $productImage = null;
         if ($kind === 'product') {
             $productImage = ProductImage::whereHas('product', fn ($query) => $query->published())->findOrFail($id);
@@ -26,11 +27,19 @@ class StorefrontImageController extends Controller
             };
         }
         abort_unless(is_string($source) && $source !== '', 404);
+
+        // Cache versioned `?v=` fallback redirects aggressively; unversioned fallback redirects stay
+        // short-lived so image edits still reflect quickly if an older link visits `/media/*`.
+        $redirectCache = $request->query->has('v') && trim((string) $request->query('v')) !== ''
+            ? 'public, max-age=31536000, immutable'
+            : 'public, max-age=300';
+
         try {
             $url = $images->optimized($source, $width);
-            // Optimized paths include a content/version hash, so they can be
-            // cached for a year without serving stale images after updates.
-            return redirect($url)->header('Cache-Control', 'public, max-age=31536000, immutable');
+
+            return redirect($url)
+                ->header('Cache-Control', $redirectCache)
+                ->header('X-Content-Type-Options', 'nosniff');
         } catch (\Throwable $exception) {
             // If a supplier image is invalid, serve another image from the same
             // product automatically. This keeps cards and product pages usable
@@ -46,7 +55,10 @@ class StorefrontImageController extends Controller
                 foreach ($fallbackImages as $fallbackImage) {
                     try {
                         $fallbackUrl = $images->optimized((string) $fallbackImage->path, $width);
-                        return redirect($fallbackUrl)->header('Cache-Control', 'public, max-age=31536000, immutable');
+
+                        return redirect($fallbackUrl)
+                            ->header('Cache-Control', 'public, max-age=300')
+                            ->header('X-Content-Type-Options', 'nosniff');
                     } catch (\Throwable $fallbackException) {
                         continue;
                     }
@@ -54,7 +66,9 @@ class StorefrontImageController extends Controller
             }
 
             // A supplier failure or unsupported format must not remove imagery.
-            return redirect(image_url($source))->header('Cache-Control', 'public, max-age=60');
+            return redirect(image_url($source))
+                ->header('Cache-Control', 'public, max-age=60')
+                ->header('X-Content-Type-Options', 'nosniff');
         }
     }
 

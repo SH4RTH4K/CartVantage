@@ -30,7 +30,7 @@ const preloadProductPage = () => {
   return productPageModule;
 };
 
-export default function ProductCard({ product, highlightDiscount = true }) {
+export default function ProductCard({ product, highlightDiscount = true, priority = false }) {
   const { app, cartItems = [] } = usePage().props;
   const isTemplateOne = app?.settings?.storefront_template === 'template-1';
   const [imageError, setImageError] = useState(false);
@@ -75,10 +75,11 @@ export default function ProductCard({ product, highlightDiscount = true }) {
   const productLinkLabel = String(product.name || '').length > 72
     ? `${String(product.name).slice(0, 69).trim()}…`
     : product.name;
-  const imageSrc = primaryImage?.id ? `/media/product/${primaryImage.id}/640?v=${encodeURIComponent(primaryImage.updated_at || '')}` : imageUrl(primaryImage?.path, product.name);
-  const imageSrcSet = primaryImage?.id
-    ? `/media/product/${primaryImage.id}/320?v=${encodeURIComponent(primaryImage.updated_at || '')} 320w, /media/product/${primaryImage.id}/640?v=${encodeURIComponent(primaryImage.updated_at || '')} 640w`
-    : undefined;
+  const versionQuery = primaryImage?.updated_at ? `?v=${encodeURIComponent(primaryImage.updated_at)}` : '';
+  const url320 = primaryImage?.urls?.[320] || (primaryImage?.id ? `/media/product/${primaryImage.id}/320${versionQuery}` : null);
+  const url640 = primaryImage?.urls?.[640] || (primaryImage?.id ? `/media/product/${primaryImage.id}/640${versionQuery}` : null);
+  const imageSrc = url640 || imageUrl(primaryImage?.path, product.name);
+  const imageSrcSet = url320 && url640 ? `${url320} 320w, ${url640} 640w` : undefined;
   const rating = Math.max(0, Math.min(5, Math.round(parseFloat(product.rating) || 0)));
   const cardBg = app.settings?.product_card_bg_color || '#FFFFFF';
   const cardText = app.settings?.product_card_text_color || '#111827';
@@ -127,7 +128,7 @@ export default function ProductCard({ product, highlightDiscount = true }) {
             </span>
           )}
           {imageSrc && !imageError ? (
-            <img src={imageSrc} srcSet={imageSrcSet} sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw" width="640" height="640" decoding="async" onError={() => setImageError(true)} className="product-img w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" alt={product.name} loading="lazy" />
+            <img src={imageSrc} srcSet={imageSrcSet} sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw" width="640" height="640" decoding="async" fetchPriority={priority ? 'high' : 'auto'} onError={() => setImageError(true)} className="product-img w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" alt={product.name} loading={priority ? 'eager' : 'lazy'} />
           ) : (
             <div className="product-img w-full h-full flex items-center justify-center text-gray-300">
               <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>

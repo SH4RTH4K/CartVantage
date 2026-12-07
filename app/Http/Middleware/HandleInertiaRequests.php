@@ -47,6 +47,8 @@ class HandleInertiaRequests extends Middleware
             $productCardOptionsText = 'Order Now';
         }
 
+        $activeTemplate = TemplateConfig::resolveActiveTemplate($request);
+
         return array_merge(parent::share($request), [
             'auth' => [
                 'user' => $request->user() ? [
@@ -104,8 +106,8 @@ class HandleInertiaRequests extends Middleware
                     'seo_llms_txt_notes' => setting('seo_llms_txt_notes', ''),
                     'seo_https_redirect_enabled' => setting('seo_https_redirect_enabled', app()->environment('production') ? '1' : '0') === '1',
                     'seo_canonical_host' => setting('seo_canonical_host', ''),
-                    'storefront_template' => TemplateConfig::resolveActiveTemplate($request),
-                    'template_preview' => TemplateConfig::isPreviewingTemplate($request) ? TemplateConfig::resolveActiveTemplate($request) : null,
+                    'storefront_template' => $activeTemplate,
+                    'template_preview' => TemplateConfig::isPreviewingTemplate($request) ? $activeTemplate : null,
                     'template_1_navbar_menu' => setting('template_1_navbar_menu', 'coza'),
                     'template_1_site_name_style' => setting('template_1_site_name_style', 'default'),
                     'template_1_show_search' => setting('template_1_show_search', '0') === '1',
@@ -167,9 +169,9 @@ class HandleInertiaRequests extends Middleware
                     'homepage_flash_sale_limit' => (int) setting('homepage_flash_sale_limit', '10'),
                     'homepage_flash_sale_order' => setting('homepage_flash_sale_order', 'manual'),
                     'flash_sale_ends_at' => setting('flash_sale_ends_at', ''),
-                    'theme_typography_template_1' => $this->typographySettings('template-1'),
-                    'theme_typography_template_2' => $this->typographySettings('template-2'),
-                    'template_2_footer_config' => setting('template_2_footer_config', ''),
+                    'theme_typography_template_1' => ($isAdmin || $activeTemplate === 'template-1') ? $this->typographySettings('template-1') : null,
+                    'theme_typography_template_2' => ($isAdmin || $activeTemplate === 'template-2') ? $this->typographySettings('template-2') : null,
+                    'template_2_footer_config' => ($isAdmin || $activeTemplate === 'template-2') ? setting('template_2_footer_config', '') : '',
                     'chat_enabled'     => setting('chat_enabled', '1') === '1',
                     'whatsapp_number'  => setting('whatsapp_number', ''),
                     'call_number'      => setting('call_number', ''),

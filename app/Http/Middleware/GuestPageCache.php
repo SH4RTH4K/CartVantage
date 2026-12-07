@@ -13,11 +13,13 @@ class GuestPageCache
 
     public function handle(Request $request, Closure $next): Response
     {
+        $startedAt = hrtime(true);
+
         if (! $this->shouldInspect($request)) {
             $response = $next($request);
 
             if ($this->isPublicHtmlRequest($request) && ! $this->hasShareableGuestState($request)) {
-                $this->markPrivate($response);
+                $this->markPrivate($response, $startedAt);
             }
 
             return $response;
@@ -36,7 +38,7 @@ class GuestPageCache
                 (int) $cached['status'],
                 $cached['headers'],
             );
-            $this->markCached($response, 'HIT');
+            $this->markCached($response, 'HIT', $startedAt);
 
             return $response;
         }
@@ -45,7 +47,7 @@ class GuestPageCache
 
         if (! $this->isCacheable($request, $response)) {
             if ($this->pages->isPublicRoute($request)) {
-                $this->markPrivate($response);
+                $this->markPrivate($response, $startedAt);
             }
 
             return $response;
@@ -61,7 +63,7 @@ class GuestPageCache
         // Never persist a session-bound token or static CSP nonce if the
         // response format changed and placeholders could not be produced.
         if ($cachedContent === null) {
-            $this->markPrivate($response);
+            $this->markPrivate($response, $startedAt);
 
             return $response;
         }
@@ -73,12 +75,12 @@ class GuestPageCache
                 'headers' => $headers,
             ], $this->pages->ttl());
         } catch (\Throwable) {
-            $this->markPrivate($response);
+            $this->markPrivate($response, $startedAt);
 
             return $response;
         }
 
-        $this->markCached($response, 'MISS');
+        $this->markCached($response, 'MISS', $startedAt);
 
         return $response;
     }
@@ -176,18 +178,26 @@ class GuestPageCache
         );
     }
 
-    private function markCached(Response $response, string $status): void
+    private function markCached(Response $response, string $status, int $startedAt): void
     {
         $ttl = $this->pages->ttl();
         $response->headers->set('Cache-Control', "public, max-age={$ttl}, s-maxage={$ttl}, stale-while-revalidate=60");
         $response->headers->set('X-LiteSpeed-Cache-Control', "public,max-age={$ttl}");
         $response->headers->set('Vary', 'Cookie, Accept-Encoding');
         $response->headers->set('X-Page-Cache', $status);
+        $this->attachServerTiming($response, $status, $startedAt);
     }
 
-    private function markPrivate(Response $response): void
+    private function markPrivate(Response $response, int $startedAt): void
     {
         $response->headers->set('Cache-Control', 'private, no-store, no-cache, must-revalidate, max-age=0');
         $response->headers->set('X-Page-Cache', 'BYPASS');
+        $this->attachServerTiming($response, 'BYPASS', $startedAt);
+    }
+
+    private function attachServerTiming(Response $response, string $status, int $startedAt): void
+    {
+        $elapsedMs = number_format(max(0.0, (hrtime(true) - $startedAt) / 1e6), 2, '.', '');
+        $response->headers->set('Server-Timing', "page-cache;desc=\"{$status}\";dur={$elapsedMs}");
     }
 }

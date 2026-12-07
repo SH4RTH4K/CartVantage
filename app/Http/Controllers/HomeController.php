@@ -6,6 +6,7 @@ use App\Models\Banner;
 use App\Models\Category;
 use App\Models\Feature;
 use App\Models\Product;
+use App\Services\StorefrontImageService;
 use App\Support\TemplateConfig;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -47,6 +48,7 @@ class HomeController extends Controller
             ])
             ->withExists('variants');
 
+        $imageService = app(StorefrontImageService::class);
         $categoryCounts = collect(Category::storefrontFilterTree())->keyBy('id');
         $categories = Category::whereNull('parent_id')->where('is_active', true)
             ->where('show_in_menu', true)
@@ -60,6 +62,7 @@ class HomeController extends Controller
                 'slug' => $category->slug,
                 'description' => mb_substr((string) $category->description, 0, 25),
                 'image' => $category->image,
+                'urls' => $category->image ? $imageService->urlsFor('category', $category->id, $category->image, [320, 640], $category->name) : null,
                 'icon' => $category->icon,
                 'products_count' => (int) $category->products_count,
             ])
@@ -79,6 +82,7 @@ class HomeController extends Controller
             'subtitle' => $banner->subtitle,
             'badge' => $banner->badge,
             'image' => $banner->image,
+            'urls' => $banner->image ? $imageService->urlsFor('banner', $banner->id, $banner->image, [640, 960, 1280], $banner->title) : null,
             'button' => $banner->button_text,
             'link' => $banner->linkHref(),
             'product' => $banner->product ? [
@@ -130,6 +134,7 @@ class HomeController extends Controller
             'images' => $product->images->map(fn ($image) => [
                 'id' => $image->id,
                 'path' => $image->path,
+                'urls' => $imageService->urlsFor('product', (int) $image->id, $image->path, [320, 640], $product->name),
                 'is_primary' => (bool) $image->is_primary,
                 'updated_at' => $image->updated_at?->toISOString(),
             ])->values()->all(),
@@ -279,9 +284,11 @@ class HomeController extends Controller
             });
 
         $hasMore = $products->count() > $limit;
+        $pageProducts = $products->take($limit)->values();
+        app(StorefrontImageService::class)->attachProductImageUrls($pageProducts, [320, 640]);
 
         return response()->json([
-            'products' => $products->take($limit)->values(),
+            'products' => $pageProducts,
             'has_more' => $hasMore,
         ]);
     }
@@ -324,9 +331,11 @@ class HomeController extends Controller
             });
 
         $hasMore = $products->count() > $limit;
+        $pageProducts = $products->take($limit)->values();
+        app(StorefrontImageService::class)->attachProductImageUrls($pageProducts, [320, 640]);
 
         return response()->json([
-            'products' => $products->take($limit)->values(),
+            'products' => $pageProducts,
             'has_more' => $hasMore,
         ]);
     }
@@ -368,9 +377,11 @@ class HomeController extends Controller
             });
 
         $hasMore = $products->count() > $limit;
+        $pageProducts = $products->take($limit)->values();
+        app(StorefrontImageService::class)->attachProductImageUrls($pageProducts, [320, 640]);
 
         return response()->json([
-            'products' => $products->take($limit)->values(),
+            'products' => $pageProducts,
             'has_more' => $hasMore,
         ]);
     }

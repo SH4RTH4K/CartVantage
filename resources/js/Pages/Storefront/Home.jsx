@@ -45,7 +45,7 @@ function needsBlurFill(value) {
   return imageFit(value) === 'contain';
 }
 
-function BlurFillImage({ src, alt, orientation, position, className = '', imageClassName = '', hoverScale = false, priority = false }) {
+function BlurFillImage({ src, srcSet, sizes, alt, orientation, position, className = '', imageClassName = '', hoverScale = false, priority = false }) {
   const frameRef = useRef(null);
   const [imageRatio, setImageRatio] = useState(null);
   const [frameRatio, setFrameRatio] = useState(null);
@@ -84,21 +84,11 @@ function BlurFillImage({ src, alt, orientation, position, className = '', imageC
   }, []);
 
   return (
-    <span ref={frameRef} className={`block overflow-hidden ${className}`}>
-      {useBlurFill && (
-        <img
-          src={src}
-          loading={priority ? 'eager' : 'lazy'}
-          decoding="async"
-          width="1280" height="720"
-          className="absolute -inset-12 z-0 h-[calc(100%+6rem)] w-[calc(100%+6rem)] scale-125 object-cover opacity-45 blur-[44px]"
-          aria-hidden="true"
-          alt=""
-        />
-      )}
-      {useBlurFill && <span aria-hidden="true" className="absolute inset-0 z-[1] bg-white/35" />}
+    <span ref={frameRef} className={`block overflow-hidden ${useBlurFill ? 'bg-gradient-to-br from-slate-100 via-white to-orange-50/40' : ''} ${className}`}>
       <img
         src={src}
+        srcSet={srcSet}
+        sizes={sizes}
         loading={priority ? 'eager' : 'lazy'}
         fetchPriority={priority ? 'high' : 'auto'}
         decoding="async"
@@ -129,7 +119,13 @@ function StoreIntro({ app }) {
 }
 
 function bannerImage(banner, width = 1280) {
-  return banner.id && banner.image ? `/media/banner/${banner.id}/${width}` : imageUrl(banner.image, banner.title);
+  if (banner?.urls?.[width]) return banner.urls[width];
+  return banner?.id && banner?.image ? `/media/banner/${banner.id}/${width}` : imageUrl(banner?.image, banner?.title);
+}
+
+function bannerSrcSet(banner) {
+  if (!banner?.id || !banner?.image) return undefined;
+  return `${bannerImage(banner, 640)} 640w, ${bannerImage(banner, 960)} 960w, ${bannerImage(banner, 1280)} 1280w`;
 }
 
 function textPositionStyle(value, fallback) {
@@ -301,7 +297,7 @@ export default function HomePage({
     ? featuredCategories.map(cat => ({
         title: cat.name,
         subtitle: cat.description ? cat.description.substring(0, 25) : 'Shop Now',
-        image: cat.image ? `/media/category/${cat.id}/640` : null,
+        image: cat.image ? (cat.urls?.[640] || `/media/category/${cat.id}/640`) : null,
         href: `/category/${cat.slug}`
       }))
     : [
@@ -811,6 +807,8 @@ export default function HomePage({
                 {banner.image && (
                   <BlurFillImage
                     src={bannerImage(banner)}
+                    srcSet={bannerSrcSet(banner)}
+                    sizes="(max-width: 1024px) 100vw, 1280px"
                     priority={index === 0}
                     alt={banner.title}
                     orientation={banner.image_orientation}
@@ -1036,6 +1034,8 @@ export default function HomePage({
                        {banner.image ? (
                          <BlurFillImage
                            src={heroImage}
+                           srcSet={bannerSrcSet(banner)}
+                           sizes="(max-width: 1024px) 100vw, 1280px"
                            priority={index === 0}
                            alt={banner.title}
                            orientation={banner.image_orientation}
@@ -1219,7 +1219,7 @@ export default function HomePage({
                 <Link key={cat.id} href={`/category/${cat.slug}`} className="template-two-category-item group/item flex flex-col items-center shrink-0 w-24 sm:w-32 snap-start" style={{ textAlign: templateTwoCategoryTextAlign }}>
                   <div className="relative w-24 h-24 sm:w-32 sm:h-32 rounded-[24px] bg-gradient-to-br from-[#fff7ed] via-white to-[#eef2ff] text-[#717fe0] shadow-sm border border-gray-100 overflow-hidden group-hover/item:shadow-lg group-hover/item:border-[#f15a24]/30 transition-all duration-300 group-hover/item:-translate-y-1 flex items-center justify-center p-3">
                     {cat.image ? (
-                      <img src={`/media/category/${cat.id}/320`} alt={cat.name} width="160" height="160" loading="lazy" decoding="async" className="w-full h-full object-contain" />
+                      <img src={cat.urls?.[320] || `/media/category/${cat.id}/320`} alt={cat.name} width="160" height="160" loading="lazy" decoding="async" className="w-full h-full object-contain" />
                     ) : (
                       <CategoryIcon icon={cat.icon} name={cat.name} className="h-12 w-12 sm:h-16 sm:w-16 transition-transform duration-300 group-hover/item:scale-110" />
                     )}

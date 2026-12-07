@@ -6,11 +6,23 @@ use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
 use Illuminate\Console\Scheduling\Schedule;
 
+use Illuminate\Support\Facades\Route;
+
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
         web: __DIR__.'/../routes/web.php',
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
+        then: function (): void {
+            // Serve on-demand storefront image fallback outside the `web` middleware group:
+            // avoids PHP session locks, CSRF tokens, Set-Cookie headers, Inertia shared queries,
+            // and database rate-limit writes on every image miss/redirect.
+            Route::get('/media/{kind}/{id}/{width}', \App\Http\Controllers\StorefrontImageController::class)
+                ->where('kind', 'product|banner|category|logo')
+                ->whereNumber('id')
+                ->whereNumber('width')
+                ->name('storefront.image');
+        },
     )
     ->withSchedule(function (Schedule $schedule): void {
         $schedule->command('store:backup')->dailyAt('02:00')->withoutOverlapping();

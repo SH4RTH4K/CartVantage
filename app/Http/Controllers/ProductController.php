@@ -86,6 +86,9 @@ class ProductController extends Controller
             abort(404);
         }
         $primaryImage = $product->primaryImage();
+        $imagesService = app(\App\Services\StorefrontImageService::class);
+        $imagesService->attachProductImageUrls([$product], [320, 640, 960]);
+        $imagesService->attachProductImageUrls($related, [320, 640]);
 
         return Inertia::render('Storefront/Product', array_merge(compact(
             'product',

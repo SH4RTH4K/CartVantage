@@ -375,6 +375,13 @@ if (! function_exists('logo_url')) {
     {
         $l = trim((string) setting('logo', ''));
         if ($l !== '' && branding_asset_is_usable($l)) {
+            if (! str_ends_with(strtolower($l), '.svg')) {
+                $optimized = app(\App\Services\StorefrontImageService::class)->currentOptimizedPath($l, 320);
+                if ($optimized !== null && is_file(public_path($optimized))) {
+                    return asset($optimized);
+                }
+            }
+
             return branding_asset_url($l) . branding_cache_buster($l);
         }
 

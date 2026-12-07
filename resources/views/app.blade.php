@@ -110,9 +110,20 @@
     @endif
     <link rel="icon" href="{{ favicon_url() }}" />
     <link rel="apple-touch-icon" href="{{ favicon_url() }}" />
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:ital,wght@0,100..900;1,100..900&family=Mulish:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="preload" as="font" type="font/woff2" href="{{ asset('fonts/InterTight.woff2') }}" crossorigin />
+    @php
+        $preloadHeroUrls = ($pageComponent === 'Storefront/Home' && !empty($pageProps['heroBanners'][0]['urls']))
+            ? $pageProps['heroBanners'][0]['urls']
+            : null;
+        $preloadProductUrls = ($pageComponent === 'Storefront/Product' && !empty($pageProps['product']['images'][0]['urls']))
+            ? $pageProps['product']['images'][0]['urls']
+            : null;
+    @endphp
+    @if($preloadHeroUrls)
+        <link rel="preload" as="image" href="{{ $preloadHeroUrls[960] ?? ($preloadHeroUrls[1280] ?? reset($preloadHeroUrls)) }}" @if(!empty($preloadHeroUrls[640]) && !empty($preloadHeroUrls[960]) && !empty($preloadHeroUrls[1280])) imagesrcset="{{ $preloadHeroUrls[640] }} 640w, {{ $preloadHeroUrls[960] }} 960w, {{ $preloadHeroUrls[1280] }} 1280w" imagesizes="(max-width: 1024px) 100vw, 1280px" @endif fetchpriority="high" />
+    @elseif($preloadProductUrls)
+        <link rel="preload" as="image" href="{{ $preloadProductUrls[960] ?? ($preloadProductUrls[640] ?? reset($preloadProductUrls)) }}" @if(!empty($preloadProductUrls[320]) && !empty($preloadProductUrls[640]) && !empty($preloadProductUrls[960])) imagesrcset="{{ $preloadProductUrls[320] }} 320w, {{ $preloadProductUrls[640] }} 640w, {{ $preloadProductUrls[960] }} 960w" imagesizes="(max-width: 768px) 100vw, 600px" @endif fetchpriority="high" />
+    @endif
     @if (! request()->is('admin*'))
         {{-- Load storefront styling before React mounts to prevent a flash of unstyled content. --}}
         <link rel="preload" as="style" href="{{ asset('theme/css/storefront-typography.css') }}">

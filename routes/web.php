@@ -77,6 +77,7 @@ Route::get('/campaign/{slug}', [LandingPageController::class, 'show'])->name('ca
 Route::post('/lp/{slug}/order', [LandingPageController::class, 'order'])->middleware('throttle:60,1')->name('landing.order');
 Route::post('/campaign/{slug}/order', [LandingPageController::class, 'order'])->middleware('throttle:60,1');
 Route::get('/shop', [ShopController::class, 'index'])->name('shop');
+Route::get('/search/suggestions', [ShopController::class, 'suggestions'])->middleware('throttle:60,1')->name('search.suggestions');
 Route::get('/product-category/{legacyCategory}', [LegacyStorefrontUrlController::class, 'category'])->name('legacy.category');
 Route::redirect('/category/watch', '/category/watches', 301);
 Route::redirect('/category/airpod', '/category/airpods', 301);
@@ -138,9 +139,6 @@ Route::get('/manifest.webmanifest', function () {
 Route::get('/.well-known/security.txt', SecurityTxtController::class)->name('security.txt');
 Route::get('/security.txt', SecurityTxtController::class)->name('security.txt.legacy');
 Route::get('/merchant-feed.xml', MerchantFeedController::class)->name('merchant.feed');
-Route::get('/media/{kind}/{id}/{width}', StorefrontImageController::class)
-    ->where('kind', 'product|banner|category|logo')->whereNumber('id')->whereNumber('width')
-    ->middleware('throttle:300,1')->name('storefront.image');
 Route::get('/sitemap.xml', [SitemapController::class, 'index'])->name('sitemap');
 Route::get('/sitemaps/products.xml', [SitemapController::class, 'child'])->defaults('type', 'products')->name('sitemap.products');
 Route::get('/sitemaps/categories.xml', [SitemapController::class, 'child'])->defaults('type', 'categories')->name('sitemap.categories');
@@ -463,10 +461,12 @@ Route::prefix('admin')->name('admin.')->group(function () {
             Route::get('system-health', [SystemHealthController::class, 'index'])->name('system-health.index');
             Route::get('system/optimized-images', [OptimizedImageController::class, 'index'])->name('optimized-images.index');
             Route::post('system/optimized-images/delete', [OptimizedImageController::class, 'delete'])->name('optimized-images.delete');
+            Route::post('system/optimized-images/prewarm', [OptimizedImageController::class, 'prewarm'])->name('optimized-images.prewarm');
             Route::get('system/recovery-trash', [OptimizedImageController::class, 'trash'])->name('optimized-images.trash');
             Route::get('system/recovery-trash/{batch}/{filename}/preview', [OptimizedImageController::class, 'previewTrash'])->name('optimized-images.trash.preview');
             Route::post('system/recovery-trash/restore', [OptimizedImageController::class, 'restoreTrash'])->name('optimized-images.trash.restore');
             Route::post('system/recovery-trash/purge', [OptimizedImageController::class, 'purgeTrash'])->name('optimized-images.trash.purge');
+            Route::post('system/recovery-trash/purge-all', [OptimizedImageController::class, 'purgeAllTrash'])->name('optimized-images.trash.purge-all');
             Route::post('system-health/backup', [SystemHealthController::class, 'createBackup'])->name('system-health.backup');
             Route::post('system-health/media-backup', [SystemHealthController::class, 'createMediaBackup'])->name('system-health.media-backup');
             Route::post('system-health/full-backup', [SystemHealthController::class, 'createFullBackup'])->name('system-health.full-backup');

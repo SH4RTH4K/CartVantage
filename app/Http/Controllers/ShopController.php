@@ -7,6 +7,8 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Services\CategoryHierarchyService;
 use App\Services\CategorySeoService;
+use App\Services\StorefrontImageService;
+use App\Services\StorefrontPageCache;
 use App\Services\StorefrontSeoService;
 use App\Support\TemplateConfig;
 use Illuminate\Http\Request;
@@ -49,16 +51,10 @@ class ShopController extends Controller
             $query->whereIn('category_id', $categoryIds);
         }
 
-        if ($term = trim((string) $request->input('q'))) {
-            $query->where(function ($q) use ($term) {
-                $q->where('name', 'like', "%{$term}%")
-                    ->orWhere('brand', 'like', "%{$term}%")
-                    ->orWhere('short_description', 'like', "%{$term}%")
-                    ->orWhere('sku', 'like', "%{$term}%")
-                    ->orWhereHas('supplierLinks.supplierProduct', fn ($supplierProductQuery) => $supplierProductQuery
-                        ->where('supplier_product_id', 'like', "%{$term}%")
-                        ->orWhere('product_code', 'like', "%{$term}%"));
-            });
+        $rawTerm = trim((string) ($request->input('q') ?: $request->input('search') ?: ''));
+        $term = $rawTerm !== '' ? mb_substr($rawTerm, 0, 120) : '';
+        if ($term !== '') {
+            $this->applySearchFilter($query, $term);
         }
 
         if ($request->filled('min')) {
@@ -136,12 +132,14 @@ class ShopController extends Controller
         }
 
         $requestedSort = (string) $request->input('sort', '');
-        $sort = $requestedSort !== '' ? $requestedSort : 'popular';
-        if (! in_array($sort, ['popular', 'newest', 'price_low', 'price_high', 'rating', 'name'], true)) {
-            $sort = 'popular';
+        $sort = $requestedSort !== '' ? $requestedSort : ($term !== '' ? 'relevance' : 'popular');
+        if (! in_array($sort, ['relevance', 'popular', 'newest', 'price_low', 'price_high', 'rating', 'name'], true)) {
+            $sort = $term !== '' ? 'relevance' : 'popular';
         }
         if ($isFlashPage && $requestedSort === '') {
             $query->orderBy('flash_sale_position')->orderBy('id');
+        } elseif ($sort === 'relevance' && $term !== '') {
+            $this->applyRelevanceOrder($query, $term);
         } else {
             match ($sort) {
                 'price_low' => $query->orderByRaw('COALESCE(sale_price, regular_price) asc')->orderByDesc('id'),
@@ -172,6 +170,7 @@ class ShopController extends Controller
                 ?: $supplierProduct?->supplier_product_id;
             $product->unsetRelation('supplierLinks');
         });
+        app(\App\Services\StorefrontImageService::class)->attachProductImageUrls($products->getCollection(), [320, 640]);
 
         $isPlainShop = ! $category && ! $term;
         $shopDescription = 'Shop fashion, gadgets, electronics, home essentials and daily-use products at '.site_name().', with reliable delivery across Bangladesh.';
@@ -242,6 +241,116 @@ class ShopController extends Controller
                 'image' => $category?->image ? $category->imageUrl() : seo_image_url(),
             ],
         ]);
+    }
+
+    /** Lightweight cached search autocomplete suggestions (public, never leaks cost fields). */
+    public function suggestions(Request $request)
+    {
+        $raw = trim((string) ($request->input('q') ?: $request->input('search') ?: ''));
+        $term = mb_substr($raw, 0, 80);
+        if (mb_strlen($term) < 2) {
+            return response()->json(['products' => [], 'categories' => []]);
+        }
+
+        $pages = app(StorefrontPageCache::class);
+        $cacheVersion = (int) $pages->store()->get(StorefrontPageCache::VERSION_KEY, 1);
+        $cacheKey = 'storefront:search:v'.$cacheVersion.':'.sha1(mb_strtolower($term));
+
+        $payload = $pages->store()->remember($cacheKey, 120, function () use ($term): array {
+            $images = app(StorefrontImageService::class);
+            $likeTerm = '%'.$this->escapeLike(mb_strtolower($term)).'%';
+
+            $categories = Category::query()
+                ->where('is_active', true)
+                ->whereRaw('LOWER(name) LIKE ? ESCAPE \'!\'', [$likeTerm])
+                ->orderBy('name')
+                ->limit(3)
+                ->get(['id', 'name', 'slug'])
+                ->map(fn (Category $category) => [
+                    'id' => $category->id,
+                    'name' => $category->name,
+                    'slug' => $category->slug,
+                    'url' => '/category/'.$category->slug,
+                ])
+                ->values()
+                ->all();
+
+            $productQuery = Product::published()
+                ->select(['id', 'category_id', 'name', 'slug', 'sku', 'brand', 'regular_price', 'sale_price'])
+                ->with(['images:id,product_id,path,is_primary,position']);
+
+            $this->applySearchFilter($productQuery, $term);
+            $this->applyRelevanceOrder($productQuery, $term);
+
+            $products = $productQuery->limit(5)->get()->map(function (Product $product) use ($images): array {
+                $primary = $product->primaryImage();
+
+                return [
+                    'id' => $product->id,
+                    'name' => $product->name,
+                    'url' => '/product/'.$product->url_key,
+                    'price' => (float) ($product->sale_price ?: $product->regular_price),
+                    'regular_price' => (float) $product->regular_price,
+                    'image' => $primary ? $images->resolvedUrl('product', (int) $primary->id, $primary->path, 320, $product->name) : image_url(null, $product->name),
+                ];
+            })->values()->all();
+
+            return [
+                'products' => $products,
+                'categories' => $categories,
+            ];
+        });
+
+        return response()->json($payload);
+    }
+
+    private function applySearchFilter($query, string $term): void
+    {
+        $tokens = collect(preg_split('/\s+/u', trim($term)) ?: [])
+            ->map(fn (string $token) => trim($token))
+            ->filter()
+            ->unique()
+            ->take(6)
+            ->values();
+
+        foreach ($tokens as $token) {
+            $escaped = '%'.$this->escapeLike(mb_strtolower($token)).'%';
+            $query->where(function ($q) use ($escaped) {
+                $q->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$escaped])
+                    ->orWhereRaw("LOWER(COALESCE(brand, '')) LIKE ? ESCAPE '!'", [$escaped])
+                    ->orWhereRaw("LOWER(COALESCE(short_description, '')) LIKE ? ESCAPE '!'", [$escaped])
+                    ->orWhereRaw("LOWER(COALESCE(sku, '')) LIKE ? ESCAPE '!'", [$escaped])
+                    ->orWhereHas('supplierLinks.supplierProduct', fn ($supplierProductQuery) => $supplierProductQuery
+                        ->whereRaw("LOWER(COALESCE(supplier_product_id, '')) LIKE ? ESCAPE '!'", [$escaped])
+                        ->orWhereRaw("LOWER(COALESCE(product_code, '')) LIKE ? ESCAPE '!'", [$escaped]));
+            });
+        }
+    }
+
+    private function applyRelevanceOrder($query, string $term): void
+    {
+        $lowerTerm = mb_strtolower(trim($term));
+        $escapedExact = $this->escapeLike($lowerTerm);
+
+        $query->orderByRaw(
+            "CASE
+                WHEN LOWER(COALESCE(sku, '')) = ? THEN 0
+                WHEN LOWER(name) = ? THEN 1
+                WHEN LOWER(name) LIKE ? ESCAPE '!' THEN 2
+                WHEN LOWER(name) LIKE ? ESCAPE '!' THEN 3
+                WHEN LOWER(COALESCE(brand, '')) LIKE ? ESCAPE '!' THEN 4
+                ELSE 5
+            END ASC",
+            [$lowerTerm, $lowerTerm, $escapedExact.'%', '%'.$escapedExact.'%', '%'.$escapedExact.'%']
+        )
+            ->orderByDesc('is_best_seller')
+            ->orderByDesc('reviews_count')
+            ->orderByDesc('id');
+    }
+
+    private function escapeLike(string $value): string
+    {
+        return str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $value);
     }
 
     private function flashSaleTimerActive(): bool

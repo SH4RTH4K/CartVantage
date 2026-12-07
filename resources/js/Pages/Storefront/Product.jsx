@@ -11,8 +11,14 @@ import { sanitizeHtml } from '@/lib/sanitizeHtml';
 import { trackViewItem, trackAddToCart } from '@/lib/tracking';
 
 const productGalleryImageUrl = (image, width = 960) => (
-  image?.id ? `/media/product/${image.id}/${width}` : imageUrl(image?.path, image?.alt || 'Product')
+  image?.urls?.[width]
+  || (image?.id ? `/media/product/${image.id}/${width}` : imageUrl(image?.path, image?.alt || 'Product'))
 );
+
+const productGallerySrcSet = (image) => {
+  if (!image?.id) return undefined;
+  return `${productGalleryImageUrl(image, 320)} 320w, ${productGalleryImageUrl(image, 640)} 640w, ${productGalleryImageUrl(image, 960)} 960w`;
+};
 
 const escapeDescriptionHtml = (value) => String(value)
   .replace(/&/g, '&amp;')
@@ -672,12 +678,12 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
                     onMouseEnter={() => preloadGalleryImage(image)}
                     onFocus={() => preloadGalleryImage(image)}
                   >
-                    <img src={`/media/product/${image.id}/320`} alt="" width="320" height="320" loading="lazy" decoding="async" />
+                    <img src={productGalleryImageUrl(image, 320)} alt="" width="320" height="320" loading="lazy" decoding="async" />
                   </button>
                 ))}
               </div>
               <div className="template-1-gallery-main">
-                {mainImageUrl && !imageError ? <img src={displayedImageUrl || mainImageUrl} width="960" height="960" fetchPriority="high" decoding="async" onLoad={() => { if (displayedImageUrl === mainImageUrl) setImageLoaded(true); }} onError={handleMainImageError} alt={product.name} /> : <span>No image available</span>}
+                {mainImageUrl && !imageError ? <img src={displayedImageUrl || mainImageUrl} srcSet={productGallerySrcSet(activeImageRecord)} sizes="(max-width: 768px) 100vw, 600px" width="960" height="960" fetchPriority="high" decoding="async" onLoad={() => { if (displayedImageUrl === mainImageUrl) setImageLoaded(true); }} onError={handleMainImageError} alt={product.name} /> : <span>No image available</span>}
                 {mainImageUrl && !imageError && <button type="button" onClick={() => window.open(mainImageUrl, '_blank', 'noopener,noreferrer')} aria-label="View larger image">&#8599;</button>}
               </div>
             </div>
@@ -820,7 +826,7 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
                     className={`relative rounded-xl border-2 shrink-0 overflow-hidden w-20 h-20 bg-white transition-all ${activeImage === img.path ? 'border-[#f15a24]' : 'border-gray-100 hover:border-[#f15a24]/50'}`}
                   >
                     <img
-                      src={`/media/product/${img.id}/320`}
+                      src={productGalleryImageUrl(img, 320)}
                       width="320" height="320" loading="lazy" decoding="async"
                       onError={(e) => {
                         e.target.style.display = 'none';
@@ -846,6 +852,8 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
               {mainImageUrl && !imageError ? (
                 <img 
                   src={mainImageUrl} 
+                  srcSet={productGallerySrcSet(activeImageRecord)}
+                  sizes="(max-width: 768px) 100vw, 600px"
                   width="960" height="960" fetchPriority="high" decoding="async"
                   onLoad={() => setImageLoaded(true)}
                   onError={handleMainImageError}

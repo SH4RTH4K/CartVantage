@@ -23,6 +23,10 @@
   #taqi-pixel-consent button[data-consent-accept] { border-color: #c83e0b; background: #c83e0b; color: #fff; }
   #taqi-pixel-consent button[data-consent-accept]:hover { background: #a83207; }
   #taqi-pixel-consent-preferences { position: fixed; z-index: 40; left: 14px; right: auto; bottom: 14px; min-height: 36px; padding: 6px 11px; font-size: 12px; box-shadow: 0 4px 16px rgba(15, 23, 42, .12); }
+  @media (min-width: 1024px) {
+    /* On desktop, dock Cookie settings to the bottom-right next to the Chat FAB so it never overlaps the left Shop Filter Sidebar actions. */
+    #taqi-pixel-consent-preferences { left: auto; right: 92px; bottom: 20px; }
+  }
   @media (max-width: 768px) {
     #taqi-pixel-consent { inset: auto 0 0; width: 100%; padding: 18px 16px calc(18px + env(safe-area-inset-bottom)); border-radius: 18px 18px 0 0; }
     #taqi-pixel-consent .taqi-consent-actions { flex-direction: column; }

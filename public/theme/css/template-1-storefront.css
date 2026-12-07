@@ -834,8 +834,8 @@ body:has(.template-1-storefront) {
 
 .template-1-filter-drawer-header button {
   display: grid;
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   place-items: center;
   border: 1px solid #e6e6e6;
   border-radius: 50%;

@@ -133,8 +133,24 @@
     box-shadow: none;
 }
 .storefront-header-row { min-height: 64px; }
-@media (min-width: 768px) {
+@media (min-width: 1024px) {
     .storefront-header-row { min-height: var(--header-h, 80px); }
+}
+
+@media (min-width: 1024px) and (max-width: 1279px) {
+    .storefront-template-template-2 .storefront-category-nav .storefront-category-list {
+        flex-wrap: nowrap;
+        justify-content: flex-start;
+        overflow-x: auto;
+        scrollbar-width: none;
+        padding-inline: 16px;
+    }
+    .storefront-template-template-2 .storefront-category-nav .storefront-category-list::-webkit-scrollbar {
+        display: none;
+    }
+    .storefront-template-template-2 .storefront-category-nav .storefront-category-item {
+        flex-shrink: 0;
+    }
 }
 
 .storefront-template-template-2 .storefront-header-area form button[type="submit"] {

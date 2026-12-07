@@ -7,11 +7,11 @@
   text-transform: var(--theme-body-transform, none);
 }
 
-.storefront-theme-root .storefront-header-area,
-.storefront-theme-root .storefront-header-area a,
-.storefront-theme-root .storefront-header-area button,
-.storefront-theme-root .storefront-header-area input,
-.storefront-theme-root .storefront-header-area select {
+:where(.storefront-theme-root .storefront-header-area),
+:where(.storefront-theme-root .storefront-header-area a),
+:where(.storefront-theme-root .storefront-header-area button),
+:where(.storefront-theme-root .storefront-header-area input),
+:where(.storefront-theme-root .storefront-header-area select) {
   font-family: var(--theme-header-font, inherit) !important;
   color: var(--theme-header-color, inherit);
   font-size: var(--theme-header-size, inherit);

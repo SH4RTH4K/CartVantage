@@ -16,6 +16,16 @@ function categoryHasActive(category, activeCategory) {
   );
 }
 
+function findCategoryNode(categories = [], targetId) {
+  if (!targetId) return null;
+  for (const cat of categories) {
+    if (cat?.id === targetId) return cat;
+    const found = findCategoryNode(categoryChildren(cat), targetId);
+    if (found) return found;
+  }
+  return null;
+}
+
 function TemplateOneCategoryLinks({ categories = [], activeCategory, level = 0, buildCategoryHref = null, hideEmpty = false }) {
   return categories.map(category => {
     const children = categoryChildren(category);
@@ -473,6 +483,15 @@ export default function ShopPage({
     ? `Category range: ৳${Number(scopePriceRange.min || 0).toLocaleString()} – ৳${Number(scopePriceRange.max).toLocaleString()}`
     : '';
   const showRatingFilter = Boolean(selectedMinRating) || ratingCounts === null || Number(ratingCounts?.[1] ?? 0) > 0;
+  const activeCategoryNode = activeCategory ? findCategoryNode(categories, activeCategory.id) : null;
+  const activeDirectChildren = activeCategory
+    ? (activeCategoryNode
+        ? categoryChildren(activeCategoryNode).filter(child => Number(child.products_count || 0) > 0)
+        : (browseCategories || []))
+    : [];
+  const showCategoryFilter = !activeCategory || Boolean(q) || activeDirectChildren.length > 0;
+  const sidebarCategories = (!activeCategory || Boolean(q)) ? categories : activeDirectChildren;
+  const parentCategory = categoryPath.length > 1 ? categoryPath[categoryPath.length - 2] : null;
   const allProductsSearchUrl = q ? `/shop?q=${encodeURIComponent(q)}` : '/shop';
 
   if (isTemplateOne) {
@@ -550,16 +569,24 @@ export default function ShopPage({
               {q && <input type="hidden" name="q" value={q} />}
               {collectionHiddenInputs}
 
-              <div className="template-1-filter-categories">
-                <h3>Categories</h3>
-                <div className="template-1-filter-category-list max-h-60 overflow-y-auto pr-1 custom-scrollbar">
-                  <Link href={buildCategoryHref(null)} className={!activeCategory && !isCollectionView ? 'is-active' : ''}>
-                    <span>All Products</span>
-                    <span>{allProductsCount || categories.reduce((acc, cat) => acc + cat.products_count, 0)}</span>
-                  </Link>
-                  <TemplateOneCategoryLinks categories={categories} activeCategory={activeCategory} buildCategoryHref={buildCategoryHref} hideEmpty />
+              {showCategoryFilter && (
+                <div className="template-1-filter-categories">
+                  <h3>{activeCategory && !q ? 'Subcategories' : 'Categories'}</h3>
+                  <div className="template-1-filter-category-list max-h-60 overflow-y-auto pr-1 custom-scrollbar">
+                    <Link href={buildCategoryHref(null)} className={!activeCategory && !isCollectionView ? 'is-active' : ''}>
+                      <span>All Products</span>
+                      <span>{allProductsCount || categories.reduce((acc, cat) => acc + cat.products_count, 0)}</span>
+                    </Link>
+                    {activeCategory && !q && parentCategory && (
+                      <Link href={buildCategoryHref(parentCategory.slug)}>
+                        <span>&larr; {parentCategory.name}</span>
+                        <span>Parent</span>
+                      </Link>
+                    )}
+                    <TemplateOneCategoryLinks categories={sidebarCategories} activeCategory={activeCategory} buildCategoryHref={buildCategoryHref} hideEmpty />
+                  </div>
                 </div>
-              </div>
+              )}
 
               <div className="flex-1 min-w-[200px]">
                 <h3 className="text-sm font-bold text-gray-900 mb-3 uppercase tracking-wider">Price</h3>
@@ -802,23 +829,34 @@ export default function ShopPage({
                 </button>
               </div>
 
-              {/* Categories */}
-              <div>
-                <h3 className="text-sm font-bold text-gray-900 mb-3 uppercase tracking-wider">Categories</h3>
-                <ul className="space-y-1.5 text-sm max-h-72 lg:max-h-none overflow-y-auto lg:overflow-visible pr-1 custom-scrollbar">
-                  <li>
-                    <Link href={buildCategoryHref(null)} className={`flex items-center justify-between py-1 group ${!activeCategory && !isCollectionView ? 'text-[#f15a24] font-bold' : 'text-gray-600 hover:text-[#f15a24]'}`}>
-                      <span className="truncate">All Products</span>
-                      <span className={`text-xs px-2 py-0.5 rounded-full ${!activeCategory && !isCollectionView ? 'bg-[#f15a24]/10 text-[#f15a24]' : 'bg-gray-100 text-gray-500 group-hover:bg-[#f15a24]/10 group-hover:text-[#f15a24]'}`}>
-                        {allProductsCount || categories.reduce((acc, cat) => acc + cat.products_count, 0)}
-                      </span>
-                    </Link>
-                  </li>
-                  <TemplateTwoCategoryLinks categories={categories} activeCategory={activeCategory} buildCategoryHref={buildCategoryHref} hideEmpty />
-                </ul>
-              </div>
+              {/* Contextual Categories (shown on /shop, search results, or parent categories with subcategories) */}
+              {showCategoryFilter && (
+                <>
+                  <div>
+                    <h3 className="text-sm font-bold text-gray-900 mb-3 uppercase tracking-wider">{activeCategory && !q ? 'Subcategories' : 'Categories'}</h3>
+                    <ul className="space-y-1.5 text-sm max-h-72 lg:max-h-none overflow-y-auto lg:overflow-visible pr-1 custom-scrollbar">
+                      <li>
+                        <Link href={buildCategoryHref(null)} className={`flex items-center justify-between py-1 group ${!activeCategory && !isCollectionView ? 'text-[#f15a24] font-bold' : 'text-gray-600 hover:text-[#f15a24]'}`}>
+                          <span className="truncate">All Products</span>
+                          <span className={`text-xs px-2 py-0.5 rounded-full ${!activeCategory && !isCollectionView ? 'bg-[#f15a24]/10 text-[#f15a24]' : 'bg-gray-100 text-gray-500 group-hover:bg-[#f15a24]/10 group-hover:text-[#f15a24]'}`}>
+                            {allProductsCount || categories.reduce((acc, cat) => acc + cat.products_count, 0)}
+                          </span>
+                        </Link>
+                      </li>
+                      {activeCategory && !q && parentCategory && (
+                        <li>
+                          <Link href={buildCategoryHref(parentCategory.slug)} className="flex items-center justify-between py-1 text-gray-600 hover:text-[#f15a24] font-medium">
+                            <span className="truncate">&larr; {parentCategory.name}</span>
+                          </Link>
+                        </li>
+                      )}
+                      <TemplateTwoCategoryLinks categories={sidebarCategories} activeCategory={activeCategory} buildCategoryHref={buildCategoryHref} hideEmpty />
+                    </ul>
+                  </div>
 
-              <div className="h-px bg-gray-100"></div>
+                  <div className="h-px bg-gray-100"></div>
+                </>
+              )}
 
               {/* Price Range */}
               <div>

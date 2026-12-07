@@ -107,6 +107,7 @@ export default function StorefrontLayout({ children, title, description, activeC
   const chatRef = useRef(null);
   const desktopSearchRef = useRef(null);
   const mobileSearchRef = useRef(null);
+  const stickyHeaderRef = useRef(null);
 
   useEffect(() => {
     const updateBackToTopVisibility = () => setShowBackToTop(window.scrollY > 480);
@@ -133,6 +134,28 @@ export default function StorefrontLayout({ children, title, description, activeC
   const templatePreview = chatSettings.template_preview;
   const isTemplateOne = storefrontTemplate === 'template-1';
   const isTemplateTwo = storefrontTemplate === 'template-2';
+
+  useEffect(() => {
+    const updateStickyHeaderHeight = () => {
+      const el = stickyHeaderRef.current;
+      if (!el || typeof document === 'undefined') return;
+      const height = Math.ceil(el.getBoundingClientRect().height);
+      if (height > 0) {
+        document.documentElement.style.setProperty('--storefront-sticky-h', `${height}px`);
+      }
+    };
+    updateStickyHeaderHeight();
+    window.addEventListener('resize', updateStickyHeaderHeight, { passive: true });
+    let observer = null;
+    if (typeof ResizeObserver !== 'undefined' && stickyHeaderRef.current) {
+      observer = new ResizeObserver(updateStickyHeaderHeight);
+      observer.observe(stickyHeaderRef.current);
+    }
+    return () => {
+      window.removeEventListener('resize', updateStickyHeaderHeight);
+      observer?.disconnect();
+    };
+  }, [isTemplateOne, menuOpen, searchOpen, hasPromoText]);
   const templateOneSiteNameStyle = chatSettings.template_1_site_name_style || 'default';
   const templateOneNavbarMenu = chatSettings.template_1_navbar_menu || 'coza';
   const templateOneShowSearch = chatSettings.template_1_show_search !== false;
@@ -417,6 +440,16 @@ export default function StorefrontLayout({ children, title, description, activeC
           </div>
         )}
 
+        {activeCategory?.slug && activeCategory?.name && (
+          <Link
+            href={`/category/${activeCategory.slug}?q=${encodeURIComponent(trimmed)}`}
+            onClick={() => { setSuggestionsOpen(false); setSearchOpen(false); trackSearch(trimmed); }}
+            className="flex items-center justify-between border-t border-gray-100 bg-orange-50/70 px-4 py-2 text-xs font-semibold text-[#c2410c] hover:bg-orange-100 transition-colors"
+          >
+            <span className="truncate">Search &ldquo;{trimmed}&rdquo; in {activeCategory.name}</span>
+            <span aria-hidden="true">&rarr;</span>
+          </Link>
+        )}
         <Link
           href={`/shop?q=${encodeURIComponent(trimmed)}`}
           onClick={() => { setSuggestionsOpen(false); setSearchOpen(false); trackSearch(trimmed); }}
@@ -534,7 +567,7 @@ export default function StorefrontLayout({ children, title, description, activeC
       )}
 
       {/* Main header */}
-      <header className={`storefront-header-area sticky z-40 transition-all duration-300 ${isTemplateOne ? 'template-1-header' : ''} ${isTemplateOne && isScrolled ? 'top-0 sm:top-4 px-0 sm:px-4 lg:px-8 mb-4 pointer-events-none' : 'top-0 px-0'}`}>
+      <header ref={stickyHeaderRef} className={`storefront-header-area sticky z-40 transition-all duration-300 ${isTemplateOne ? 'template-1-header' : ''} ${isTemplateOne && isScrolled ? 'top-0 sm:top-4 px-0 sm:px-4 lg:px-8 mb-4 pointer-events-none' : 'top-0 px-0'}`}>
         <div className={`mx-auto max-w-7xl transition-all duration-300 ${isTemplateOne ? 'template-1-header-inner' : ''} ${isTemplateOne && isScrolled ? 'bg-white/70 sm:bg-white/60 backdrop-blur-xl sm:border border-white/50 sm:shadow-[0_8px_30px_rgb(0,0,0,0.04)] sm:rounded-[2rem] px-4 md:px-6 pointer-events-auto border-b sm:border-b-0 border-gray-100' : 'bg-white border-b border-gray-100 px-4 sm:px-6 lg:px-8'}`}>
           <div className="storefront-header-row flex min-h-16 flex-wrap lg:flex-nowrap items-center gap-3 md:gap-4 lg:gap-8 py-2 lg:py-0" style={{ '--header-h': `${Math.max(68, headerLogoHeight + 16)}px` }}>
             
@@ -547,7 +580,7 @@ export default function StorefrontLayout({ children, title, description, activeC
 
             <a href="/" className={`flex items-center gap-2.5 shrink-0 md:mr-2 flex-1 md:flex-none justify-center md:justify-start ${isTemplateOne ? 'template-1-logo-block' : ''}`} aria-label={app?.name || 'Home'}>
               {app?.logo_url
-                ? <img src={app.logo_url} alt="" width="320" height="320" decoding="async" className="w-auto max-w-[140px] max-h-11 sm:max-w-[180px] sm:max-h-[var(--logo-h)] object-contain" style={{ '--logo-h': `${headerLogoHeight}px` }} />
+                ? <img src={app.logo_url} alt="" width="320" height="320" decoding="async" className="w-auto max-w-[140px] max-h-11 md:max-h-14 lg:max-w-[180px] lg:max-h-[var(--logo-h)] object-contain" style={{ '--logo-h': `${headerLogoHeight}px` }} />
                 : null
               }
               <div className="hidden sm:flex w-40 min-w-0 flex-col items-start text-left leading-tight">

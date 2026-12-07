@@ -58,8 +58,8 @@ function mount(code, name, props, extras = {}) {
   const gets = [];
   const originalPost = router.post;
   const originalGet = router.get;
-  router.post = (url, data, options) => posts.push({ url, data, options });
-  router.get = (url, data, options) => gets.push({ url, data, options });
+  router.post = (url, data, options) => posts.push({ url, data: JSON.parse(JSON.stringify(data || {})), options });
+  router.get = (url, data, options) => gets.push({ url, data: JSON.parse(JSON.stringify(data || {})), options });
 
   const page = extras.page || { url: '/', props: { app: { name: 'CartVantage', settings: {} }, cartItems: [], ...(extras.pageProps || {}) } };
   const context = vm.createContext({
@@ -146,10 +146,53 @@ test('OptimizedImagesIndex computes paginated SL numbers, filters, and gates act
   assert.ok(warmBtn, 'Admin with optimized_images.execute sees Warm Missing Variants button');
   act(() => warmBtn.props.onClick());
   assert.equal(full.posts[0]?.url, '/admin/system/optimized-images/prewarm');
+
+  // Verify both delete options (Move to Recovery Trash vs Skip Recovery Trash) in dialog and RBAC gating.
+  const trashBtn = full.renderer.root.findAllByType('button').find(b => textOf(b) === 'Move to trash');
+  assert.ok(trashBtn);
+  act(() => trashBtn.props.onClick());
+
+  const dialog = full.renderer.root.findByProps({ role: 'dialog', 'aria-label': 'Delete orphaned images' });
+  assert.ok(textOf(dialog).includes('Move to Recovery Trash'));
+  assert.equal(textOf(dialog).includes('Skip Recovery Trash'), false, 'Option 2 should stay hidden when can_skip_trash is false');
   full.cleanup();
+
+  const superAdmin = mount(optIndexCode, 'OptimizedImagesIndex', {
+    files: [fileRow],
+    orphaned_count: 1,
+    orphaned_formatted: '24.5 KB',
+    protected_count: 10,
+    pagination: { current_page: 1, last_page: 1, per_page: 50, total: 1 },
+    cache_summary: { total_files: 11, total_formatted: '1.2 MB' },
+    filters: {},
+    capabilities: { can_delete: true, can_skip_trash: true, can_execute: true, can_view_trash: true },
+  });
+
+  const skipTrigger = superAdmin.renderer.root.findAllByType('button').find(b => textOf(b) === 'Skip trash');
+  assert.ok(skipTrigger);
+  act(() => skipTrigger.props.onClick());
+
+  const skipDialog = superAdmin.renderer.root.findByProps({ role: 'dialog', 'aria-label': 'Delete orphaned images' });
+  assert.ok(textOf(skipDialog).includes('Move to Recovery Trash'));
+  assert.ok(textOf(skipDialog).includes('Skip Recovery Trash (Delete permanently)'));
+
+  const confirmSkipBtn = skipDialog.findAllByType('button').find(b => textOf(b).includes('Delete permanently (Skip trash)'));
+  assert.ok(confirmSkipBtn);
+  act(() => confirmSkipBtn.props.onClick());
+  assert.equal(superAdmin.posts[0]?.url, '/admin/system/optimized-images/delete');
+  assert.deepEqual(superAdmin.posts[0]?.data, { filenames: [fileRow.filename], skip_trash: true });
+
+  // Switch radio to Option 1 (Move to Recovery Trash) and verify skip_trash: false.
+  const trashTrigger = superAdmin.renderer.root.findAllByType('button').find(b => textOf(b) === 'Move to trash');
+  act(() => trashTrigger.props.onClick());
+  const trashDialog = superAdmin.renderer.root.findByProps({ role: 'dialog', 'aria-label': 'Delete orphaned images' });
+  const confirmTrashBtn = trashDialog.findAllByType('button').find(b => textOf(b) === 'Move to recovery trash');
+  act(() => confirmTrashBtn.props.onClick());
+  assert.deepEqual(superAdmin.posts[1]?.data, { filenames: [fileRow.filename], skip_trash: false });
+  superAdmin.cleanup();
 });
 
-test('OptimizedImagesTrash gates Purge all now behind can_purge and posts purge-all', () => {
+test('OptimizedImagesTrash gates Purge all now behind can_purge and runs chunked purge cleanly', async () => {
   const denied = mount(optTrashCode, 'OptimizedImagesTrash', {
     batches: [{ id: '2026-12-01', files: [], expired: false, expires_at: '2026-12-31', size_formatted: '10 KB' }],
     capabilities: { can_restore: true, can_purge: false },
@@ -157,15 +200,68 @@ test('OptimizedImagesTrash gates Purge all now behind can_purge and posts purge-
   assert.equal(denied.renderer.root.findAllByType('button').some(b => textOf(b).includes('Purge all now')), false);
   denied.cleanup();
 
-  const allowed = mount(optTrashCode, 'OptimizedImagesTrash', {
-    batches: [{ id: '2026-12-01', files: [], expired: false, expires_at: '2026-12-31', size_formatted: '10 KB' }],
+  const originalReload = router.reload;
+  let reloadCalls = 0;
+  router.reload = () => { reloadCalls++; };
+  const fetchPayloads = [];
+  let remaining = 2;
+
+  const allowed = mount(
+    optTrashCode,
+    'OptimizedImagesTrash',
+    {
+      batches: [
+        { id: '2026-12-01', file_count: 500, bytes: 1024000, files: [], expired: false, expires_at: '2026-12-31', size_formatted: '1000 KB' },
+        { id: '2026-12-02', file_count: 250, bytes: 512000, files: [], expired: false, expires_at: '2026-12-31', size_formatted: '500 KB' },
+      ],
+      capabilities: { can_restore: true, can_purge: true },
+    },
+    {
+      globals: {
+        document: { querySelector: () => ({ getAttribute: () => 'csrf-test' }) },
+        fetch: async (url, init) => {
+          fetchPayloads.push({ url, body: JSON.parse(init.body) });
+          remaining = Math.max(0, remaining - 1);
+          return { ok: true, json: async () => ({ purged: 1, remaining, bytes: 512000 }) };
+        },
+      },
+    }
+  );
+  try {
+    const purgeAllBtn = allowed.renderer.root.findAllByType('button').find(b => textOf(b).includes('Purge all now'));
+    assert.ok(purgeAllBtn);
+    act(() => purgeAllBtn.props.onClick());
+    const modal = allowed.renderer.root.findByProps({ role: 'dialog', 'aria-label': 'Purge recovery trash' });
+    const confirmBtn = modal.findAllByType('button').find(b => textOf(b).includes('Confirm purge all'));
+    assert.ok(confirmBtn);
+    await act(async () => {
+      await confirmBtn.props.onClick();
+    });
+    assert.equal(fetchPayloads.length, 2);
+    assert.equal(fetchPayloads[0].url, '/admin/system/recovery-trash/purge-all');
+    assert.deepEqual(fetchPayloads[0].body, { batch_limit: 5 });
+    assert.equal(reloadCalls, 1);
+  } finally {
+    router.reload = originalReload;
+    allowed.cleanup();
+  }
+
+  const largeFiles = Array.from({ length: 30 }, (_, i) => ({
+    filename: `${String(i).padStart(64, '0')}.webp`,
+    formatted: '12 KB',
+    bytes: 12288,
+    preview_url: `/admin/system/recovery-trash/2026-12-01-aaaaaaaa/${String(i).padStart(64, '0')}.webp/preview`,
+  }));
+  const collapsed = mount(optTrashCode, 'OptimizedImagesTrash', {
+    batches: [{ id: '2026-12-01-aaaaaaaa', file_count: 30, files: largeFiles, expired: false, expires_at: '2026-12-31', size_formatted: '360 KB', formatted: '360 KB' }],
     capabilities: { can_restore: true, can_purge: true },
   });
-  const purgeAllBtn = allowed.renderer.root.findAllByType('button').find(b => textOf(b).includes('Purge all now'));
-  assert.ok(purgeAllBtn);
-  act(() => purgeAllBtn.props.onClick());
-  assert.equal(allowed.posts[0]?.url, '/admin/system/recovery-trash/purge-all');
-  allowed.cleanup();
+  assert.equal(collapsed.renderer.root.findAllByType('img').length, 0, 'Large batches should start collapsed without mounting preview img DOM nodes');
+  const expandBtn = collapsed.renderer.root.findAllByType('button').find(b => textOf(b).includes('Show files (30)'));
+  assert.ok(expandBtn);
+  act(() => expandBtn.props.onClick());
+  assert.equal(collapsed.renderer.root.findAllByType('img').length, 30);
+  collapsed.cleanup();
 });
 
 test('SystemHealth and Dropshipping storage pages render non-double-counted disk alerts and telemetry', () => {

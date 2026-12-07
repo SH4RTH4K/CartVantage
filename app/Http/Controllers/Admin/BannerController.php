@@ -10,29 +10,42 @@ use App\Models\Banner;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductImage;
+use App\Services\CategoryHierarchyService;
+use App\Services\StorefrontPageCache;
 use App\Support\PublicUploader;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 class BannerController extends Controller
 {
+    private const SORTS = ['placement_position', 'newest', 'position_asc', 'title_asc'];
+
     public function index(Request $request)
     {
         $search = trim((string) $request->input('q', ''));
         $category = $request->input('category');
         $productStatus = $request->input('status', $request->input('product_status', 'all'));
+        $bannerStatus = $request->input('banner_status', 'all');
+        $styleFilter = $request->input('style', 'all');
         $imageType = $request->input('image_type', $request->input('filter', 'all'));
         $bannerUsageFilter = $request->input('banner_usage', $request->input('placement', 'all'));
         $stockOperator = $request->input('stock_operator', 'any');
         $stockValue = $request->input('stock_value');
+        $sort = in_array($request->input('sort', ''), self::SORTS, true) ? (string) $request->input('sort') : 'placement_position';
         $perPage = (int) $request->input('per_page', 24);
 
         $category = is_numeric($category) ? (int) $category : null;
+        $categoryIds = $category
+            ? (Category::find($category)?->selfAndDescendantIds() ?? [$category])
+            : [];
         $productStatus = match ($productStatus) {
             'active', 'published' => 'published',
             'inactive', 'unpublished' => 'unpublished',
             default => 'all',
         };
+        $bannerStatus = in_array($bannerStatus, ['all', 'active', 'hidden'], true) ? $bannerStatus : 'all';
+        $styleFilter = in_array($styleFilter, array_keys(Banner::STYLES), true) ? $styleFilter : 'all';
         $imageType = in_array($imageType, ['all', 'primary'], true) ? $imageType : 'all';
         $bannerUsageFilter = in_array($bannerUsageFilter, array_keys(Banner::PLACEMENTS), true) ? $bannerUsageFilter : 'all';
         $stockOperator = in_array($stockOperator, ['any', 'in_stock', 'out_of_stock', 'gt', 'gte', 'eq', 'lte', 'lt'], true)
@@ -41,78 +54,121 @@ class BannerController extends Controller
         $stockValue = is_numeric($stockValue) ? max(0, min(1000000, (int) $stockValue)) : null;
         $perPage = in_array($perPage, [24, 48, 100], true) ? $perPage : 24;
 
-        $query = Banner::with('product.category')
-            ->when($search !== '', function ($q) use ($search) {
-                $q->where(function ($inner) use ($search) {
-                    $inner->where('title', 'like', "%{$search}%")
-                        ->orWhere('subtitle', 'like', "%{$search}%")
-                        ->orWhere('badge', 'like', "%{$search}%")
-                        ->orWhere('button_text', 'like', "%{$search}%")
-                        ->orWhere('link_url', 'like', "%{$search}%")
-                        ->orWhere('image', 'like', "%{$search}%")
-                        ->orWhereIn('image', ProductImage::query()
-                            ->select('path')
-                            ->where('alt', 'like', "%{$search}%"))
-                        ->orWhereHas('product', function ($product) use ($search) {
-                            $product->where('name', 'like', "%{$search}%")
-                                ->orWhere('sku', 'like', "%{$search}%")
-                                ->orWhere('brand', 'like', "%{$search}%");
-                        });
-                });
+        $tokens = $search !== '' ? (preg_split('/\s+/u', $search, 20, PREG_SPLIT_NO_EMPTY) ?: []) : [];
+
+        $query = Banner::with('product:id,name,sku,slug,is_published,category_id', 'product.category:id,name')
+            ->when($tokens !== [], function ($q) use ($tokens) {
+                foreach ($tokens as $token) {
+                    $like = '%'.$this->escapeLike($token).'%';
+                    $q->where(function ($inner) use ($token, $like) {
+                        if (preg_match('/^#?(\d+)$/', $token, $m)) {
+                            $inner->where('id', (int) $m[1])
+                                ->orWhereRaw("LOWER(COALESCE(title, '')) LIKE ? ESCAPE '!'", [$like]);
+                        } else {
+                            $inner->whereRaw("LOWER(COALESCE(title, '')) LIKE ? ESCAPE '!'", [$like]);
+                        }
+                        $inner->orWhereRaw("LOWER(COALESCE(subtitle, '')) LIKE ? ESCAPE '!'", [$like])
+                            ->orWhereRaw("LOWER(COALESCE(badge, '')) LIKE ? ESCAPE '!'", [$like])
+                            ->orWhereRaw("LOWER(COALESCE(button_text, '')) LIKE ? ESCAPE '!'", [$like])
+                            ->orWhereRaw("LOWER(COALESCE(link_url, '')) LIKE ? ESCAPE '!'", [$like])
+                            ->orWhereRaw("LOWER(COALESCE(image, '')) LIKE ? ESCAPE '!'", [$like])
+                            ->orWhereRaw("LOWER(COALESCE(style, '')) LIKE ? ESCAPE '!'", [$like])
+                            ->orWhereIn('image', ProductImage::query()
+                                ->select('path')
+                                ->whereRaw("LOWER(COALESCE(alt, '')) LIKE ? ESCAPE '!'", [$like]))
+                            ->orWhereHas('product', function ($product) use ($like) {
+                                $product->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$like])
+                                    ->orWhereRaw("LOWER(COALESCE(sku, '')) LIKE ? ESCAPE '!'", [$like])
+                                    ->orWhereRaw("LOWER(COALESCE(brand, '')) LIKE ? ESCAPE '!'", [$like])
+                                    ->orWhereHas('category', fn ($cat) => $cat->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$like]));
+                            });
+                    });
+                }
             })
-            ->when($category, fn ($q) => $q->whereHas('product', fn ($product) => $product->where('category_id', $category)))
+            ->when($categoryIds !== [], fn ($q) => $q->whereHas('product', fn ($product) => $product->whereIn('category_id', $categoryIds)))
             ->when($productStatus === 'published', fn ($q) => $q->whereHas('product', fn ($product) => $product->where('is_published', true)))
             ->when($productStatus === 'unpublished', fn ($q) => $q->whereHas('product', fn ($product) => $product->where('is_published', false)))
+            ->when($bannerStatus === 'active', fn ($q) => $q->where('is_active', true))
+            ->when($bannerStatus === 'hidden', fn ($q) => $q->where('is_active', false))
+            ->when($styleFilter !== 'all', fn ($q) => $q->where('style', $styleFilter))
             ->when($imageType === 'primary', fn ($q) => $q->whereIn('image', ProductImage::query()
                 ->select('path')
                 ->where('is_primary', true)))
             ->when($bannerUsageFilter !== 'all', fn ($q) => $q->where('placement', $bannerUsageFilter))
             ->when($stockOperator === 'in_stock', function ($q) {
                 $q->whereHas('product', fn ($product) => $product->where(function ($stockQuery) {
-                    $stockQuery->where('stock_quantity', '>', 0)
+                    $stockQuery->whereRaw('(stock_quantity + sourced_stock_quantity) > 0')
                         ->orWhereHas('variants', fn ($variantQuery) => $variantQuery->where('stock', '>', 0));
                 }));
             })
             ->when($stockOperator === 'out_of_stock', function ($q) {
                 $q->whereHas('product', fn ($product) => $product
-                    ->where('stock_quantity', '<=', 0)
+                    ->whereRaw('(stock_quantity + sourced_stock_quantity) <= 0')
                     ->whereDoesntHave('variants', fn ($variantQuery) => $variantQuery->where('stock', '>', 0)));
             })
             ->when($stockValue !== null && in_array($stockOperator, ['gt', 'gte', 'eq', 'lte', 'lt'], true), function ($q) use ($stockOperator, $stockValue) {
                 $operator = ['gt' => '>', 'gte' => '>=', 'eq' => '=', 'lte' => '<=', 'lt' => '<'][$stockOperator];
-                $q->whereHas('product', fn ($product) => $product->where('stock_quantity', $operator, $stockValue));
-            })
-            ->orderBy('placement')
-            ->orderBy('position')
-            ->orderBy('id');
+                $q->whereHas('product', fn ($product) => $product->whereRaw("(stock_quantity + sourced_stock_quantity) {$operator} ?", [$stockValue]));
+            });
+
+        match ($sort) {
+            'newest' => $query->orderByDesc('id'),
+            'position_asc' => $query->orderBy('position')->orderBy('id'),
+            'title_asc' => $query->orderByRaw("LOWER(COALESCE(title, '')) ASC")->orderBy('id'),
+            default => $query->orderBy('placement')->orderBy('position')->orderBy('id'),
+        };
 
         $banners = $query->paginate($perPage)->withQueryString();
+        $user = $request->user();
 
         return Inertia::render('Admin/Banners/Index', [
             'banners'    => $banners,
             'placements' => Banner::PLACEMENTS,
-            'categories' => Category::orderBy('name')->get(['id', 'name']),
+            'styles'     => Banner::STYLES,
+            'categories' => array_map(fn (array $cat): array => [
+                'id' => $cat['id'],
+                'name' => $cat['name'],
+                'label' => $cat['label'] ?? $cat['name'],
+            ], app(CategoryHierarchyService::class)->options()),
             'filters'    => [
                 'q'              => $search,
                 'category'       => $category,
                 'product_status' => $productStatus,
+                'banner_status'  => $bannerStatus,
+                'style'          => $styleFilter,
                 'image_type'     => $imageType,
                 'banner_usage'   => $bannerUsageFilter,
                 'stock_operator' => $stockOperator,
                 'stock_value'    => $stockValue,
+                'sort'           => $sort,
                 'per_page'       => $perPage,
             ],
-            'total'      => Banner::count(),
+            'summary'    => [
+                'total' => Banner::count(),
+                'active' => Banner::where('is_active', true)->count(),
+                'hidden' => Banner::where('is_active', false)->count(),
+                'hero' => Banner::where('placement', 'hero')->count(),
+                'hero_side' => Banner::where('placement', 'hero_side')->count(),
+                'middle' => Banner::where('placement', 'middle')->count(),
+                'with_product' => Banner::whereNotNull('product_id')->count(),
+            ],
+            'total'           => Banner::count(),
+            'canAdd'          => $user->hasPermission('banners.add'),
+            'canEdit'         => $user->hasPermission('banners.edit'),
+            'canDelete'       => $user->hasPermission('banners.delete'),
+            'canViewProducts' => $user->hasPermission('products.view'),
         ]);
     }
 
-    public function create()
+    public function create(Request $request)
     {
         return Inertia::render('Admin/Banners/Form', [
-            'banner'     => new Banner(['is_active' => true, 'placement' => 'hero', 'style' => 'brand', 'position' => 0]),
-            'placements' => Banner::PLACEMENTS,
-            'styles'     => Banner::STYLES,
-            'products'   => $this->bannerProducts(),
+            'banner'         => new Banner(['is_active' => true, 'placement' => 'hero', 'style' => 'brand', 'position' => 0]),
+            'placements'     => Banner::PLACEMENTS,
+            'styles'         => Banner::STYLES,
+            'products'       => $this->bannerProducts(),
+            'canViewBanners' => $request->user()->hasPermission('banners.view'),
+            'canDelete'      => false,
         ]);
     }
 
@@ -128,13 +184,15 @@ class BannerController extends Controller
         return redirect()->route('admin.banners.index')->with('status', 'Banner created.');
     }
 
-    public function edit(Banner $banner)
+    public function edit(Request $request, Banner $banner)
     {
         return Inertia::render('Admin/Banners/Form', [
-            'banner'     => $banner,
-            'placements' => Banner::PLACEMENTS,
-            'styles'     => Banner::STYLES,
-            'products'   => $this->bannerProducts(),
+            'banner'         => $banner,
+            'placements'     => Banner::PLACEMENTS,
+            'styles'         => Banner::STYLES,
+            'products'       => $this->bannerProducts(),
+            'canViewBanners' => $request->user()->hasPermission('banners.view'),
+            'canDelete'      => $request->user()->hasPermission('banners.delete'),
         ]);
     }
 
@@ -168,6 +226,7 @@ class BannerController extends Controller
 
         $active = $data['bulk_action'] === 'activate';
         Banner::whereIn('id', $data['ids'])->update(['is_active' => $active]);
+        app(StorefrontPageCache::class)->invalidate();
 
         return back()->with('status', count($data['ids']) . ' banner(s) ' . ($active ? 'activated.' : 'hidden.'));
     }
@@ -189,6 +248,7 @@ class BannerController extends Controller
             'image_position'    => $data['image_position'],
             'image_orientation' => $data['image_orientation'],
         ]);
+        app(StorefrontPageCache::class)->invalidate();
 
         return back()->with('status', count($data['ids']) . ' banner(s) display position updated.');
     }
@@ -201,7 +261,16 @@ class BannerController extends Controller
             'ids.*' => ['integer', 'distinct', 'exists:banners,id'],
         ]);
 
-        Banner::whereIn('id', $data['ids'])->delete();
+        $banners = DB::transaction(function () use ($data) {
+            $rows = Banner::whereIn('id', $data['ids'])->get(['id', 'image']);
+            Banner::whereIn('id', $data['ids'])->delete();
+            return $rows;
+        });
+
+        foreach ($banners as $banner) {
+            $this->deleteStoredImage($banner->image);
+        }
+        app(StorefrontPageCache::class)->invalidate();
 
         return back()->with('status', count($data['ids']) . ' banner(s) deleted.');
     }
@@ -212,6 +281,11 @@ class BannerController extends Controller
         $banner->delete();
 
         return redirect()->route('admin.banners.index')->with('status', 'Banner deleted.');
+    }
+
+    private function escapeLike(string $value): string
+    {
+        return str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($value));
     }
 
     private function validateData(Request $request): array

@@ -49,25 +49,31 @@ class Coupon extends Model
             : money($this->value);
     }
 
-    public function isCurrentlyActive(): bool
+    /** Return canonical runtime validity state used by both admin badges and checkout checks. */
+    public function effectiveStatus(): string
     {
         if (! $this->is_active) {
-            return false;
+            return 'inactive';
         }
 
         if ($this->starts_at && $this->starts_at->isFuture()) {
-            return false;
+            return 'scheduled';
         }
 
         if ($this->expires_at && $this->expires_at->isPast()) {
-            return false;
+            return 'expired';
         }
 
         if ($this->max_uses !== null && $this->used_count >= $this->max_uses) {
-            return false;
+            return 'exhausted';
         }
 
-        return true;
+        return 'live';
+    }
+
+    public function isCurrentlyActive(): bool
+    {
+        return $this->effectiveStatus() === 'live';
     }
 
     /** @return string|null Error message, or null if valid. */

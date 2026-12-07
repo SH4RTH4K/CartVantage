@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\AbandonedCheckout;
 use App\Models\ContactMessage;
+use App\Models\Coupon;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductReview;
@@ -233,12 +234,18 @@ class DashboardController extends Controller
     {
         $user = $request->user();
         $term = mb_substr(trim((string) $request->query('q', '')), 0, 120);
+        $scope = (string) $request->query('scope', 'all');
+        if (! in_array($scope, ['all', 'orders', 'products', 'customers', 'coupons', 'messages'], true)) {
+            $scope = 'all';
+        }
 
         if (mb_strlen($term) < 2) {
             return response()->json([
-                'orders' => [],
-                'products' => [],
+                'orders'    => [],
+                'products'  => [],
                 'customers' => [],
+                'coupons'   => [],
+                'messages'  => [],
             ])->header('Cache-Control', 'private, no-store');
         }
 
@@ -249,7 +256,7 @@ class DashboardController extends Controller
             : CustomerCrmService::normalizePhone($term);
 
         $orders = [];
-        if ($user?->hasPermission('orders.view')) {
+        if (($scope === 'all' || $scope === 'orders') && $user?->hasPermission('orders.view')) {
             $orders = Order::query()
                 ->where(function ($q) use ($pattern, $normalizedPhone) {
                     $q->whereRaw("order_number LIKE ? ESCAPE '!'", [$pattern])
@@ -280,7 +287,7 @@ class DashboardController extends Controller
         }
 
         $products = [];
-        if ($user?->hasPermission('products.view')) {
+        if (($scope === 'all' || $scope === 'products') && $user?->hasPermission('products.view')) {
             $canEditProduct = (bool) $user->hasPermission('products.edit');
             $products = Product::query()
                 ->where(function ($q) use ($pattern) {
@@ -308,7 +315,7 @@ class DashboardController extends Controller
         }
 
         $customers = [];
-        if ($user?->hasPermission('customers.view')) {
+        if (($scope === 'all' || $scope === 'customers') && $user?->hasPermission('customers.view')) {
             $customers = $crm->filtered(['q' => $term, 'activity' => ''])
                 ->orderByDesc('last_order_at')
                 ->limit(5)
@@ -328,10 +335,69 @@ class DashboardController extends Controller
                 ->all();
         }
 
+        $coupons = [];
+        if (($scope === 'all' || $scope === 'coupons') && $user?->hasPermission('coupons.view')) {
+            $canEditCoupon = (bool) $user->hasPermission('coupons.edit');
+            $coupons = Coupon::query()
+                ->where(function ($q) use ($pattern) {
+                    $q->whereRaw("code LIKE ? ESCAPE '!'", [$pattern])
+                        ->orWhereRaw("description LIKE ? ESCAPE '!'", [$pattern]);
+                })
+                ->orderByRaw('CASE WHEN LOWER(code) = ? THEN 0 ELSE 1 END', [mb_strtolower($term)])
+                ->orderByDesc('id')
+                ->limit(4)
+                ->get()
+                ->map(fn (Coupon $c) => [
+                    'id'               => $c->id,
+                    'code'             => $c->code,
+                    'value_label'      => $c->valueLabel(),
+                    'effective_status' => $c->effectiveStatus(),
+                    'href'             => $canEditCoupon
+                        ? "/admin/coupons/{$c->id}/edit"
+                        : '/admin/coupons?q='.urlencode($c->code),
+                ])
+                ->values()
+                ->all();
+        }
+
+        $messages = [];
+        if (($scope === 'all' || $scope === 'messages') && $user?->hasPermission('messages.view')) {
+            $idMatch = preg_match('/^#?(\d+)$/', $term, $m) ? (int) $m[1] : null;
+            $messages = ContactMessage::query()
+                ->where(function ($q) use ($pattern, $normalizedPhone, $idMatch) {
+                    $q->whereRaw("name LIKE ? ESCAPE '!'", [$pattern])
+                        ->orWhereRaw("email LIKE ? ESCAPE '!'", [$pattern])
+                        ->orWhereRaw("phone LIKE ? ESCAPE '!'", [$pattern])
+                        ->orWhereRaw("subject LIKE ? ESCAPE '!'", [$pattern]);
+                    if ($normalizedPhone !== '') {
+                        $q->orWhereRaw("phone LIKE ? ESCAPE '!'", ['%'.$normalizedPhone.'%']);
+                    }
+                    if ($idMatch !== null && $idMatch > 0) {
+                        $q->orWhere('id', $idMatch);
+                    }
+                })
+                ->latest('id')
+                ->limit(4)
+                ->get()
+                ->map(fn (ContactMessage $msg) => [
+                    'id'              => $msg->id,
+                    'name'            => $msg->name ?: 'Inquiry #'.$msg->id,
+                    'phone'           => $msg->phone,
+                    'email'           => $msg->email,
+                    'status'          => $msg->status,
+                    'display_subject' => $msg->displaySubject(),
+                    'href'            => "/admin/messages/{$msg->id}",
+                ])
+                ->values()
+                ->all();
+        }
+
         return response()->json([
-            'orders' => $orders,
-            'products' => $products,
+            'orders'    => $orders,
+            'products'  => $products,
             'customers' => $customers,
+            'coupons'   => $coupons,
+            'messages'  => $messages,
         ])->header('Cache-Control', 'private, no-store');
     }
 }

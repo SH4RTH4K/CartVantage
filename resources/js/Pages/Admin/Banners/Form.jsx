@@ -38,7 +38,7 @@ function Field({ label, error, children, required }) {
   );
 }
 
-export default function BannerForm({ banner, placements, styles, products = [] }) {
+export default function BannerForm({ banner, placements, styles, products = [], canViewBanners = true, canDelete = false }) {
   const isEdit = !!banner.id;
   const [submitting, setSubmitting] = useState(false);
   const { data, setData, processing, errors } = useForm({
@@ -97,16 +97,18 @@ export default function BannerForm({ banner, placements, styles, products = [] }
       <Head title={isEdit ? 'Edit Banner' : 'Add Banner'} />
       <AdminLayout title={isEdit ? 'Edit Banner' : 'Add Banner'}>
         <form onSubmit={submit} className="max-w-3xl space-y-5">
-          <a href="/admin/banners" className="text-sm text-gray-500 hover:text-gray-700 flex items-center gap-1 w-fit">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M19 12H5M12 5l-7 7 7 7"/></svg>
-            Banners
-          </a>
+          {canViewBanners && (
+            <a href="/admin/banners" className="text-sm text-gray-500 hover:text-gray-700 flex items-center gap-1 w-fit">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M19 12H5M12 5l-7 7 7 7"/></svg>
+              Banners
+            </a>
+          )}
 
           <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 space-y-4">
             <h3 className="font-semibold text-gray-900 pb-3 border-b border-gray-50">Banner Details</h3>
             <Field label="Title" error={errors.title}><input value={data.title} onChange={e => setData('title', e.target.value)} className={inputClass} /></Field>
             <Field label="Subtitle" error={errors.subtitle}><textarea value={data.subtitle} onChange={e => setData('subtitle', e.target.value)} rows={2} className={inputClass} /></Field>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Field label="Badge" error={errors.badge}><input value={data.badge} onChange={e => setData('badge', e.target.value)} className={inputClass} placeholder="e.g. NEW" /></Field>
               <Field label="Button Text" error={errors.button_text}><input value={data.button_text} onChange={e => setData('button_text', e.target.value)} className={inputClass} /></Field>
             </div>
@@ -122,7 +124,7 @@ export default function BannerForm({ banner, placements, styles, products = [] }
               <p className="mt-1 text-xs text-gray-400">When selected, the banner button opens this product page. The custom URL is used only when no product is selected.</p>
             </Field>
             <Field label="Fallback Link URL" error={errors.link_url}><input value={data.link_url} onChange={e => setData('link_url', e.target.value)} className={inputClass} placeholder="/shop or https://..." /></Field>
-            <div className="grid grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <Field label="Placement" required error={errors.placement}>
                 <select value={data.placement} onChange={e => setData('placement', e.target.value)} className={inputClass}>
                   {placements && Object.entries(placements).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
@@ -205,7 +207,7 @@ export default function BannerForm({ banner, placements, styles, products = [] }
             <button type="submit" disabled={processing || submitting} className="px-6 py-3 bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white font-semibold rounded-xl transition-colors">
               {processing || submitting ? 'Saving…' : (isEdit ? 'Update Banner' : 'Create Banner')}
             </button>
-            {isEdit && (
+            {isEdit && canDelete && (
               <button type="button" onClick={() => { window.showConfirm('Delete this banner?', () => router.delete(`/admin/banners/${banner.id}`)); }}
                 className="px-4 py-2.5 bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 text-sm font-medium rounded-xl transition-colors">Delete</button>
             )}

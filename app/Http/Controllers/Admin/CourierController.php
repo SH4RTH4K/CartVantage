@@ -28,11 +28,15 @@ class CourierController extends Controller
             throw ValidationException::withMessages(['status' => 'Confirm the sourced order before sending it to a courier.']);
         }
 
-        // BUG-5: Block re-shipping already-shipped or delivered orders
-        if (in_array($order->status, ['shipped', 'delivered'], true)) {
+        // Block re-shipping already-shipped/delivered orders or dispatching cancelled orders.
+        if (in_array($order->status, ['shipped', 'delivered', 'cancelled'], true)) {
+            $reason = $order->status === 'cancelled'
+                ? 'is cancelled and cannot be dispatched.'
+                : "is already {$order->status} and cannot be re-shipped.";
+
             return response()->json([
                 'success' => false,
-                'message' => "Order {$order->order_number} is already {$order->status} and cannot be re-shipped.",
+                'message' => "Order {$order->order_number} {$reason}",
             ], 422);
         }
 
@@ -105,6 +109,64 @@ class CourierController extends Controller
     }
 
     /**
+     * POST /admin/orders/{order}/sync-courier-status
+     * Poll the courier provider status API for an individual parcel and apply order transitions.
+     */
+    public function syncStatus(Request $request, Order $order)
+    {
+        abort_unless($request->user()?->hasPermission('orders.execute'), 403);
+
+        $syncResult = $this->syncSingleOrderStatus($order);
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'success' => $syncResult['ok'],
+                'message' => $syncResult['message'],
+                'courier_status' => $syncResult['courier_status'],
+                'order_status' => $syncResult['order_status'],
+            ], $syncResult['ok'] ? 200 : 422);
+        }
+
+        return $syncResult['ok']
+            ? back()->with('status', $syncResult['message'])
+            : back()->with('error', $syncResult['message']);
+    }
+
+    /**
+     * POST /admin/orders/courier-bulk-sync
+     * Poll courier status across multiple selected orders sequentially, skipping ineligible rows cleanly.
+     */
+    public function bulkSyncStatus(Request $request)
+    {
+        abort_unless($request->user()?->hasPermission('orders.execute'), 403);
+
+        $data = $request->validate([
+            'ids' => ['required', 'array', 'min:1', 'max:50'],
+            'ids.*' => ['integer', 'exists:orders,id'],
+        ]);
+
+        $orders = Order::whereIn('id', $data['ids'])->get();
+        $synced = 0;
+        $skipped = 0;
+
+        foreach ($orders as $order) {
+            $syncResult = $this->syncSingleOrderStatus($order);
+            if ($syncResult['ok']) {
+                $synced++;
+            } else {
+                $skipped++;
+            }
+        }
+
+        $message = "{$synced} order(s) synced with courier tracking.";
+        if ($skipped > 0) {
+            $message .= " {$skipped} skipped (missing tracking or unavailable).";
+        }
+
+        return back()->with('status', $message);
+    }
+
+    /**
      * POST /webhooks/courier-status
      * Receive delivery status updates from couriers (CSRF-exempt).
      */
@@ -142,21 +204,7 @@ class CourierController extends Controller
             return response()->json(['status' => 'ignored'], 200);
         }
 
-        // BUG-7: Normalize to lowercase so we match regardless of courier casing conventions
-        // (Steadfast: "Delivered", "Cancelled"; Pathao: "Delivered"; RedX: "delivered")
-        $normalized = strtolower(trim((string) $newStatus));
-
-        $statusMap = [
-            'delivered' => 'delivered',
-            'cancelled' => 'cancelled',
-            'cancel' => 'cancelled',
-            'return' => 'cancelled',
-            'returned' => 'cancelled',
-            'return to courier hub' => 'cancelled',
-            'return to merchant' => 'cancelled',
-        ];
-
-        $order = DB::transaction(function () use ($trackingCode, $newStatus, $normalized, $statusMap): ?Order {
+        $order = DB::transaction(function () use ($trackingCode, $newStatus): ?Order {
             $order = Order::where('courier_tracking_code', $trackingCode)
                 ->orWhere('courier_consignment_id', $trackingCode)
                 ->lockForUpdate()
@@ -165,16 +213,7 @@ class CourierController extends Controller
                 return null;
             }
 
-            $updates = ['courier_status' => $newStatus];
-            if (isset($statusMap[$normalized])) {
-                $newOrderStatus = $statusMap[$normalized];
-                if ($newOrderStatus === 'cancelled' && $order->status !== 'cancelled') {
-                    $order->restoreStock();
-                    $order->releaseCoupon();
-                }
-                $updates['status'] = $newOrderStatus;
-            }
-            $order->update($updates);
+            $this->applyCourierStatusUpdate($order, (string) $newStatus);
 
             return $order;
         });
@@ -185,9 +224,106 @@ class CourierController extends Controller
         Log::info('[Courier Webhook] Status updated', [
             'order' => $order->order_number,
             'courier_status' => $newStatus,
-            'order_status' => $statusMap[$normalized] ?? '(no change)',
+            'order_status' => $order->status,
         ]);
 
         return response()->json(['status' => 'updated']);
+    }
+
+    /** @return array{ok: bool, message: string, courier_status: ?string, order_status: string} */
+    private function syncSingleOrderStatus(Order $order): array
+    {
+        $provider = trim((string) ($order->courier_provider ?? ''));
+        $trackingCode = trim((string) ($order->courier_tracking_code ?: $order->courier_consignment_id ?: ''));
+        if (! in_array($provider, CourierManagerService::providers(), true) || $trackingCode === '') {
+            return [
+                'ok' => false,
+                'message' => "Order {$order->order_number} has no supported courier tracking code.",
+                'courier_status' => $order->courier_status,
+                'order_status' => $order->status,
+            ];
+        }
+
+        try {
+            $result = $this->courierManager->resolve($provider)->checkStatus($trackingCode);
+        } catch (\Throwable $e) {
+            Log::warning('[Courier Sync] checkStatus failed', [
+                'provider' => $provider,
+                'order' => $order->order_number,
+                'error' => $e->getMessage(),
+            ]);
+
+            return [
+                'ok' => false,
+                'message' => "Could not reach {$provider} for {$order->order_number}: {$e->getMessage()}",
+                'courier_status' => $order->courier_status,
+                'order_status' => $order->status,
+            ];
+        }
+
+        $rawStatus = trim((string) ($result['courier_status'] ?? ''));
+        if ($rawStatus === '' || strtolower($rawStatus) === 'unknown') {
+            return [
+                'ok' => false,
+                'message' => "No tracking status returned yet for {$order->order_number}.",
+                'courier_status' => $order->courier_status,
+                'order_status' => $order->status,
+            ];
+        }
+
+        $updated = DB::transaction(function () use ($order, $rawStatus): Order {
+            $locked = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
+            $this->applyCourierStatusUpdate($locked, $rawStatus);
+
+            return $locked;
+        });
+
+        return [
+            'ok' => true,
+            'message' => "Synced {$updated->order_number}: {$updated->courier_status} ({$updated->status}).",
+            'courier_status' => $updated->courier_status,
+            'order_status' => $updated->status,
+        ];
+    }
+
+    private function applyCourierStatusUpdate(Order $order, string $newStatus): ?string
+    {
+        $normalized = preg_replace('/\s+/', ' ', str_replace(['_', '-'], ' ', strtolower(trim($newStatus)))) ?? '';
+
+        $statusMap = [
+            'delivered' => 'delivered',
+            'cancelled' => 'cancelled',
+            'cancel' => 'cancelled',
+            'pickup cancelled' => 'cancelled',
+            'delivery failed' => 'cancelled',
+            'return' => 'cancelled',
+            'returned' => 'cancelled',
+            'return to courier hub' => 'cancelled',
+            'return to merchant' => 'cancelled',
+        ];
+
+        $updates = ['courier_status' => $newStatus];
+        $mapped = $statusMap[$normalized] ?? null;
+        if ($mapped !== null) {
+            try {
+                if ($mapped === 'cancelled' && $order->status !== 'cancelled') {
+                    $order->restoreStock();
+                    $order->releaseCoupon();
+                }
+                $updates['status'] = $mapped;
+            } catch (ValidationException $e) {
+                Log::warning('[Courier Status] Blocked transition on guarded order', [
+                    'order' => $order->order_number,
+                    'target' => $mapped,
+                    'error' => $e->getMessage(),
+                ]);
+                unset($updates['status']);
+                $mapped = null;
+            }
+        }
+
+        $order->update($updates);
+
+        return $mapped;
     }
 }

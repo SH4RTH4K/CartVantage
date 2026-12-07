@@ -12,6 +12,7 @@ use App\Services\StorefrontImageService;
 use App\Services\StorefrontPageCache;
 use App\Support\PublicUploader;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -53,25 +54,8 @@ class CategoryController extends Controller
         ];
 
         $filtered = $allCollection->filter(function (array $cat) use ($filters): bool {
-            if ($filters['q'] !== '') {
-                $haystack = mb_strtolower(implode(' ', array_filter([
-                    $cat['name'] ?? '',
-                    $cat['slug'] ?? '',
-                    $cat['label'] ?? '',
-                    $cat['description'] ?? '',
-                    $cat['meta_keywords'] ?? '',
-                ])));
-                foreach (preg_split('/\s+/u', $filters['q'], 20) ?: [$filters['q']] as $word) {
-                    if (preg_match('/^#(\d+)$/', $word, $m)) {
-                        if ((int) $cat['id'] !== (int) $m[1]) {
-                            return false;
-                        }
-                        continue;
-                    }
-                    if (! str_contains($haystack, mb_strtolower($word))) {
-                        return false;
-                    }
-                }
+            if ($filters['q'] !== '' && ! $this->matchesCategorySearch($cat, $filters['q'])) {
+                return false;
             }
             if ($filters['root_id'] !== '' && ! in_array((int) $filters['root_id'], $cat['path_ids'] ?? [], true)) {
                 return false;
@@ -132,30 +116,131 @@ class CategoryController extends Controller
         }
     }
 
-    public function ordering()
+    public function ordering(Request $request)
     {
+        $all = app(CategoryHierarchyService::class)->options(
+            Category::with('parent')->withCount('products')->orderBy('menu_order')->orderBy('name')->get()
+        );
+        $allCollection = collect($all);
+
+        $rawTerm = mb_substr(trim((string) $request->input('q', '')), 0, 200);
+        $filters = [
+            'q' => preg_replace('/\s+/u', ' ', $rawTerm) ?? $rawTerm,
+            'root_id' => $request->integer('root_id') ?: '',
+            'depth' => in_array((string) $request->input('depth', ''), ['1', '2', '3'], true) ? (string) $request->input('depth') : '',
+            'visibility' => in_array($request->input('visibility', ''), ['visible', 'hidden_menu', 'inactive'], true) ? $request->input('visibility') : '',
+        ];
+
+        $summary = [
+            'total' => $allCollection->count(),
+            'visible' => $allCollection->filter(fn (array $c): bool => (bool) ($c['is_active'] ?? false) && (bool) ($c['show_in_menu'] ?? false))->count(),
+            'roots' => $allCollection->where('depth', 1)->count(),
+            'hidden_menu' => $allCollection->filter(fn (array $c): bool => (bool) ($c['is_active'] ?? false) && ! (bool) ($c['show_in_menu'] ?? false))->count(),
+            'inactive' => $allCollection->filter(fn (array $c): bool => ! (bool) ($c['is_active'] ?? false))->count(),
+        ];
+
+        $filtered = $allCollection->filter(function (array $cat) use ($filters): bool {
+            if ($filters['q'] !== '' && ! $this->matchesCategorySearch($cat, $filters['q'])) {
+                return false;
+            }
+            if ($filters['root_id'] !== '' && ! in_array((int) $filters['root_id'], $cat['path_ids'] ?? [], true)) {
+                return false;
+            }
+            if ($filters['depth'] !== '' && (int) ($cat['depth'] ?? 1) !== (int) $filters['depth']) {
+                return false;
+            }
+            if ($filters['visibility'] === 'visible' && (! (bool) ($cat['is_active'] ?? false) || ! (bool) ($cat['show_in_menu'] ?? false))) {
+                return false;
+            }
+            if ($filters['visibility'] === 'hidden_menu' && (! (bool) ($cat['is_active'] ?? false) || (bool) ($cat['show_in_menu'] ?? false))) {
+                return false;
+            }
+            if ($filters['visibility'] === 'inactive' && (bool) ($cat['is_active'] ?? false)) {
+                return false;
+            }
+
+            return true;
+        });
+
+        $user = $request->user();
+
         return Inertia::render('Admin/Categories/Ordering', [
-            'categories' => app(CategoryHierarchyService::class)->options(),
+            'categories' => $filtered->values()->all(),
+            'allCategories' => $allCollection->map(fn (array $c): array => [
+                'id' => $c['id'],
+                'name' => $c['name'],
+                'slug' => $c['slug'] ?? '',
+                'parent_id' => $c['parent_id'] ?? null,
+                'depth' => (int) ($c['depth'] ?? 1),
+                'label' => $c['label'] ?? $c['name'],
+                'menu_order' => (int) ($c['menu_order'] ?? 0),
+                'is_active' => (bool) ($c['is_active'] ?? false),
+                'show_in_menu' => (bool) ($c['show_in_menu'] ?? false),
+            ])->values()->all(),
+            'roots' => $allCollection->where('depth', 1)->map(fn (array $c): array => ['id' => $c['id'], 'name' => $c['name']])->values()->all(),
+            'filters' => $filters,
+            'summary' => $summary,
+            'canEdit' => $user->hasPermission('menu_ordering.edit'),
+            'canViewCategories' => $user->hasPermission('categories.view'),
+            'canEditCategories' => $user->hasPermission('categories.edit'),
+            'canViewProducts' => $user->hasPermission('products.view'),
         ]);
     }
 
     public function saveOrdering(Request $request)
     {
         $data = $request->validate([
-            'order' => ['required', 'array'],
-            'order.*.id' => ['required', 'integer', 'exists:categories,id'],
-            'order.*.menu_order' => ['required', 'integer', 'min:0'],
+            'order' => ['required', 'array', 'min:1', 'max:2000'],
+            'order.*.id' => ['required', 'integer', 'distinct', 'exists:categories,id'],
+            'order.*.menu_order' => ['required', 'integer', 'min:0', 'max:999999'],
+            'filters' => ['nullable', 'array'],
         ]);
 
-        foreach ($data['order'] as $item) {
-            Category::where('id', $item['id'])->update([
-                'menu_order' => $item['menu_order'],
-                'position' => $item['menu_order'],
-            ]);
-        }
-        app(StorefrontPageCache::class)->invalidate();
+        DB::transaction(function () use ($data) {
+            foreach ($data['order'] as $item) {
+                Category::where('id', $item['id'])->update([
+                    'menu_order' => (int) $item['menu_order'],
+                    'position' => (int) $item['menu_order'],
+                ]);
+            }
+        });
 
-        return redirect()->route('admin.categories.index')->with('status', 'Category ordering updated.');
+        app(StorefrontPageCache::class)->invalidate();
+        app(SitemapService::class)->invalidate();
+
+        $filters = is_array($data['filters'] ?? null) ? $data['filters'] : [];
+        $redirectParams = array_filter([
+            'q' => trim((string) ($filters['q'] ?? '')),
+            'root_id' => ! empty($filters['root_id']) ? (int) $filters['root_id'] : null,
+            'depth' => in_array((string) ($filters['depth'] ?? ''), ['1', '2', '3'], true) ? (string) $filters['depth'] : null,
+            'visibility' => in_array((string) ($filters['visibility'] ?? ''), ['visible', 'hidden_menu', 'inactive'], true) ? (string) $filters['visibility'] : null,
+        ], fn ($value) => $value !== '' && $value !== null);
+
+        return redirect()->route('admin.categories.ordering', $redirectParams)->with('status', 'Category ordering updated.');
+    }
+
+    private function matchesCategorySearch(array $cat, string $term): bool
+    {
+        $haystack = mb_strtolower(implode(' ', array_filter([
+            $cat['name'] ?? '',
+            $cat['slug'] ?? '',
+            $cat['label'] ?? '',
+            $cat['description'] ?? '',
+            $cat['meta_keywords'] ?? '',
+        ])));
+
+        foreach (preg_split('/\s+/u', $term, 20) ?: [$term] as $word) {
+            if (preg_match('/^#?(\d+)$/', $word, $m)) {
+                if ((int) $cat['id'] === (int) $m[1]) {
+                    continue;
+                }
+            }
+            if (! str_contains($haystack, mb_strtolower($word))) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     public function create(Request $request)

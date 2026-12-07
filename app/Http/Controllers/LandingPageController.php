@@ -30,7 +30,7 @@ class LandingPageController extends Controller
 
         if (! $page->is_active) {
             $user = Auth::user();
-            $canPreview = $user && method_exists($user, 'isAdmin') && $user->isAdmin();
+            $canPreview = $user && method_exists($user, 'hasPermission') && $user->hasPermission('landing_pages.view');
             if (! ($request->boolean('preview') && $canPreview)) {
                 abort(404);
             }
@@ -217,6 +217,7 @@ class LandingPageController extends Controller
         }
 
         // Transactional alerts & Conversions API
+        \App\Models\AbandonedCheckout::markRecoveredForOrder($request->session()->getId(), $order->customer_phone);
         try {
             $order->load('items');
             try {

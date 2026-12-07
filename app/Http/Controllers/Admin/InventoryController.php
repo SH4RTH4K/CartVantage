@@ -186,15 +186,15 @@ class InventoryController extends Controller
         $rawTerm = mb_substr(trim((string) $request->input('q', '')), 0, 200);
         $filters = [
             'q' => preg_replace('/\s+/u', ' ', $rawTerm) ?? $rawTerm,
-            'supplier' => $request->integer('supplier') ?: null,
+            'supplier' => $request->integer('supplier') ?: ($request->integer('supplier_id') ?: null),
             'stock_scope' => in_array($request->input('stock_scope'), ['local', 'supplier'], true) ? $request->input('stock_scope') : '',
             'movement_type' => in_array($request->input('movement_type'), ['opening', 'stock_in', 'stock_out', 'adjustment', 'return_in', 'damaged', 'sync_resume'], true) ? $request->input('movement_type') : '',
             'direction' => in_array($request->input('direction'), ['in', 'out', 'neutral'], true) ? $request->input('direction') : '',
             'sync_paused' => in_array((string) $request->input('sync_paused', ''), ['1', 'true'], true) ? '1' : '',
             'actor' => $request->integer('actor') ?: null,
             'product_id' => $request->integer('product_id') ?: null,
-            'date_from' => $this->validDhakaDate($request->input('date_from')),
-            'date_to' => $this->validDhakaDate($request->input('date_to')),
+            'date_from' => $this->validDhakaDate($request->input('date_from') ?: $request->input('from')),
+            'date_to' => $this->validDhakaDate($request->input('date_to') ?: $request->input('to')),
             'order' => in_array($request->input('order'), ['newest', 'oldest', 'largest_gain', 'largest_drop'], true) ? $request->input('order') : 'newest',
             'per_page' => in_array($request->integer('per_page', 25), [25, 50, 100], true) ? $request->integer('per_page', 25) : 25,
         ];

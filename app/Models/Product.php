@@ -176,6 +176,8 @@ class Product extends Model
             'rating' => $avg,
             'reviews_count' => $count,
         ])->saveQuietly();
+
+        app(StorefrontPageCache::class)->invalidate();
     }
 
     /* --------- scopes --------- */

@@ -50,21 +50,25 @@ class ProductReview extends Model
         return $this->status === self::STATUS_APPROVED;
     }
 
-    public function approve(): void
+    public function approve(bool $recalculate = true): void
     {
         $this->update([
             'status'      => self::STATUS_APPROVED,
             'approved_at' => now(),
         ]);
-        $this->product?->recalculateRatingFromReviews();
+        if ($recalculate) {
+            $this->product?->recalculateRatingFromReviews();
+        }
     }
 
-    public function reject(): void
+    public function reject(bool $recalculate = true): void
     {
         $this->update([
             'status'      => self::STATUS_REJECTED,
             'approved_at' => null,
         ]);
-        $this->product?->recalculateRatingFromReviews();
+        if ($recalculate) {
+            $this->product?->recalculateRatingFromReviews();
+        }
     }
 }

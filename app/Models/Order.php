@@ -62,8 +62,11 @@ class Order extends Model
     {
         static::saving(function (Order $order): void {
             if ($order->exists && $order->isDirty('status') && $order->getRawOriginal('status') === 'cancelled'
-                && $order->status !== 'cancelled' && $order->hasSourcingItems()) {
-                throw ValidationException::withMessages(['status' => 'Cancelled sourcing orders cannot be reopened. Create a new order to allocate stock again.']);
+                && $order->status !== 'cancelled') {
+                $message = $order->hasSourcingItems()
+                    ? 'Cancelled sourcing orders cannot be reopened. Create a new order to allocate stock again.'
+                    : 'Cancelled orders cannot be reopened because stock and coupons were already released. Create a new order instead.';
+                throw ValidationException::withMessages(['status' => $message]);
             }
             if ($order->exists && $order->isDirty('status') && in_array($order->status, ['confirmed', 'processing', 'shipped', 'delivered'], true)) {
                 $order->assertSourcingReady();

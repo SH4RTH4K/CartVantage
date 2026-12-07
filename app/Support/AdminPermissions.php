@@ -78,7 +78,7 @@ class AdminPermissions
 
     /** Explicit mappings for non-CRUD operations. No HTTP-method guessing for execution endpoints. */
     private const OPERATIONS = [
-        'DashboardController' => ['index' => 'dashboard.view', 'quickSearch' => 'dashboard.view'],
+        'DashboardController' => ['index' => 'dashboard.view', 'quickSearch' => ['orders.view', 'products.view', 'customers.view', 'coupons.view', 'messages.view']],
         'AnalyticsController' => ['index' => 'analytics.view', 'export' => 'analytics.execute'],
         'ProductController' => ['export' => 'products.view'],
         'InventoryController' => [
@@ -93,25 +93,58 @@ class AdminPermissions
             'apply' => 'sku_configuration.execute',
             'runDetails' => 'sku_configuration.view',
         ],
-        'SupplierController' => ['report' => 'supplier_reports.view'],
+        'SupplierController' => ['report' => 'supplier_reports.view', 'bulk' => 'suppliers.edit', 'lookup' => ['suppliers.add', 'suppliers.edit']],
         'CategoryController' => ['image' => 'categories.view', 'ordering' => 'menu_ordering.view', 'saveOrdering' => 'menu_ordering.edit'],
         'BannerController' => ['bulkStatus' => 'banners.edit', 'bulkPosition' => 'banners.edit', 'bulkDelete' => 'banners.delete'],
-        'LandingPageController' => ['previewDesign' => 'landing_pages.view', 'toggleDesign' => 'landing_pages.edit', 'updateSection' => 'landing_pages.edit'],
+        'LandingPageController' => [
+            'previewDesign' => 'landing_pages.view',
+            'toggleDesign'  => 'landing_pages.edit',
+            'updateSection' => 'landing_pages.edit',
+            'bulkStatus'    => 'landing_pages.edit',
+            'bulkDelete'    => 'landing_pages.delete',
+            'duplicate'     => 'landing_pages.add',
+        ],
         'FlashSaleController' => ['index' => 'flash_sale.view', 'add' => 'flash_sale.add', 'remove' => 'flash_sale.delete', 'reorder' => 'flash_sale.edit', 'updateEndsAt' => 'flash_sale.edit'],
         'AdminPopupController' => ['index' => 'popup.view', 'update' => 'popup.edit'],
         'ProductCtaController' => ['edit' => 'product_cta.view', 'update' => 'product_cta.edit'],
-        'ContactMessageController' => ['markRead' => 'messages.edit', 'archive' => 'messages.edit'],
-        'CustomerController' => ['profile' => 'customers.view', 'note' => 'customers.add', 'export' => 'customers.execute'],
+        'ContactMessageController' => [
+            'markRead' => 'messages.edit',
+            'markUnread' => 'messages.edit',
+            'archive' => 'messages.edit',
+            'unarchive' => 'messages.edit',
+        ],
+        'CustomerController' => [
+            'profile' => 'customers.view',
+            'note' => 'customers.add',
+            'export' => 'customers.execute',
+            'blockPhone' => 'blocked_phones.add',
+            'unblockPhone' => 'blocked_phones.delete',
+        ],
         'OrderController' => [
+            'export' => 'orders.execute',
             'productSearch' => ['orders.add', 'orders.edit'], 'customerHistory' => ['orders.add', 'orders.view'],
             'customerLookup' => ['orders.add', 'orders.view'],
             'addItems' => 'orders.edit', 'updateItemDiscount' => 'orders.edit', 'verify' => 'orders.execute',
             'reject' => 'orders.execute', 'checkFraud' => 'orders.execute',
         ],
-        'CourierController' => ['sendToCourier' => 'orders.execute'],
+        'CourierController' => [
+            'sendToCourier' => 'orders.execute',
+            'syncStatus' => 'orders.execute',
+            'bulkSyncStatus' => 'orders.execute',
+        ],
         'OrderSourcingController' => ['store' => 'orders.execute'],
         'AdminInvoiceController' => ['show' => 'invoices.view', 'pdf' => 'invoices.execute', 'bulk' => 'invoices.execute'],
-        'AbandonedCheckoutController' => ['index' => 'abandoned_carts.view', 'notifications' => 'abandoned_carts.view', 'updateNote' => 'abandoned_carts.edit', 'recover' => 'abandoned_carts.edit', 'destroy' => 'abandoned_carts.delete', 'createOrder' => 'abandoned_carts.execute'],
+        'AbandonedCheckoutController' => [
+            'index' => 'abandoned_carts.view',
+            'notifications' => 'abandoned_carts.view',
+            'export' => 'abandoned_carts.execute',
+            'updateNote' => 'abandoned_carts.edit',
+            'recover' => 'abandoned_carts.edit',
+            'bulkRecover' => 'abandoned_carts.edit',
+            'destroy' => 'abandoned_carts.delete',
+            'bulkDestroy' => 'abandoned_carts.delete',
+            'createOrder' => 'abandoned_carts.execute',
+        ],
         'ReviewController' => ['approve' => 'reviews.execute', 'reject' => 'reviews.execute'],
         'MediaController' => ['createBanners' => 'media.execute'],
         'FakeOrderGuardController' => ['index' => 'fraud_guard.view', 'checkPhone' => 'fraud_guard.execute', 'testConnection' => 'fraud_guard.execute', 'planInfo' => 'fraud_guard.view'],
@@ -154,7 +187,7 @@ class AdminPermissions
                 $items[$module.'.'.$action] = self::ACTIONS[$action];
             }
             $hint = match ($module) {
-                'orders' => 'Execute: payment verification/rejection, courier dispatch and fraud checks.',
+                'orders' => 'Execute: payment verification/rejection, courier dispatch, fraud checks and sourcing receipts (with Inventory / Stock Edit).',
                 'customers' => 'Add: private customer notes. Execute: CSV export.',
                 'backups' => 'Add: create backups. View: download. Execute: restore backups.',
                 'git_repository' => 'Execute: connection checks, fetch, deploy, reset and rollback.',
@@ -256,6 +289,7 @@ class AdminPermissions
             if ($controller === 'FlashSaleController') return [$action === 'remove' ? 'flash_sale.delete' : 'flash_sale.add'];
             return [$module.'.'.match (true) {
                 $action === 'delete' => 'delete',
+                $module === 'orders' && str_starts_with((string) $action, 'status_') => 'edit',
                 $module === 'orders' || $module === 'reviews' => 'execute',
                 default => 'edit',
             }];

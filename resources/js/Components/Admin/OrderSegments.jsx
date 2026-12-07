@@ -1,7 +1,15 @@
+import { useEffect } from 'react';
 import { orderSegments } from '@/lib/orderSegments';
 
 export default function OrderSegments({ status = 'all', counts = {}, onChange, loading = false }) {
   const verification = orderSegments.at(-1);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const active = document.querySelector?.('[aria-label="Order status segments"] [aria-current="page"]');
+    active?.scrollIntoView?.({ inline: 'center', block: 'nearest' });
+  }, [status]);
+
   return <section className="rounded-2xl border border-gray-100 bg-white shadow-sm overflow-hidden">
     <nav aria-label="Order status segments" className="flex gap-1 overflow-x-auto px-3 pt-3 pb-2">
       {orderSegments.filter(segment => segment.key !== 'pending_verification').map(segment => <button

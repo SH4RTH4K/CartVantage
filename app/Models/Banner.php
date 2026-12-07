@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\StorefrontPageCache;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -26,6 +27,12 @@ class Banner extends Model
     protected $casts = [
         'is_active' => 'boolean',
     ];
+
+    protected static function booted(): void
+    {
+        static::saved(fn () => app(StorefrontPageCache::class)->invalidate());
+        static::deleted(fn () => app(StorefrontPageCache::class)->invalidate());
+    }
 
     public function scopeActive(Builder $query): Builder
     {

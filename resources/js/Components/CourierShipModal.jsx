@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { router } from '@inertiajs/react';
 
 const COURIERS = [
@@ -16,13 +16,23 @@ function Spinner() {
   );
 }
 
-export default function CourierShipModal({ order, onClose }) {
+export default function CourierShipModal({ order, onClose, onShipped }) {
+  const isPrepaidVerified = order.payment_status === 'verified' && !['cod', 'cash'].includes(order.payment_method);
   const [courier, setCourier]     = useState('steadfast');
-  const [codAmount, setCodAmount] = useState(order.total ?? 0);
+  const [codAmount, setCodAmount] = useState(isPrepaidVerified ? 0 : (order.total ?? 0));
   const [weight, setWeight]       = useState('0.5');
-  const [note, setNote]           = useState(order.note ?? '');
+  const [note, setNote]           = useState(order.delivery_note ?? order.note ?? '');
   const [loading, setLoading]     = useState(false);
   const [result, setResult]       = useState(null); // { success, message, tracking_code }
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined;
+    const onKeyDown = event => {
+      if (event.key === 'Escape' && !loading) onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [loading, onClose]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -30,7 +40,7 @@ export default function CourierShipModal({ order, onClose }) {
     setResult(null);
 
     try {
-      const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? '';
+      const csrfToken = typeof document !== 'undefined' ? (document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? '') : '';
 
       const res = await fetch(`/admin/orders/${order.id}/send-to-courier`, {
         method: 'POST',
@@ -51,8 +61,11 @@ export default function CourierShipModal({ order, onClose }) {
 
       if (res.ok && data.success) {
         setResult({ success: true, message: data.message, tracking_code: data.tracking_code });
-        // Reload the page after a short delay so order status & courier info refresh
-        setTimeout(() => { router.reload({ only: ['order'] }); }, 2000);
+        if (typeof onShipped === 'function') {
+          onShipped(data);
+        } else {
+          setTimeout(() => { router.reload({ only: ['order'] }); }, 1200);
+        }
       } else {
         setResult({ success: false, message: data.message ?? 'An error occurred. Please check your courier API credentials.' });
       }
@@ -66,32 +79,38 @@ export default function CourierShipModal({ order, onClose }) {
   const selectedCourier = COURIERS.find(c => c.value === courier);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="courier-ship-modal-title">
       {/* Backdrop */}
-      <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={onClose} />
+      <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => !loading && onClose()} />
 
       {/* Modal */}
-      <div className="relative w-full max-w-lg bg-white rounded-2xl shadow-2xl overflow-hidden animate-[fadeIn_.2s_ease]">
+      <div className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto bg-white rounded-2xl shadow-2xl animate-[fadeIn_.2s_ease]">
 
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 bg-gray-50/60">
           <div>
-            <h2 className="font-black text-gray-900 text-lg">Ship via Courier</h2>
+            <h2 id="courier-ship-modal-title" className="font-black text-gray-900 text-lg">Ship via Courier</h2>
             <p className="text-xs text-gray-500 mt-0.5">Order #{order.order_number}</p>
           </div>
-          <button onClick={onClose} className="p-2 rounded-xl hover:bg-gray-200 transition-colors text-gray-500">
+          <button type="button" onClick={onClose} disabled={loading} aria-label="Close ship modal" className="p-2 rounded-xl hover:bg-gray-200 transition-colors text-gray-500 disabled:opacity-40">
             <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
               <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
             </svg>
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+        <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-4">
+
+          {order.shipping_zone === 'pickup' && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+              <strong className="font-semibold">Store Pickup order:</strong> Customer selected Store Pickup. Book a courier parcel only if they requested delivery.
+            </div>
+          )}
 
           {/* Courier Selection */}
           <div>
             <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Courier Provider</label>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               {COURIERS.map(c => (
                 <button key={c.value} type="button"
                   onClick={() => setCourier(c.value)}
@@ -109,23 +128,27 @@ export default function CourierShipModal({ order, onClose }) {
           {/* Customer Info — Read-only preview */}
           <div className="bg-gray-50 rounded-xl p-4 space-y-2 text-sm">
             <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-1">Delivery Details</p>
-            <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-gray-700">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-gray-700">
               <div><span className="text-gray-400 text-xs">Name: </span>{order.customer_name}</div>
               <div><span className="text-gray-400 text-xs">Phone: </span>{order.customer_phone}</div>
-              <div className="col-span-2"><span className="text-gray-400 text-xs">Address: </span>{order.shipping_address}, {order.city}</div>
+              <div className="sm:col-span-2"><span className="text-gray-400 text-xs">Address: </span>{order.shipping_address}{order.city ? `, ${order.city}` : ''}</div>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {/* COD Amount */}
             <div>
               <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">COD Amount (৳)</label>
               <input
                 type="number" min="0" step="0.01" required
+                aria-label="COD Amount"
                 value={codAmount}
                 onChange={e => setCodAmount(e.target.value)}
                 className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:ring-2 focus:ring-orange-500/30 focus:border-orange-400 outline-none"
               />
+              {isPrepaidVerified && (
+                <p className="mt-1 text-[11px] font-medium text-emerald-700">Prepaid verified — defaulted COD to ৳0.</p>
+              )}
             </div>
 
             {/* Item Weight */}
@@ -133,6 +156,7 @@ export default function CourierShipModal({ order, onClose }) {
               <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">Item Weight (kg)</label>
               <input
                 type="number" min="0.1" step="0.1"
+                aria-label="Item Weight"
                 value={weight}
                 onChange={e => setWeight(e.target.value)}
                 className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:ring-2 focus:ring-orange-500/30 focus:border-orange-400 outline-none"
@@ -145,6 +169,7 @@ export default function CourierShipModal({ order, onClose }) {
             <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">Delivery Note (optional)</label>
             <textarea
               rows={2}
+              aria-label="Delivery Note"
               value={note}
               onChange={e => setNote(e.target.value)}
               placeholder="e.g. Call before delivery"

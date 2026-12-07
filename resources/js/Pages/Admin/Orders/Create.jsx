@@ -1,5 +1,5 @@
 import AdminLayout from '@/Layouts/AdminLayout';
-import { Head, Link, useForm, usePage } from '@inertiajs/react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { useState, useEffect, useRef } from 'react';
 import {
   DEFAULT_PAYMENT_METHODS,
@@ -19,6 +19,8 @@ const AFTER_ACTION_OPTIONS = [
 
 export default function OrderCreate({
   initialProducts = [],
+  reorderPrefill = null,
+  customerPrefill = null,
   paymentMethods = null,
   shipInside = 60,
   shipOutside = 120,
@@ -26,49 +28,96 @@ export default function OrderCreate({
   pickupLabel = 'Store Pickup',
   freeShippingMinSubtotal = 0,
   taxPercent = 0,
+  canViewInvoice: canViewInvoiceProp,
+  canExecute: canExecuteProp,
+  bdcourierConfigured = false,
 }) {
-  const { flash = {} } = usePage().props;
+  const { flash = {}, auth = {} } = usePage().props;
+  const user = auth?.user;
+  const isAdminFallback = Boolean(user?.is_super_admin || user?.role === 'admin');
+  const hasPerm = perm => Boolean(isAdminFallback || (user?.permissions || []).includes(perm));
+  const canViewInvoice = canViewInvoiceProp ?? (user ? hasPerm('invoices.view') : true);
+  const canExecute = canExecuteProp ?? (user ? hasPerm('orders.execute') : true);
+  const afterActionOptions = canViewInvoice
+    ? AFTER_ACTION_OPTIONS
+    : AFTER_ACTION_OPTIONS.filter(opt => !['invoice', 'stay_invoice'].includes(opt.value));
   const methodLabels = paymentMethods || DEFAULT_PAYMENT_METHODS;
   const methodKeys = Object.keys(methodLabels);
+  const activePrefill = reorderPrefill || customerPrefill;
+  const prefillZone = reorderPrefill?.shipping_zone || 'inside_dhaka';
+  const prefillMethod = reorderPrefill?.payment_method || 'cod';
+  const prefillCartItems = (reorderPrefill?.items || []).map(({ product, variant, qty }) => {
+    const variantLabel = variant || null;
+    const priceBase = Math.max(0, parseFloat(product.price) || 0);
+    const matched = (product.variants || []).find(v => v.label === variantLabel);
+    const effectivePrice = Math.max(0, priceBase + (matched ? parseFloat(matched.price_delta || 0) : 0));
+    return {
+      ...product,
+      lineKey: `${product.id}::${variantLabel || ''}`,
+      variant: variantLabel,
+      qty: Math.max(1, Number(qty || 1)),
+      price_base: priceBase,
+      price: effectivePrice,
+    };
+  });
 
   const initialFormState = {
-    customer_name: '',
-    customer_phone: '',
-    customer_email: '',
-    shipping_address: '',
-    city: '',
-    postal_code: '',
-    shipping_zone: 'inside_dhaka',
-    payment_method: 'cod',
-    payment_status: 'pending',
+    customer_name: activePrefill?.customer_name || '',
+    customer_phone: activePrefill?.customer_phone || '',
+    customer_email: activePrefill?.customer_email || '',
+    shipping_address: activePrefill?.shipping_address || '',
+    city: activePrefill?.city || '',
+    postal_code: activePrefill?.postal_code || '',
+    shipping_zone: prefillZone,
+    payment_method: prefillMethod,
+    payment_status: PAYMENT_FIELD_CONFIG[prefillMethod]?.defaultPaymentStatus || 'pending',
     payment_txn_id: '',
     payment_sender_number: '',
     status: 'confirmed',
     after_action: 'list',
-    items: [],
+    items: prefillCartItems.map(i => ({
+      product_id: i.id,
+      qty: i.qty,
+      variant: i.variant || null,
+      price: parseFloat(i.price) || 0,
+    })),
     discount_amount: 0,
-    shipping_charge: shipInside,
-    internal_note: '',
-    delivery_note: '',
+    shipping_charge: prefillZone === 'pickup' ? 0 : (prefillZone === 'outside_dhaka' ? shipOutside : shipInside),
+    internal_note: reorderPrefill?.source_order_number ? `Reordered from ${reorderPrefill.source_order_number}` : '',
+    delivery_note: reorderPrefill?.delivery_note || '',
   };
 
   const { data, setData, post, processing, errors } = useForm(initialFormState);
 
   const [searchTerm, setSearchTerm] = useState('');
+  const [inStockOnly, setInStockOnly] = useState(false);
   const [searchResults, setSearchResults] = useState(initialProducts);
   const [isSearching, setIsSearching] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [lookupLoading, setLookupLoading] = useState(false);
   const [lookupNotice, setLookupNotice] = useState(null);
+  const [lookupMeta, setLookupMeta] = useState(null);
   const [uiError, setUiError] = useState('');
   const [cashReceived, setCashReceived] = useState('');
-  const [showPickupAddress, setShowPickupAddress] = useState(false);
+  const [showPickupAddress, setShowPickupAddress] = useState(
+    Boolean(prefillZone === 'pickup' && (reorderPrefill?.shipping_address || reorderPrefill?.city))
+  );
   const [recentOrderBanner, setRecentOrderBanner] = useState(flash?.created_order || null);
   const searchTimeout = useRef(null);
   const searchContainerRef = useRef(null);
   const searchInputRef = useRef(null);
+  const lastLoadedPhoneRef = useRef('');
 
-  const [cartItems, setCartItems] = useState([]);
+  const [cartItems, setCartItems] = useState(prefillCartItems);
+
+  const productHasStock = p => Number(p.stock_quantity || 0) > 0 || Number(p.sourced_stock_quantity || 0) > 0 || Boolean(p.allow_backorder);
+  const filteredInitialProducts = inStockOnly ? initialProducts.filter(productHasStock) : initialProducts;
+
+  useEffect(() => {
+    if (!searchTerm.trim()) {
+      setSearchResults(inStockOnly ? initialProducts.filter(productHasStock) : initialProducts);
+    }
+  }, [initialProducts, inStockOnly, searchTerm]);
 
   const subtotal = cartItems.reduce((acc, item) => acc + ((parseFloat(item.price) || 0) * item.qty), 0);
   const totalUnits = cartItems.reduce((acc, item) => acc + Number(item.qty || 0), 0);
@@ -108,12 +157,19 @@ export default function OrderCreate({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const handleSearch = (term) => {
+  const fetchProductSearch = (term, onlyInStock = inStockOnly) => {
+    const params = new URLSearchParams();
+    if (term.trim()) params.set('q', term.trim());
+    if (onlyInStock) params.set('in_stock', '1');
+    return fetch(`/admin/orders/product-search?${params.toString()}`).then(res => res.json());
+  };
+
+  const handleSearch = (term, onlyInStock = inStockOnly) => {
     setSearchTerm(term);
     setDropdownOpen(true);
     if (searchTimeout.current) clearTimeout(searchTimeout.current);
 
-    if (!term.trim()) {
+    if (!term.trim() && !onlyInStock) {
       setSearchResults(initialProducts);
       setIsSearching(false);
       return;
@@ -121,8 +177,7 @@ export default function OrderCreate({
 
     setIsSearching(true);
     searchTimeout.current = setTimeout(() => {
-      fetch(`/admin/orders/product-search?q=${encodeURIComponent(term.trim())}`)
-        .then(res => res.json())
+      fetchProductSearch(term, onlyInStock)
         .then(results => {
           setSearchResults(Array.isArray(results) ? results : []);
           setIsSearching(false);
@@ -137,7 +192,7 @@ export default function OrderCreate({
     setUiError(result.error);
     if (!result.error) {
       setSearchTerm('');
-      setSearchResults(initialProducts);
+      setSearchResults(filteredInitialProducts);
       setDropdownOpen(false);
     }
   };
@@ -150,7 +205,7 @@ export default function OrderCreate({
 
     const lower = term.toLowerCase();
     const exactMatch = searchResults.find(p => String(p.sku || '').trim().toLowerCase() === lower)
-      || initialProducts.find(p => String(p.sku || '').trim().toLowerCase() === lower);
+      || filteredInitialProducts.find(p => String(p.sku || '').trim().toLowerCase() === lower);
 
     if (exactMatch) {
       addToCart(exactMatch);
@@ -164,8 +219,7 @@ export default function OrderCreate({
 
     // Immediate lookup if barcode/Enter fired before debounce finished
     setIsSearching(true);
-    fetch(`/admin/orders/product-search?q=${encodeURIComponent(term)}`)
-      .then(res => res.json())
+    fetchProductSearch(term, inStockOnly)
       .then(results => {
         const list = Array.isArray(results) ? results : [];
         setSearchResults(list);
@@ -209,29 +263,44 @@ export default function OrderCreate({
   };
 
   const lookupCustomerByPhone = async () => {
-    const phone = String(data.customer_phone || '').trim();
-    if (!phone) return;
+    const phoneQuery = String(data.customer_phone || '').trim();
+    const nameQuery = String(data.customer_name || '').trim();
+    const query = phoneQuery || (nameQuery !== 'Walk-in Customer' ? nameQuery : '');
+    if (!query) return;
     setLookupLoading(true);
     setLookupNotice(null);
+    setLookupMeta(null);
     try {
-      const res = await fetch(`/admin/orders/customer-lookup?phone=${encodeURIComponent(phone)}`);
+      const res = await fetch(`/admin/orders/customer-lookup?q=${encodeURIComponent(query)}`);
       const payload = await res.json();
       if (payload?.found) {
-        setData(curr => ({
-          ...curr,
-          customer_phone: payload.phone || curr.customer_phone,
-          customer_name: curr.customer_name || payload.name || '',
-          customer_email: curr.customer_email || payload.email || '',
-          shipping_address: curr.shipping_address || payload.shipping_address || '',
-          city: curr.city || payload.city || '',
-          postal_code: curr.postal_code || payload.postal_code || '',
-        }));
+        const replacePreviousProfile = !lastLoadedPhoneRef.current || lastLoadedPhoneRef.current !== payload.phone;
+        lastLoadedPhoneRef.current = payload.phone || '';
+        setData(curr => {
+          const isGenericName = !curr.customer_name || curr.customer_name === 'Walk-in Customer';
+          return {
+            ...curr,
+            customer_phone: payload.phone || curr.customer_phone,
+            customer_name: (replacePreviousProfile || isGenericName) ? (payload.name || curr.customer_name || '') : curr.customer_name,
+            customer_email: replacePreviousProfile ? (payload.email || '') : (curr.customer_email || payload.email || ''),
+            shipping_address: replacePreviousProfile ? (payload.shipping_address || '') : (curr.shipping_address || payload.shipping_address || ''),
+            city: replacePreviousProfile ? (payload.city || '') : (curr.city || payload.city || ''),
+            postal_code: replacePreviousProfile ? (payload.postal_code || '') : (curr.postal_code || payload.postal_code || ''),
+          };
+        });
         if (payload.shipping_address || payload.city) {
           setShowPickupAddress(true);
         }
-        setLookupNotice('Returning customer details loaded.');
+        setLookupMeta({
+          is_blocked: Boolean(payload.is_blocked),
+          orders_count: Number(payload.orders_count || 0),
+          delivered_count: Number(payload.delivered_count || 0),
+          cancelled_count: Number(payload.cancelled_count || 0),
+          bdcourier: payload.bdcourier || null,
+        });
+        setLookupNotice(payload.is_blocked ? 'Customer loaded — phone is on Blocked Phones list.' : 'Returning customer details loaded.');
       } else {
-        setLookupNotice('No previous customer record found for this phone.');
+        setLookupNotice('No previous customer record found.');
       }
     } catch {
       setLookupNotice('Could not check customer history right now.');
@@ -263,7 +332,7 @@ export default function OrderCreate({
       payment_txn_id: '',
       payment_sender_number: '',
       status: 'delivered',
-      after_action: 'stay_invoice',
+      after_action: canViewInvoice ? 'stay_invoice' : 'stay',
       customer_name: curr.customer_name || 'Walk-in Customer',
     }));
     setShowPickupAddress(false);
@@ -289,6 +358,8 @@ export default function OrderCreate({
     setCartItems([]);
     setCashReceived('');
     setLookupNotice(null);
+    setLookupMeta(null);
+    lastLoadedPhoneRef.current = '';
     setUiError('');
     setShowPickupAddress(false);
     setData(curr => ({
@@ -298,7 +369,7 @@ export default function OrderCreate({
       payment_method: keepMode === 'pos' ? curr.payment_method : 'cod',
       payment_status: (PAYMENT_FIELD_CONFIG[curr.payment_method]?.defaultPaymentStatus) || 'pending',
       status: curr.status,
-      after_action: curr.after_action,
+      after_action: canViewInvoice ? curr.after_action : (['invoice', 'stay_invoice'].includes(curr.after_action) ? 'stay' : curr.after_action),
     }));
     searchInputRef.current?.focus();
   };
@@ -309,6 +380,10 @@ export default function OrderCreate({
       setUiError('Please select at least one product for this order.');
       return;
     }
+    if (discount > subtotal) {
+      setUiError(`Order discount (৳${discount.toLocaleString()}) cannot exceed product subtotal (৳${subtotal.toLocaleString()}).`);
+      return;
+    }
     setUiError('');
     post('/admin/orders', {
       preserveScroll: true,
@@ -316,10 +391,11 @@ export default function OrderCreate({
         const created = page?.props?.flash?.created_order;
         if (created) {
           setRecentOrderBanner(created);
-          if (created.open_invoice && created.invoice_url && typeof window !== 'undefined') {
+          if (canViewInvoice && created.open_invoice && created.invoice_url && typeof window !== 'undefined') {
             window.open(created.invoice_url, '_blank', 'noopener,noreferrer');
           }
           resetPosForNextOrder('pos');
+          router?.reload?.({ only: ['initialProducts'], preserveState: true, preserveScroll: true });
         }
       },
     });
@@ -340,7 +416,7 @@ export default function OrderCreate({
     <>
       <Head title="Create Order / POS" />
       <AdminLayout>
-        <div className="max-w-7xl mx-auto space-y-5">
+        <div className="max-w-7xl mx-auto space-y-5 pb-24 lg:pb-0">
           {/* Header */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-3">
@@ -372,13 +448,26 @@ export default function OrderCreate({
             </div>
           </div>
 
+          {reorderPrefill && (
+            <div className="rounded-2xl border border-orange-200 bg-orange-50 px-4 py-3 text-xs sm:text-sm text-orange-950">
+              <p className="font-semibold">
+                Reordering from <span className="font-mono font-bold">{reorderPrefill.source_order_number}</span> — customer details and available items have been prefilled.
+              </p>
+              {reorderPrefill.skipped_items?.length > 0 && (
+                <p className="mt-1 text-xs text-amber-800">
+                  Skipped unavailable/out-of-stock item(s): {reorderPrefill.skipped_items.join(', ')}.
+                </p>
+              )}
+            </div>
+          )}
+
           {recentOrderBanner && (
-            <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-              <div className="text-sm font-semibold text-emerald-900">
-                Order <span className="font-mono font-bold">{recentOrderBanner.order_number}</span> created and ready for the next customer.
+            <div className={`rounded-2xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 ${recentOrderBanner.awaiting_sourcing ? 'border-amber-200 bg-amber-50' : 'border-emerald-200 bg-emerald-50'}`}>
+              <div className={`text-sm font-semibold ${recentOrderBanner.awaiting_sourcing ? 'text-amber-950' : 'text-emerald-900'}`}>
+                Order <span className="font-mono font-bold">{recentOrderBanner.order_number}</span> created{recentOrderBanner.awaiting_sourcing ? ' — kept Pending (Awaiting sourcing until stock is received).' : ' and ready for the next customer.'}
               </div>
               <div className="flex items-center gap-2">
-                {recentOrderBanner.invoice_url && (
+                {canViewInvoice && recentOrderBanner.invoice_url && (
                   <a
                     href={recentOrderBanner.invoice_url}
                     target="_blank"
@@ -421,25 +510,40 @@ export default function OrderCreate({
               {/* Product Selection Card */}
               <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-visible">
                 <div className="p-5 border-b border-gray-50">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h2 className="text-base font-semibold text-gray-900">Products &amp; Cart</h2>
-                      <p className="text-xs text-gray-400 mt-0.5">Type SKU or product name · Press Enter to quick-add exact SKU</p>
+                      <p className="text-xs text-gray-400 mt-0.5">Search name, SKU, variant, category, or supplier · Press Enter to quick-add SKU</p>
                     </div>
-                    {cartItems.length > 0 && (
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs bg-orange-100 text-orange-700 font-bold px-2.5 py-1 rounded-full">
-                          {cartItems.length} {cartItems.length === 1 ? 'line' : 'lines'} · {totalUnits} qty
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => { setCartItems([]); setUiError(''); }}
-                          className="text-xs font-semibold text-gray-400 hover:text-red-600 transition-colors"
-                        >
-                          Clear
-                        </button>
-                      </div>
-                    )}
+                    <div className="flex items-center gap-3">
+                      <label className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-600 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={inStockOnly}
+                          onChange={e => {
+                            const next = e.target.checked;
+                            setInStockOnly(next);
+                            handleSearch(searchTerm, next);
+                          }}
+                          className="h-3.5 w-3.5 rounded accent-orange-500"
+                        />
+                        <span>In stock only</span>
+                      </label>
+                      {cartItems.length > 0 && (
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs bg-orange-100 text-orange-700 font-bold px-2.5 py-1 rounded-full">
+                            {cartItems.length} {cartItems.length === 1 ? 'line' : 'lines'} · {totalUnits} qty
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => { setCartItems([]); setUiError(''); }}
+                            className="text-xs font-semibold text-gray-400 hover:text-red-600 transition-colors"
+                          >
+                            Clear
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </div>
 
                   {/* Search and Product Selector */}
@@ -513,11 +617,19 @@ export default function OrderCreate({
                                 </div>
                                 <div className="flex-1 min-w-0">
                                   <p className="text-sm font-semibold text-gray-900 truncate">{product.name}</p>
-                                  <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
                                     <span className="text-xs text-gray-400 font-mono">SKU: {product.sku || 'N/A'}</span>
+                                    {(product.category_name || product.supplier_name) && (
+                                      <span className="text-[11px] text-gray-400">
+                                        {[product.category_name, product.supplier_name].filter(Boolean).join(' · ')}
+                                      </span>
+                                    )}
                                     <span className="text-xs text-gray-300">•</span>
                                     <span className={`text-xs font-semibold ${product.stock_quantity > 5 ? 'text-green-600' : product.stock_quantity > 0 ? 'text-amber-600' : 'text-red-500'}`}>
                                       Stock: {product.stock_quantity} · Locally received: {Number(product.sourced_stock_quantity || 0)}{product.allow_backorder ? ' · Sourcing enabled' : ''}
+                                      {product.tracks_variant_stock && Array.isArray(product.variants) && product.variants.length > 0
+                                        ? ` · ${product.variants.filter(v => Number(v.stock || 0) > 0).length}/${product.variants.length} variants`
+                                        : ''}
                                     </span>
                                   </div>
                                 </div>
@@ -576,7 +688,7 @@ export default function OrderCreate({
                             <div className="min-w-0 flex-1">
                               <p className="text-sm font-semibold text-gray-900 truncate">{item.name}</p>
                               <p className="text-[11px] text-gray-400 font-mono">
-                                Stock: {item.stock_quantity} · Locally received: {Number(item.sourced_stock_quantity || 0)}{item.allow_backorder ? ' · Sourcing enabled' : ''}
+                                {item.sku ? `SKU: ${item.sku} · ` : ''}Stock: {item.stock_quantity} · Locally received: {Number(item.sourced_stock_quantity || 0)}{item.allow_backorder ? ' · Sourcing enabled' : ''}
                               </p>
                               {Array.isArray(item.variants) && item.variants.length > 0 && (
                                 <select
@@ -620,7 +732,15 @@ export default function OrderCreate({
                               >
                                 -
                               </button>
-                              <span className="text-sm font-bold w-7 text-center">{item.qty}</span>
+                              <input
+                                type="number"
+                                min="1"
+                                step="1"
+                                aria-label={`Quantity for ${item.name}`}
+                                value={item.qty}
+                                onChange={e => updateQty(item.lineKey, parseInt(e.target.value, 10))}
+                                className="w-11 text-sm font-bold text-center bg-transparent border-0 py-1 px-0 focus:outline-none focus:ring-0"
+                              />
                               <button
                                 type="button"
                                 onClick={() => updateQty(item.lineKey, item.qty + 1)}
@@ -694,14 +814,25 @@ export default function OrderCreate({
                       />
                       <button
                         type="button"
-                        disabled={lookupLoading || !data.customer_phone}
+                        disabled={lookupLoading || (!data.customer_phone && !data.customer_name)}
                         onClick={lookupCustomerByPhone}
                         className="px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50 shrink-0"
                       >
                         {lookupLoading ? '...' : 'Lookup'}
                       </button>
                     </div>
-                    {lookupNotice && <p className="mt-1 text-xs text-gray-500">{lookupNotice}</p>}
+                    {lookupNotice && <p className={`mt-1 text-xs ${lookupMeta?.is_blocked ? 'text-rose-600 font-semibold' : 'text-gray-500'}`}>{lookupNotice}</p>}
+                    {lookupMeta && (
+                      <div className={`mt-1.5 flex flex-wrap items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] ${lookupMeta.is_blocked ? 'border-rose-200 bg-rose-50 text-rose-800' : 'border-gray-200 bg-gray-50 text-gray-700'}`}>
+                        {lookupMeta.is_blocked && <span className="font-bold text-rose-700">BLOCKED PHONE</span>}
+                        <span>{`${lookupMeta.orders_count} orders (${lookupMeta.delivered_count} delivered, ${lookupMeta.cancelled_count} cancelled)`}</span>
+                        {canExecute && bdcourierConfigured && lookupMeta.bdcourier && (
+                          <span className="font-semibold text-indigo-700">
+                            {`· Courier ${Number(lookupMeta.bdcourier.success_ratio || 0).toFixed(0)}% (${lookupMeta.bdcourier.risk_level || 'checked'})`}
+                          </span>
+                        )}
+                      </div>
+                    )}
                     {errors.customer_phone && <p className="mt-1 text-xs text-red-500">{errors.customer_phone}</p>}
                   </div>
 
@@ -834,7 +965,7 @@ export default function OrderCreate({
                     <label className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Payment Method</label>
                     <span className="text-[11px] font-semibold text-gray-500">{methodLabels[data.payment_method] || data.payment_method}</span>
                   </div>
-                  <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Payment method">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5" role="group" aria-label="Payment method">
                     {methodKeys.map(key => {
                       const active = data.payment_method === key;
                       const label = PAYMENT_FIELD_CONFIG[key]?.shortLabel || methodLabels[key];
@@ -989,6 +1120,7 @@ export default function OrderCreate({
                       <input
                         type="number"
                         min="0"
+                        max={subtotal}
                         step="any"
                         aria-label="Order discount"
                         value={data.discount_amount}
@@ -997,6 +1129,11 @@ export default function OrderCreate({
                       />
                     </div>
                   </div>
+                  {(errors.discount_amount || discount > subtotal) && (
+                    <p className="text-xs text-red-500 text-right">
+                      {errors.discount_amount || 'Order discount cannot exceed product subtotal.'}
+                    </p>
+                  )}
 
                   <div className="flex justify-between items-center text-gray-600">
                     <span>Shipping</span>
@@ -1037,7 +1174,7 @@ export default function OrderCreate({
                       onChange={e => setData('after_action', e.target.value)}
                       className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-semibold text-gray-700 focus:bg-white focus:ring-2 focus:ring-orange-500/30 focus:border-orange-500 outline-none"
                     >
-                      {AFTER_ACTION_OPTIONS.map(opt => (
+                      {afterActionOptions.map(opt => (
                         <option key={opt.value} value={opt.value}>{opt.label}</option>
                       ))}
                     </select>
@@ -1045,7 +1182,7 @@ export default function OrderCreate({
 
                   <button
                     type="submit"
-                    disabled={processing || cartItems.length === 0}
+                    disabled={processing || cartItems.length === 0 || discount > subtotal}
                     className="w-full py-3.5 bg-orange-500 hover:bg-orange-600 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-bold rounded-xl transition-all shadow-sm shadow-orange-200 flex items-center justify-center gap-2"
                   >
                     {processing ? (
@@ -1065,6 +1202,21 @@ export default function OrderCreate({
                   </p>
                 </div>
               </div>
+            </div>
+
+            {/* Mobile / Tablet Sticky Bottom Checkout Bar */}
+            <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-gray-200 bg-white/95 backdrop-blur px-4 py-3 shadow-lg flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[11px] font-medium text-gray-500">{`${cartItems.length} ${cartItems.length === 1 ? 'line' : 'lines'} · ${totalUnits} qty`}</p>
+                <p className="text-base font-black text-orange-600 truncate">{`৳${Number(total).toLocaleString()}`}</p>
+              </div>
+              <button
+                type="submit"
+                disabled={processing || cartItems.length === 0 || discount > subtotal}
+                className="px-4 py-2.5 bg-orange-500 hover:bg-orange-600 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-bold rounded-xl transition-colors shrink-0"
+              >
+                {processing ? 'Creating...' : 'Create Order'}
+              </button>
             </div>
 
           </form>

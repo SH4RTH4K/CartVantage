@@ -38,12 +38,46 @@ class ContactMessage extends Model
         }
     }
 
+    public function markUnread(): void
+    {
+        $this->update([
+            'status'  => self::STATUS_NEW,
+            'read_at' => null,
+        ]);
+    }
+
     public function archive(): void
     {
         $this->update([
             'status'  => self::STATUS_ARCHIVED,
             'read_at' => $this->read_at ?? now(),
         ]);
+    }
+
+    public function unarchive(): void
+    {
+        if ($this->status === self::STATUS_ARCHIVED) {
+            $this->update([
+                'status'  => self::STATUS_READ,
+                'read_at' => $this->read_at ?? now(),
+            ]);
+        }
+    }
+
+    public function messagePreview(): string
+    {
+        $message = $this->values->firstWhere('field_key', 'message');
+        $preview = trim((string) ($message?->value ?? ''));
+        if ($preview !== '') {
+            return \Illuminate\Support\Str::limit($preview, 90);
+        }
+
+        return '';
+    }
+
+    public function attachmentCount(): int
+    {
+        return $this->values->filter(fn (ContactMessageValue $val) => $val->isFile())->count();
     }
 
     public function displaySubject(): string

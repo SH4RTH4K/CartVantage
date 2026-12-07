@@ -173,6 +173,7 @@ class QuickOrderController extends Controller
         }
 
         // Emails & Conversions API
+        \App\Models\AbandonedCheckout::markRecoveredForOrder($request->session()->getId(), $order->customer_phone);
         $order->load('items');
         try {
             $this->metaConversions->sendPurchase($order, $request);

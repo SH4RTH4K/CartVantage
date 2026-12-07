@@ -422,15 +422,6 @@ export default function Settings({ settings, templateStatus = {} }) {
     fog_phone_cooldown_minutes:       settings.fog_phone_cooldown_minutes       || '0',
     fog_max_orders_per_phone:         settings.fog_max_orders_per_phone         || '0',
 
-    // Popup Notification
-    popup_enabled:        settings.popup_enabled        === '1',
-    popup_text:           settings.popup_text           || '',
-    popup_link:           settings.popup_link           || '',
-    popup_btn_label:      settings.popup_btn_label      || 'Shop Now',
-    popup_delay_seconds:  settings.popup_delay_seconds  || '3',
-    popup_image_file:     null,
-    popup_remove_image:   false,
-
     // Storefront Template
     storefront_template: settings.storefront_template || 'template-2',
     template_1_navbar_menu: settings.template_1_navbar_menu || 'coza',

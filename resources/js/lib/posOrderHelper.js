@@ -100,7 +100,10 @@ export function lineStockLimit(product, variantLabel) {
 }
 
 export function addProductToCart(cartItems, product) {
-  const defaultVariant = Array.isArray(product.variants) && product.variants.length > 0 ? product.variants[0] : null;
+  const variants = Array.isArray(product.variants) ? product.variants : [];
+  const defaultVariant = variants.length > 0
+    ? (variants.find(v => lineStockLimit(product, v.label) > 0) || variants[0])
+    : null;
   const variantLabel = defaultVariant ? defaultVariant.label : null;
   const maxQty = lineStockLimit(product, variantLabel);
 

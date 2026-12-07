@@ -319,7 +319,7 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
 
   const isWhatsappEnabled = settings.product_page_whatsapp_enabled !== false;
   const whatsappText = settings.product_page_whatsapp_text || 'WhatsApp Order';
-  const configuredWhatsappNumber = settings.whatsapp_number || settings.product_page_whatsapp_number || '';
+  const configuredWhatsappNumber = settings.product_page_whatsapp_number || settings.whatsapp_number || '';
   const whatsappDigits = whatsappNumber(configuredWhatsappNumber);
   const whatsappBgColor = settings.product_page_whatsapp_bg_color || '#25D366';
   const whatsappTextColor = settings.product_page_whatsapp_text_color || '#ffffff';

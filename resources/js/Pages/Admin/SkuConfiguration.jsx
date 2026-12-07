@@ -54,9 +54,20 @@ function scopeLabel(value) {
     if (value === 'future') return 'New products only';
     return String(value)
         .replaceAll(':', ' · ')
+        .replace('unmanaged', 'Missing / unmanaged SKUs')
         .replace('missing', 'Missing SKUs')
         .replace('all', 'All products')
+        .replace('filtered', 'Filtered')
         .replace('cat-', 'Category #');
+}
+
+function formatSummary(cfg) {
+    if (!cfg || !Array.isArray(cfg.components)) return '—';
+    const parts = cfg.components.join(cfg.separator ?? '-') || '—';
+    const meta = [];
+    if (cfg.case) meta.push(cfg.case === 'lower' ? 'lower' : 'UPPER');
+    if (cfg.sequence_padding) meta.push(`${cfg.sequence_padding}d seq`);
+    return meta.length ? `${parts} (${meta.join(', ')})` : parts;
 }
 
 function dateLabel(value) {
@@ -74,7 +85,7 @@ function Field({ label, children, help }) {
     );
 }
 
-function KpiCard({ label, value, hint, accent = 'text-gray-900', onClick }) {
+function KpiCard({ label, value, hint, accent = 'text-gray-900', onClick, href }) {
     const body = (
         <>
             <p className="text-xs font-semibold uppercase tracking-wide text-gray-400">{label}</p>
@@ -95,6 +106,17 @@ function KpiCard({ label, value, hint, accent = 'text-gray-900', onClick }) {
         );
     }
 
+    if (href) {
+        return (
+            <Link
+                href={href}
+                className="block rounded-2xl border border-gray-200 bg-white p-4 text-left shadow-sm transition hover:border-orange-300 hover:bg-orange-50/40"
+            >
+                {body}
+            </Link>
+        );
+    }
+
     return <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">{body}</div>;
 }
 
@@ -108,6 +130,7 @@ export default function SkuConfiguration({
     canEdit = true,
     canExecute = true,
     canViewCategories = true,
+    canViewProducts = true,
 }) {
     const { errors = {} } = usePage().props;
     const [data, setData] = useState(() => normalizedConfig(config));
@@ -136,6 +159,7 @@ export default function SkuConfiguration({
     const [historySearch, setHistorySearch] = useState(filters?.hq || '');
     const [historyAction, setHistoryAction] = useState(filters?.haction || 'all');
     const [historyScope, setHistoryScope] = useState(filters?.hscope || 'all');
+    const [historyDate, setHistoryDate] = useState(filters?.hdate || 'all');
     const [runModal, setRunModal] = useState(null);
     const [runSearch, setRunSearch] = useState('');
     const [runBusy, setRunBusy] = useState(false);
@@ -183,7 +207,7 @@ export default function SkuConfiguration({
     };
 
     const change = (key, value) => {
-        if (!canEdit && !canExecute) return;
+        if (!canEdit) return;
         invalidatePreview();
         setData(current => ({ ...current, [key]: value }));
     };
@@ -204,7 +228,8 @@ export default function SkuConfiguration({
 
     const categoryRows = useMemo(() => {
         const categoryMap = new Map(categories.map(category => [String(category.id), category]));
-        return categories.map(category => {
+        const codeCounts = new Map();
+        const prelim = categories.map(category => {
             let depth = 0;
             let parent = categoryMap.get(String(category.parent_id));
             const visited = new Set([String(category.id)]);
@@ -217,6 +242,10 @@ export default function SkuConfiguration({
             }
             const requiredForLevel = depth < 3 && data.components.includes(levelComponents[depth]);
             const assignedCode = String(data.category_codes[category.id] || '').trim();
+            if (assignedCode !== '') {
+                const upperCode = assignedCode.toUpperCase();
+                codeCounts.set(upperCode, (codeCounts.get(upperCode) || 0) + 1);
+            }
             return {
                 ...category,
                 depth,
@@ -227,9 +256,14 @@ export default function SkuConfiguration({
                 isMissingRequired: requiredForLevel && assignedCode === '',
             };
         });
+        return prelim.map(row => ({
+            ...row,
+            isDuplicateCode: row.hasCode && (codeCounts.get(row.assignedCode.toUpperCase()) || 0) > 1,
+        }));
     }, [categories, data.components, data.category_codes]);
 
     const missingCodes = useMemo(() => categoryRows.filter(category => category.isMissingRequired).length, [categoryRows]);
+    const duplicateCodes = useMemo(() => categoryRows.filter(category => category.isDuplicateCode).length, [categoryRows]);
 
     const example = data.components.map(key => {
         if (key === 'static_prefix' || key === 'suffix') return data[key];
@@ -252,14 +286,16 @@ export default function SkuConfiguration({
     const hasSelectedComponent = data.components.length > 0;
 
     const visibleCategories = useMemo(() => {
-        const needle = categorySearch.toLowerCase().trim();
+        const tokens = categorySearch.toLowerCase().trim().split(/\s+/).filter(Boolean);
         return categoryRows.filter(category => {
             if (categoryLevel !== 'all' && category.depth !== Number(categoryLevel)) return false;
             if (categoryStatus === 'missing' && !category.isMissingRequired) return false;
             if (categoryStatus === 'assigned' && !category.hasCode) return false;
             if (categoryStatus === 'unused' && category.requiredForLevel) return false;
-            if (!needle) return true;
-            return `${category.pathLabel} ${category.assignedCode}`.toLowerCase().includes(needle);
+            if (categoryStatus === 'duplicate' && !category.isDuplicateCode) return false;
+            if (!tokens.length) return true;
+            const haystack = `${category.pathLabel} ${category.assignedCode} ${category.id}`.toLowerCase();
+            return tokens.every(token => haystack.includes(token));
         });
     }, [categoryRows, categoryLevel, categoryStatus, categorySearch]);
 
@@ -325,6 +361,7 @@ export default function SkuConfiguration({
             hq: (overrides.hq ?? historySearch).trim(),
             haction: overrides.haction ?? historyAction,
             hscope: overrides.hscope ?? historyScope,
+            hdate: overrides.hdate ?? historyDate,
             cq: categorySearch.trim(),
             clevel: categoryLevel,
             cstatus: categoryStatus,
@@ -342,6 +379,7 @@ export default function SkuConfiguration({
         setHistorySearch('');
         setHistoryAction('all');
         setHistoryScope('all');
+        setHistoryDate('all');
         if (typeof router?.get === 'function') {
             router.get('/admin/sku-configuration', { tab: 'history' }, { preserveState: true, preserveScroll: true });
         }
@@ -436,14 +474,26 @@ export default function SkuConfiguration({
                     </div>
                 )}
 
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-                    <KpiCard label="Total Products" value={totals.products || 0} hint={`${Number(totals.manual || 0).toLocaleString()} manual · ${Number(totals.dropshipping || 0).toLocaleString()} dropship`} />
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                    <KpiCard
+                        label="Total Products"
+                        value={totals.products || 0}
+                        hint={`${Number(totals.manual || 0).toLocaleString()} manual · ${Number(totals.dropshipping || 0).toLocaleString()} dropship`}
+                        href={canViewProducts ? '/admin/products' : undefined}
+                    />
                     <KpiCard
                         label="Missing SKUs"
                         value={totals.missing || 0}
                         accent={(totals.missing || 0) > 0 ? 'text-amber-600' : 'text-emerald-600'}
                         hint={canExecute && (totals.missing || 0) > 0 ? 'Review & assign →' : 'Catalog coverage'}
                         onClick={canExecute ? () => { setScope('missing'); switchTab('existing'); } : undefined}
+                    />
+                    <KpiCard
+                        label="Unmanaged SKUs"
+                        value={totals.unmanaged ?? totals.missing ?? 0}
+                        accent={(totals.unmanaged || 0) > 0 ? 'text-amber-600' : 'text-emerald-600'}
+                        hint={canExecute && (totals.unmanaged || 0) > 0 ? 'Standardize SKUs →' : 'Custom or missing'}
+                        onClick={canExecute ? () => { setScope('unmanaged'); switchTab('existing'); } : undefined}
                     />
                     <KpiCard label="SKU-Managed" value={totals.managed || 0} hint="Auto-generated / standardized" />
                     <KpiCard
@@ -456,15 +506,15 @@ export default function SkuConfiguration({
                     <KpiCard label="Next Sequence" value={next_sequence} hint="Monotonic store counter" />
                 </div>
 
-                <div className="overflow-x-auto border-b border-gray-200">
-                    <nav className="flex min-w-max gap-1" aria-label="SKU configuration sections">
+                <div className="border-b border-gray-200 pb-2 sm:pb-0">
+                    <nav className="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap sm:gap-1" aria-label="SKU configuration sections">
                         {navTabs.map(([key, label]) => (
                             <button
                                 key={key}
                                 type="button"
                                 onClick={() => switchTab(key)}
                                 aria-current={tab === key ? 'page' : undefined}
-                                className={`border-b-2 px-4 py-3 text-sm font-semibold transition ${tab === key ? 'border-orange-500 text-orange-700' : 'border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-900'}`}
+                                className={`rounded-xl border px-3 py-2.5 text-center text-xs font-semibold transition sm:rounded-none sm:border-0 sm:border-b-2 sm:px-4 sm:py-3 sm:text-sm ${tab === key ? 'border-orange-500 bg-orange-50/70 text-orange-700 sm:bg-transparent' : 'border-gray-200 text-gray-600 hover:bg-gray-50 hover:text-gray-900 sm:border-transparent sm:text-gray-500 sm:hover:border-gray-300 sm:hover:bg-transparent'}`}
                             >
                                 {label}
                             </button>
@@ -721,19 +771,53 @@ export default function SkuConfiguration({
                                             <option value="all">All statuses</option>
                                             <option value="missing">Missing required code ({missingCodes})</option>
                                             <option value="assigned">Code assigned</option>
+                                            <option value="duplicate">Duplicate code ({duplicateCodes})</option>
                                             <option value="unused">Not used in format</option>
                                         </select>
                                     </Field>
                                 </div>
-                                <p className={`mt-4 rounded-xl p-3 text-sm leading-6 ${missingCodes ? 'bg-amber-50 text-amber-900' : 'bg-gray-50 text-gray-600'}`}>
+                                {(categorySearch.trim() || categoryLevel !== 'all' || categoryStatus !== 'all') && (
+                                    <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+                                        {categorySearch.trim() && (
+                                            <button
+                                                type="button"
+                                                onClick={() => { setCategorySearch(''); syncUrlQuery({ tab: 'prefixes', cq: '' }); }}
+                                                className="inline-flex items-center gap-1.5 rounded-full bg-orange-50 px-3 py-1 font-medium text-orange-800 ring-1 ring-orange-200 hover:bg-orange-100"
+                                            >
+                                                Search: &ldquo;{categorySearch.trim()}&rdquo; <span aria-hidden="true">×</span>
+                                            </button>
+                                        )}
+                                        {categoryLevel !== 'all' && (
+                                            <button
+                                                type="button"
+                                                onClick={() => { setCategoryLevel('all'); syncUrlQuery({ tab: 'prefixes', clevel: 'all' }); }}
+                                                className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 font-medium text-slate-700 hover:bg-slate-200"
+                                            >
+                                                Level: {levelLabels[Number(categoryLevel)]} <span aria-hidden="true">×</span>
+                                            </button>
+                                        )}
+                                        {categoryStatus !== 'all' && (
+                                            <button
+                                                type="button"
+                                                onClick={() => { setCategoryStatus('all'); syncUrlQuery({ tab: 'prefixes', cstatus: 'all' }); }}
+                                                className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 font-medium text-slate-700 hover:bg-slate-200"
+                                            >
+                                                Status: {humanize(categoryStatus)} <span aria-hidden="true">×</span>
+                                            </button>
+                                        )}
+                                    </div>
+                                )}
+                                <p className={`mt-4 rounded-xl p-3 text-sm leading-6 ${missingCodes || duplicateCodes ? 'bg-amber-50 text-amber-900' : 'bg-gray-50 text-gray-600'}`}>
                                     {missingCodes
                                         ? `${missingCodes} categories have no code for an enabled SKU component. Products using those categories cannot receive a generated SKU until the code is set.`
-                                        : 'Codes are required only for hierarchy levels enabled in your SKU format. A missing required level or code blocks generation for that product.'}
+                                        : duplicateCodes
+                                            ? `${duplicateCodes} categories share a duplicate prefix. Make prefixes distinct unless every SKU also contains a unique sequence or local ID.`
+                                            : 'Codes are required only for hierarchy levels enabled in your SKU format. A missing required level or code blocks generation for that product.'}
                                 </p>
                             </div>
 
                             <div className="max-h-[560px] overflow-y-auto border-t border-gray-100">
-                                <div className="sticky top-0 z-10 hidden bg-gray-50 px-6 py-3 text-xs font-semibold uppercase tracking-wide text-gray-400 sm:grid sm:grid-cols-[minmax(0,1fr)_140px_130px_210px] sm:gap-4">
+                                <div className="sticky top-0 z-10 hidden bg-gray-50 px-6 py-3 text-xs font-semibold uppercase tracking-wide text-gray-400 lg:grid lg:grid-cols-[minmax(0,1fr)_120px_130px_190px] lg:gap-4">
                                     <span>Category hierarchy</span>
                                     <span>Level</span>
                                     <span>Status</span>
@@ -743,22 +827,33 @@ export default function SkuConfiguration({
                                     {visibleCategories.map(category => (
                                         <div
                                             key={category.id}
-                                            className="flex flex-col gap-3 px-5 py-4 sm:grid sm:grid-cols-[minmax(0,1fr)_140px_130px_210px] sm:items-center sm:gap-4 sm:px-6"
+                                            className="flex flex-col gap-3 px-5 py-4 lg:grid lg:grid-cols-[minmax(0,1fr)_120px_130px_190px] lg:items-center lg:gap-4 lg:px-6"
                                         >
                                             <div className="min-w-0">
                                                 <div className="flex flex-wrap items-center gap-2">
                                                     <p className="font-semibold text-gray-800">{category.name}</p>
                                                     {typeof category.products_count === 'number' && (
-                                                        <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-600">
-                                                            {category.products_count.toLocaleString()} {category.products_count === 1 ? 'product' : 'products'}
-                                                        </span>
+                                                        canViewProducts ? (
+                                                            <Link
+                                                                href={`/admin/products?category=${category.id}&category_scope=direct`}
+                                                                className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-700 transition hover:bg-orange-50 hover:text-orange-700"
+                                                            >
+                                                                {category.products_count.toLocaleString()} {category.products_count === 1 ? 'product' : 'products'} →
+                                                            </Link>
+                                                        ) : (
+                                                            <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-600">
+                                                                {category.products_count.toLocaleString()} {category.products_count === 1 ? 'product' : 'products'}
+                                                            </span>
+                                                        )
                                                     )}
                                                 </div>
                                                 <p className="mt-1 break-words text-xs leading-5 text-gray-500">{category.pathLabel}</p>
-                                                <div className="mt-1.5 flex flex-wrap items-center gap-2 sm:hidden">
+                                                <div className="mt-1.5 flex flex-wrap items-center gap-2 lg:hidden">
                                                     <span className="text-xs text-gray-400">{levelLabels[category.depth] || 'Nested category'}</span>
                                                     {category.isMissingRequired ? (
                                                         <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700">Required</span>
+                                                    ) : category.isDuplicateCode ? (
+                                                        <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700">Duplicate</span>
                                                     ) : category.hasCode ? (
                                                         <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">Set</span>
                                                     ) : (
@@ -766,12 +861,14 @@ export default function SkuConfiguration({
                                                     )}
                                                 </div>
                                             </div>
-                                            <div className="hidden text-sm text-gray-500 sm:block">
+                                            <div className="hidden text-sm text-gray-500 lg:block">
                                                 {levelLabels[category.depth] || 'Nested category'}
                                             </div>
-                                            <div className="hidden sm:block">
+                                            <div className="hidden lg:block">
                                                 {category.isMissingRequired ? (
                                                     <span className="inline-flex rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700">Required</span>
+                                                ) : category.isDuplicateCode ? (
+                                                    <span className="inline-flex rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700">Duplicate</span>
                                                 ) : category.hasCode ? (
                                                     <span className="inline-flex rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">Set</span>
                                                 ) : (
@@ -839,6 +936,7 @@ export default function SkuConfiguration({
                                             onChange={event => { invalidatePreview(); setScope(event.target.value); }}
                                         >
                                             <option value="missing">Only products missing a SKU ({Number(totals.missing || 0).toLocaleString()})</option>
+                                            <option value="unmanaged">Missing or unmanaged SKUs ({Number(totals.unmanaged ?? totals.missing ?? 0).toLocaleString()})</option>
                                             <option value="all">All existing products ({Number(totals.products || 0).toLocaleString()})</option>
                                         </select>
                                     </Field>
@@ -886,7 +984,7 @@ export default function SkuConfiguration({
                                         <p className="mt-1 break-all font-mono text-lg font-semibold text-gray-900">{formattedExample || 'No components selected'}</p>
                                     </div>
                                     <button type="button" onClick={() => switchTab('format')} className="text-xs font-semibold text-orange-600 hover:text-orange-700">
-                                        Edit format →
+                                        {canEdit ? 'Edit format →' : 'View format →'}
                                     </button>
                                 </div>
                                 <button
@@ -904,7 +1002,14 @@ export default function SkuConfiguration({
                                 <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm" aria-live="polite">
                                     <div className="p-5 sm:p-6">
                                         <div className="flex flex-wrap items-center justify-between gap-3">
-                                            <h2 className="text-lg font-bold text-gray-900">Review SKU changes</h2>
+                                            <div>
+                                                <h2 className="text-lg font-bold text-gray-900">Review SKU changes</h2>
+                                                {preview.samples?.length > 0 && preview.changed_count > preview.samples.length && (
+                                                    <p className="mt-0.5 text-xs text-gray-500">
+                                                        Showing first {preview.samples.length} of {Number(preview.changed_count || 0).toLocaleString()} proposed changes
+                                                    </p>
+                                                )}
+                                            </div>
                                             {(preview.samples?.length > 0 || preview.errors?.length > 0) && (
                                                 <input
                                                     type="search"
@@ -935,7 +1040,14 @@ export default function SkuConfiguration({
                                                 <ul className="mt-2 max-h-64 list-inside list-disc space-y-2 overflow-y-auto">
                                                     {filteredErrors.map((error, index) => (
                                                         <li key={`${error.id}-${index}`}>
-                                                            <span className="font-semibold">{error.name || `Product #${error.id}`}:</span> {error.message}
+                                                            {canViewProducts && error.id ? (
+                                                                <Link href={`/admin/products/${error.id}/edit`} className="font-semibold underline underline-offset-2 hover:text-red-900">
+                                                                    {error.name || `Product #${error.id}`}:
+                                                                </Link>
+                                                            ) : (
+                                                                <span className="font-semibold">{error.name || `Product #${error.id}`}:</span>
+                                                            )}{' '}
+                                                            {error.message}
                                                         </li>
                                                     ))}
                                                 </ul>
@@ -951,7 +1063,13 @@ export default function SkuConfiguration({
                                             <div className="divide-y divide-gray-100 border-t border-gray-100 md:hidden">
                                                 {filteredSamples.map(sample => (
                                                     <div key={sample.id} className="space-y-2 p-4 text-sm">
-                                                        <p className="font-semibold text-gray-800">{sample.name}</p>
+                                                        {canViewProducts ? (
+                                                            <Link href={`/admin/products/${sample.id}/edit`} className="font-semibold text-gray-800 hover:text-orange-600">
+                                                                {sample.name}
+                                                            </Link>
+                                                        ) : (
+                                                            <p className="font-semibold text-gray-800">{sample.name}</p>
+                                                        )}
                                                         <p className="text-xs text-gray-400">Local ID: {sample.id}</p>
                                                         <div className="grid grid-cols-2 gap-2 rounded-xl bg-gray-50 p-3">
                                                             <div>
@@ -979,7 +1097,13 @@ export default function SkuConfiguration({
                                                         {filteredSamples.map(sample => (
                                                             <tr key={sample.id}>
                                                                 <td className="max-w-xs px-6 py-4 font-medium text-gray-800">
-                                                                    {sample.name}
+                                                                    {canViewProducts ? (
+                                                                        <Link href={`/admin/products/${sample.id}/edit`} className="hover:text-orange-600">
+                                                                            {sample.name}
+                                                                        </Link>
+                                                                    ) : (
+                                                                        sample.name
+                                                                    )}
                                                                     <span className="mt-1 block text-xs font-normal text-gray-400">Local ID: {sample.id}</span>
                                                                 </td>
                                                                 <td className="break-all px-6 py-4 font-mono text-gray-500">{sample.old_sku || 'Missing'}</td>
@@ -1037,9 +1161,10 @@ export default function SkuConfiguration({
                                     )}
                                 </div>
 
-                                <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_auto]">
+                                <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-[1.3fr_1fr_1fr_1fr_auto]">
                                     <input
                                         type="search"
+                                        aria-label="Search SKU history"
                                         className={control}
                                         value={historySearch}
                                         onChange={event => setHistorySearch(event.target.value)}
@@ -1049,9 +1174,10 @@ export default function SkuConfiguration({
                                                 applyHistoryFilters();
                                             }
                                         }}
-                                        placeholder="Actor, #run ID, product, or old/new SKU…"
+                                        placeholder="Actor, #run ID, product, category, or SKU…"
                                     />
                                     <select
+                                        aria-label="History action"
                                         className={control}
                                         value={historyAction}
                                         onChange={event => {
@@ -1065,6 +1191,7 @@ export default function SkuConfiguration({
                                         <option value="existing_updated">Existing updated</option>
                                     </select>
                                     <select
+                                        aria-label="History scope"
                                         className={control}
                                         value={historyScope}
                                         onChange={event => {
@@ -1076,17 +1203,35 @@ export default function SkuConfiguration({
                                         <option value="all">All scopes</option>
                                         <option value="future">New products only</option>
                                         <option value="missing">Missing SKUs</option>
+                                        <option value="unmanaged">Unmanaged SKUs</option>
                                         <option value="all_products">All existing products</option>
+                                        <option value="filtered">Category / search targeted</option>
                                     </select>
-                                    <div className="mt-1.5 flex gap-2">
+                                    <select
+                                        aria-label="History date range"
+                                        className={control}
+                                        value={historyDate}
+                                        onChange={event => {
+                                            const value = event.target.value;
+                                            setHistoryDate(value);
+                                            applyHistoryFilters({ hdate: value, page: 1 });
+                                        }}
+                                    >
+                                        <option value="all">Any date</option>
+                                        <option value="today">Today</option>
+                                        <option value="7d">Last 7 days</option>
+                                        <option value="30d">Last 30 days</option>
+                                        <option value="older_30d">Older than 30 days</option>
+                                    </select>
+                                    <div className="mt-1.5 flex gap-2 sm:col-span-2 lg:col-span-1">
                                         <button
                                             type="button"
                                             onClick={() => applyHistoryFilters({ page: 1 })}
-                                            className={`${button} flex-1 bg-gray-900 text-white hover:bg-gray-700 sm:flex-none`}
+                                            className={`${button} flex-1 bg-gray-900 text-white hover:bg-gray-700 lg:flex-none`}
                                         >
                                             Filter
                                         </button>
-                                        {(historySearch || historyAction !== 'all' || historyScope !== 'all') && (
+                                        {(historySearch || historyAction !== 'all' || historyScope !== 'all' || historyDate !== 'all') && (
                                             <button
                                                 type="button"
                                                 onClick={resetHistoryFilters}
@@ -1097,6 +1242,46 @@ export default function SkuConfiguration({
                                         )}
                                     </div>
                                 </div>
+                                {(historySearch.trim() || historyAction !== 'all' || historyScope !== 'all' || historyDate !== 'all') && (
+                                    <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+                                        {historySearch.trim() && (
+                                            <button
+                                                type="button"
+                                                onClick={() => { setHistorySearch(''); applyHistoryFilters({ hq: '', page: 1 }); }}
+                                                className="inline-flex items-center gap-1.5 rounded-full bg-orange-50 px-3 py-1 font-medium text-orange-800 ring-1 ring-orange-200 hover:bg-orange-100"
+                                            >
+                                                Query: &ldquo;{historySearch.trim()}&rdquo; <span aria-hidden="true">×</span>
+                                            </button>
+                                        )}
+                                        {historyAction !== 'all' && (
+                                            <button
+                                                type="button"
+                                                onClick={() => { setHistoryAction('all'); applyHistoryFilters({ haction: 'all', page: 1 }); }}
+                                                className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 font-medium text-slate-700 hover:bg-slate-200"
+                                            >
+                                                Action: {humanize(historyAction)} <span aria-hidden="true">×</span>
+                                            </button>
+                                        )}
+                                        {historyScope !== 'all' && (
+                                            <button
+                                                type="button"
+                                                onClick={() => { setHistoryScope('all'); applyHistoryFilters({ hscope: 'all', page: 1 }); }}
+                                                className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 font-medium text-slate-700 hover:bg-slate-200"
+                                            >
+                                                Scope: {humanize(historyScope)} <span aria-hidden="true">×</span>
+                                            </button>
+                                        )}
+                                        {historyDate !== 'all' && (
+                                            <button
+                                                type="button"
+                                                onClick={() => { setHistoryDate('all'); applyHistoryFilters({ hdate: 'all', page: 1 }); }}
+                                                className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 font-medium text-slate-700 hover:bg-slate-200"
+                                            >
+                                                Date: {historyDate === 'today' ? 'Today' : historyDate === '7d' ? 'Last 7 days' : historyDate === '30d' ? 'Last 30 days' : 'Older than 30 days'} <span aria-hidden="true">×</span>
+                                            </button>
+                                        )}
+                                    </div>
+                                )}
                             </div>
 
                             {runError && <p role="alert" className="mx-5 mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-700 sm:mx-6">{runError}</p>}
@@ -1209,6 +1394,33 @@ export default function SkuConfiguration({
                             )}
                         </section>
                     )}
+                    {canEdit && isDirty && (tab === 'format' || tab === 'prefixes') && (
+                        <div className="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-white/95 px-4 py-3 shadow-lg backdrop-blur">
+                            <div className="text-xs sm:text-sm">
+                                <span className="font-semibold text-amber-900">Unsaved configuration changes</span>
+                                <span className="hidden text-gray-500 sm:inline"> · Saving updates future products only.</span>
+                            </div>
+                            <div className="flex w-full gap-2 sm:w-auto">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setData(normalizedConfig(config));
+                                        invalidatePreview();
+                                    }}
+                                    className={`${button} flex-1 border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 sm:flex-none`}
+                                >
+                                    Discard
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={saving || applying || !hasSelectedComponent}
+                                    className={`${button} flex-1 bg-orange-500 text-white hover:bg-orange-600 sm:flex-none`}
+                                >
+                                    {saving ? 'Saving…' : 'Save changes'}
+                                </button>
+                            </div>
+                        </div>
+                    )}
                 </form>
             </div>
 
@@ -1239,20 +1451,20 @@ export default function SkuConfiguration({
                                 <div className="grid gap-3 sm:grid-cols-2">
                                     <div className="rounded-xl bg-gray-50 p-3 text-xs">
                                         <p className="font-semibold text-gray-500">Previous format</p>
-                                        <p className="mt-1 font-mono text-gray-700">
-                                            {(runModal.run.config_before?.components || []).join(runModal.run.config_before?.separator ?? '-') || '—'}
+                                        <p className="mt-1 break-all font-mono text-gray-700">
+                                            {formatSummary(runModal.run.config_before)}
                                         </p>
                                     </div>
                                     <div className="rounded-xl bg-orange-50/70 p-3 text-xs">
                                         <p className="font-semibold text-orange-700">Saved format</p>
-                                        <p className="mt-1 font-mono text-gray-900">
-                                            {(runModal.run.config_after?.components || []).join(runModal.run.config_after?.separator ?? '-') || '—'}
+                                        <p className="mt-1 break-all font-mono text-gray-900">
+                                            {formatSummary(runModal.run.config_after)}
                                         </p>
                                     </div>
                                 </div>
                             )}
 
-                            <div className="flex gap-2">
+                            <div className="flex flex-wrap gap-2">
                                 <input
                                     type="search"
                                     value={runSearch}
@@ -1263,8 +1475,8 @@ export default function SkuConfiguration({
                                             openRunDetails(runModal.run.id, runSearch, 1);
                                         }
                                     }}
-                                    placeholder="Search product or old/new SKU in this run…"
-                                    className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-orange-400"
+                                    placeholder="Search product, category, or old/new SKU…"
+                                    className="min-w-0 flex-1 rounded-xl border border-gray-200 px-3 py-2 text-sm outline-none focus:border-orange-400"
                                 />
                                 <button
                                     type="button"
@@ -1274,6 +1486,16 @@ export default function SkuConfiguration({
                                 >
                                     Search
                                 </button>
+                                {runSearch.trim() !== '' && (
+                                    <button
+                                        type="button"
+                                        disabled={runBusy}
+                                        onClick={() => { setRunSearch(''); openRunDetails(runModal.run.id, '', 1); }}
+                                        className="rounded-xl border border-gray-200 px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50"
+                                    >
+                                        Reset
+                                    </button>
+                                )}
                             </div>
 
                             {runModal.items?.length > 0 ? (
@@ -1281,8 +1503,16 @@ export default function SkuConfiguration({
                                     {runModal.items.map(item => (
                                         <div key={item.id} className="flex flex-col gap-2 p-3 text-xs sm:flex-row sm:items-center sm:justify-between">
                                             <div className="min-w-0">
-                                                <p className="truncate font-semibold text-gray-800">{item.product_name || `Product #${item.product_id}`}</p>
-                                                <p className="text-gray-400">Product ID: #{item.product_id}</p>
+                                                {canViewProducts && item.product_id ? (
+                                                    <Link href={`/admin/products/${item.product_id}/edit`} className="block truncate font-semibold text-gray-800 hover:text-orange-600">
+                                                        {item.product_name || `Product #${item.product_id}`}
+                                                    </Link>
+                                                ) : (
+                                                    <p className="truncate font-semibold text-gray-800">{item.product_name || `Product #${item.product_id}`}</p>
+                                                )}
+                                                <p className="text-gray-400">
+                                                    Product ID: #{item.product_id}{item.category_name ? ` · ${item.category_name}` : ''}
+                                                </p>
                                             </div>
                                             <div className="flex flex-wrap items-center gap-2 font-mono">
                                                 <span className="rounded bg-gray-100 px-2 py-0.5 text-gray-600">{item.old_sku || 'Missing'}</span>

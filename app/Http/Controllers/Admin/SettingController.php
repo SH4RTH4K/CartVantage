@@ -240,14 +240,6 @@ class SettingController extends Controller
                 'homepage_flash_sale_enabled' => ['nullable', 'boolean'],
                 'homepage_flash_sale_limit' => ['nullable', 'integer', 'min:1', 'max:48'],
                 'homepage_flash_sale_order' => ['nullable', 'in:manual,newest'],
-                // Popup Notification
-                'popup_enabled'        => ['nullable', 'boolean'],
-                'popup_text'           => ['nullable', 'string', 'max:400'],
-                'popup_link'           => ['nullable', 'url', 'max:255'],
-                'popup_btn_label'      => ['nullable', 'string', 'max:40'],
-                'popup_delay_seconds'  => ['nullable', 'integer', 'min:0', 'max:60'],
-                'popup_image_file'     => ['nullable', 'file', 'mimes:png,jpg,jpeg,webp,gif', 'max:2048'],
-                'popup_remove_image'   => ['nullable', 'boolean'],
             ],
             'theme' => [
                 'storefront_template' => ['required', 'in:template-1,template-2'],
@@ -436,7 +428,6 @@ class SettingController extends Controller
                 'home_deal_week_title', 'home_tabs_title', 'home_brands_label',
                 'home_view_more_label', 'default_cta_text',
                 'hero_fallback_badge', 'hero_fallback_title', 'hero_fallback_subtitle',
-                'popup_text', 'popup_link', 'popup_btn_label', 'popup_delay_seconds',
                 'homepage_category_sections_enabled', 'homepage_category_product_order',
                 'homepage_flash_sale_limit', 'homepage_flash_sale_order',
             ],
@@ -554,7 +545,6 @@ class SettingController extends Controller
         if ($section === 'homepage') {
             Setting::put('show_brands_marquee', $request->boolean('show_brands_marquee') ? '1' : '0');
             Setting::put('homepage_flash_sale_enabled', $request->boolean('homepage_flash_sale_enabled') ? '1' : '0');
-            Setting::put('popup_enabled', $request->boolean('popup_enabled') ? '1' : '0');
             foreach (['deal_ends_at'] as $dtKey) {
                 if ($request->filled($dtKey)) {
                     $raw = str_replace('T', ' ', (string) $request->input($dtKey));
@@ -564,17 +554,6 @@ class SettingController extends Controller
                     Setting::put($dtKey, $raw);
                 } elseif (array_key_exists($dtKey, $data)) {
                     Setting::put($dtKey, '');
-                }
-            }
-            // Popup image upload/remove
-            if ($request->boolean('popup_remove_image')) {
-                $this->deleteStored(Setting::get('popup_image'));
-                Setting::put('popup_image', '');
-            } elseif ($request->hasFile('popup_image_file')) {
-                $path = PublicUploader::storeFromRequest($request, 'popup_image_file', 'popups', 'webp');
-                if ($path) {
-                    $this->deleteStored(Setting::get('popup_image'));
-                    Setting::put('popup_image', $path);
                 }
             }
         }

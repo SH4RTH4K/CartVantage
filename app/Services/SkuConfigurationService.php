@@ -209,25 +209,46 @@ class SkuConfigurationService
         $this->persist($config, in_array('sequence', $config['components'], true) ? $sequence + 1 : $sequence);
     }
 
+    private function splitSearchTokens(?string $search): array
+    {
+        $normalized = trim((string) $search);
+        if ($normalized === '') {
+            return [];
+        }
+
+        return array_values(array_filter(preg_split('/\s+/u', $normalized) ?: [], fn (string $token): bool => $token !== ''));
+    }
+
+    private function escapeLike(string $value): string
+    {
+        return str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($value));
+    }
+
     private function plan(array $config, string $scope, string $source, ?int $categoryId = null, ?string $search = null): array
     {
         $categories = Category::all(['id', 'name', 'parent_id'])->keyBy('id')->all();
         $query = Product::query()->orderBy('id');
-        if ($scope === 'missing') $query->where(fn ($q) => $q->whereNull('sku')->orWhereRaw("TRIM(sku) = ''"));
+        if ($scope === 'missing') {
+            $query->where(fn ($q) => $q->whereNull('sku')->orWhereRaw("TRIM(sku) = ''"));
+        } elseif ($scope === 'unmanaged') {
+            $query->where(fn ($q) => $q->whereNull('sku')->orWhereRaw("TRIM(sku) = ''")->orWhere('sku_managed', false));
+        }
         if ($source !== 'all') $query->where('source_type', $source);
         if ($categoryId !== null) $query->whereIn('category_id', $this->descendantCategoryIds($categoryId, $categories));
         $normalizedSearch = trim((string) $search);
-        if ($normalizedSearch !== '') {
-            $like = '%'.addcslashes(mb_strtolower($normalizedSearch), '%_\\').'%';
-            $query->where(function ($q) use ($normalizedSearch, $like) {
-                if (preg_match('/^#?(\d+)$/', $normalizedSearch, $match)) {
-                    $q->where('id', (int) $match[1]);
+        foreach ($this->splitSearchTokens($normalizedSearch) as $token) {
+            $like = '%'.$this->escapeLike($token).'%';
+            $query->where(function ($q) use ($token, $like) {
+                if (preg_match('/^#?(\d+)$/', $token, $match)) {
+                    $q->where('id', (int) $match[1])
+                        ->orWhereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$like]);
                 } else {
-                    $q->whereRaw('LOWER(name) LIKE ?', [$like]);
+                    $q->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$like]);
                 }
-                $q->orWhereRaw('LOWER(sku) LIKE ?', [$like])
-                    ->orWhereHas('supplier', fn ($sq) => $sq->whereRaw('LOWER(supplier_code) LIKE ?', [$like])->orWhereRaw('LOWER(name) LIKE ?', [$like]))
-                    ->orWhereHas('supplierLinks.supplierProduct', fn ($spq) => $spq->whereRaw('LOWER(product_code) LIKE ?', [$like])->orWhereRaw('LOWER(supplier_product_id) LIKE ?', [$like]));
+                $q->orWhereRaw("LOWER(sku) LIKE ? ESCAPE '!'", [$like])
+                    ->orWhereHas('category', fn ($cq) => $cq->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$like]))
+                    ->orWhereHas('supplier', fn ($sq) => $sq->whereRaw("LOWER(supplier_code) LIKE ? ESCAPE '!'", [$like])->orWhereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$like]))
+                    ->orWhereHas('supplierLinks.supplierProduct', fn ($spq) => $spq->whereRaw("LOWER(product_code) LIKE ? ESCAPE '!'", [$like])->orWhereRaw("LOWER(supplier_product_id) LIKE ? ESCAPE '!'", [$like]));
             });
         }
         $products = $query->with('supplier', 'supplierLinks.supplierProduct.supplier')->get();

@@ -234,6 +234,7 @@ class CheckoutController extends Controller
 
         $this->cart->clear();
         $this->coupons->remove();
+        \App\Models\AbandonedCheckout::markRecoveredForOrder($request->session()->getId(), $order->customer_phone);
 
         // ─── Transactional emails (fire-and-forget; never interrupt redirect) ─
         $order->load('items');

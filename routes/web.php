@@ -220,13 +220,15 @@ Route::prefix('admin')->name('admin.')->group(function () {
 
         // Supplier management is a separate admin area. Dropshipping tools remain under Integrations.
         Route::get('suppliers', [SupplierController::class, 'index'])->middleware('permission:suppliers.view')->name('suppliers.index');
-        Route::get('suppliers/create', [SupplierController::class, 'create'])->middleware('permission:suppliers.manage')->name('suppliers.create');
-        Route::get('suppliers/report', [SupplierController::class, 'report'])->middleware('permission:suppliers.view')->name('suppliers.report');
-        Route::post('suppliers', [SupplierController::class, 'store'])->middleware('permission:suppliers.manage')->name('suppliers.store');
-        Route::get('suppliers/{supplier}/edit', [SupplierController::class, 'edit'])->middleware('permission:suppliers.manage')->name('suppliers.edit');
+        Route::get('suppliers/create', [SupplierController::class, 'create'])->middleware('permission:suppliers.add')->name('suppliers.create');
+        Route::get('suppliers/lookup', [SupplierController::class, 'lookup'])->name('suppliers.lookup');
+        Route::post('suppliers/bulk', [SupplierController::class, 'bulk'])->middleware('permission:suppliers.edit')->name('suppliers.bulk');
+        Route::get('suppliers/report', [SupplierController::class, 'report'])->middleware('permission:supplier_reports.view')->name('suppliers.report');
+        Route::post('suppliers', [SupplierController::class, 'store'])->middleware('permission:suppliers.add')->name('suppliers.store');
+        Route::get('suppliers/{supplier}/edit', [SupplierController::class, 'edit'])->middleware('permission:suppliers.edit')->name('suppliers.edit');
         Route::get('suppliers/{supplier}', [SupplierController::class, 'show'])->middleware('permission:suppliers.view')->name('suppliers.show');
-        Route::patch('suppliers/{supplier}', [SupplierController::class, 'update'])->middleware('permission:suppliers.manage')->name('suppliers.update');
-        Route::patch('suppliers/{supplier}/toggle', [SupplierController::class, 'toggle'])->middleware('permission:suppliers.manage')->name('suppliers.toggle');
+        Route::patch('suppliers/{supplier}', [SupplierController::class, 'update'])->middleware('permission:suppliers.edit')->name('suppliers.update');
+        Route::patch('suppliers/{supplier}/toggle', [SupplierController::class, 'toggle'])->middleware('permission:suppliers.edit')->name('suppliers.toggle');
 
         // Dropshipping integration (all supplier work is queued)
         Route::middleware(['dropshipping.enabled', 'permission:dropshipping.manage'])
@@ -290,12 +292,14 @@ Route::prefix('admin')->name('admin.')->group(function () {
 
         // Orders + verification workflow
         Route::get('orders', [AdminOrderController::class, 'index'])->middleware('permission:orders.view')->name('orders.index');
+        Route::get('orders/export', [AdminOrderController::class, 'export'])->name('orders.export');
         Route::get('orders/create', [AdminOrderController::class, 'create'])->name('orders.create');
         Route::get('orders/invoices/bulk', [AdminInvoiceController::class, 'bulk'])->name('orders.invoices.bulk');
         Route::get('orders/product-search', [AdminOrderController::class, 'productSearch'])->name('orders.productSearch');
         Route::get('orders/customer-lookup', [AdminOrderController::class, 'customerLookup'])->name('orders.customer-lookup');
         Route::post('orders', [AdminOrderController::class, 'store'])->name('orders.store');
         Route::post('orders/bulk', [AdminOrderController::class, 'bulk'])->name('orders.bulk');
+        Route::post('orders/courier-bulk-sync', [CourierController::class, 'bulkSyncStatus'])->name('orders.courier-bulk-sync');
         Route::post('orders/check-fraud', [AdminOrderController::class, 'checkFraud'])->name('orders.check-fraud');
         Route::get('orders/customer-history', [AdminOrderController::class, 'customerHistory'])->name('orders.customer-history');
         Route::get('orders/{order:id}', [AdminOrderController::class, 'show'])->name('orders.show');
@@ -304,14 +308,18 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::patch('orders/{order:id}', [AdminOrderController::class, 'update'])->name('orders.update');
         Route::post('orders/{order:id}/items', [AdminOrderController::class, 'addItems'])->name('orders.items.store');
         Route::post('orders/{order:id}/items/{item}/receive-stock', [OrderSourcingController::class, 'store'])
-            ->middleware(['permission:orders.manage', 'permission:products.create'])->name('orders.items.receive-stock');
+            ->name('orders.items.receive-stock');
         Route::patch('orders/{order:id}/items/{item}/discount', [AdminOrderController::class, 'updateItemDiscount'])->name('orders.items.discount');
 
         // Courier integration
         Route::post('orders/{order:id}/send-to-courier', [CourierController::class, 'sendToCourier'])->name('orders.send-to-courier');
+        Route::post('orders/{order:id}/sync-courier-status', [CourierController::class, 'syncStatus'])->name('orders.sync-courier-status');
 
         // Abandoned Checkouts
         Route::get('/abandoned-checkouts/notifications', [App\Http\Controllers\Admin\AbandonedCheckoutController::class, 'notifications'])->name('abandoned-checkouts.notifications');
+        Route::get('/abandoned-checkouts/export', [App\Http\Controllers\Admin\AbandonedCheckoutController::class, 'export'])->name('abandoned-checkouts.export');
+        Route::post('/abandoned-checkouts/bulk-recover', [App\Http\Controllers\Admin\AbandonedCheckoutController::class, 'bulkRecover'])->name('abandoned-checkouts.bulk-recover');
+        Route::post('/abandoned-checkouts/bulk-delete', [App\Http\Controllers\Admin\AbandonedCheckoutController::class, 'bulkDestroy'])->name('abandoned-checkouts.bulk-delete');
         Route::get('/abandoned-checkouts', [App\Http\Controllers\Admin\AbandonedCheckoutController::class, 'index'])->name('abandoned-checkouts.index');
         Route::delete('/abandoned-checkouts/{id}', [App\Http\Controllers\Admin\AbandonedCheckoutController::class, 'destroy'])->name('abandoned-checkouts.destroy');
         Route::patch('/abandoned-checkouts/{id}/recover', [App\Http\Controllers\Admin\AbandonedCheckoutController::class, 'recover'])->name('abandoned-checkouts.recover');
@@ -350,8 +358,10 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::patch('banners/bulk-position', [AdminBannerController::class, 'bulkPosition'])->name('banners.bulk-position');
         Route::delete('banners/bulk-delete', [AdminBannerController::class, 'bulkDelete'])->name('banners.bulk-delete');
         Route::resource('banners', AdminBannerController::class)->except('show');
+        Route::patch('features/{feature}/toggle', [AdminFeatureController::class, 'toggle'])->name('features.toggle');
         Route::post('features/bulk', [AdminFeatureController::class, 'bulk'])->name('features.bulk');
         Route::resource('features', AdminFeatureController::class)->except('show');
+        Route::patch('coupons/{coupon}/toggle', [AdminCouponController::class, 'toggle'])->name('coupons.toggle');
         Route::post('coupons/bulk', [AdminCouponController::class, 'bulk'])->name('coupons.bulk');
         Route::resource('coupons', AdminCouponController::class)->except('show');
 
@@ -362,7 +372,10 @@ Route::prefix('admin')->name('admin.')->group(function () {
         // Landing pages
         Route::get('landing-pages/designs/{design}/preview', [AdminLandingPageController::class, 'previewDesign'])->name('landing-pages.designs.preview');
         Route::patch('landing-pages/designs/{design}/toggle', [AdminLandingPageController::class, 'toggleDesign'])->name('landing-pages.designs.toggle');
+        Route::patch('landing-pages/bulk-status', [AdminLandingPageController::class, 'bulkStatus'])->name('landing-pages.bulk-status');
+        Route::delete('landing-pages/bulk-delete', [AdminLandingPageController::class, 'bulkDelete'])->name('landing-pages.bulk-delete');
         Route::patch('landing-pages/{landing_page}/toggle', [AdminLandingPageController::class, 'toggle'])->name('landing-pages.toggle');
+        Route::post('landing-pages/{landing_page}/duplicate', [AdminLandingPageController::class, 'duplicate'])->name('landing-pages.duplicate');
         Route::match(['put', 'post'], 'landing-pages/{landing_page}/sections/{section}', [AdminLandingPageController::class, 'updateSection'])->name('landing-pages.sections.update');
         Route::resource('landing-pages', AdminLandingPageController::class)->except('show');
 
@@ -386,8 +399,11 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::post('messages/bulk', [AdminContactMessageController::class, 'bulk'])->name('contact-messages.bulk');
         Route::get('messages/{contact_message}', [AdminContactMessageController::class, 'show'])->name('contact-messages.show');
         Route::post('messages/{contact_message}/read', [AdminContactMessageController::class, 'markRead'])->name('contact-messages.read');
+        Route::post('messages/{contact_message}/unread', [AdminContactMessageController::class, 'markUnread'])->name('contact-messages.unread');
         Route::post('messages/{contact_message}/archive', [AdminContactMessageController::class, 'archive'])->name('contact-messages.archive');
+        Route::post('messages/{contact_message}/unarchive', [AdminContactMessageController::class, 'unarchive'])->name('contact-messages.unarchive');
         Route::delete('messages/{contact_message}', [AdminContactMessageController::class, 'destroy'])->name('contact-messages.destroy');
+        Route::post('contact-fields/bulk', [AdminContactFormFieldController::class, 'bulk'])->name('contact-fields.bulk');
         Route::patch('contact-fields/{contact_field}/toggle', [AdminContactFormFieldController::class, 'toggle'])->name('contact-fields.toggle');
         Route::resource('contact-fields', AdminContactFormFieldController::class)->except('show');
 
@@ -396,10 +412,13 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::get('customers/{customer}/edit', [AdminCustomerController::class, 'edit'])->middleware('permission:customers.manage')->name('customers.edit');
         Route::put('customers/{customer}', [AdminCustomerController::class, 'update'])->middleware('permission:customers.manage')->name('customers.update');
         Route::patch('customers/{customer}/toggle', [AdminCustomerController::class, 'toggle'])->middleware('permission:customers.manage')->name('customers.toggle');
+        Route::post('customers/bulk', [AdminCustomerController::class, 'bulk'])->middleware('permission:customers.manage')->name('customers.bulk');
         Route::delete('customers/{customer}', [AdminCustomerController::class, 'destroy'])->middleware('permission:customers.manage')->name('customers.destroy');
         Route::get('customers/export', [AdminCustomerController::class, 'export'])->middleware('permission:customers.manage')->name('customers.export');
         Route::get('customers/profiles/{key}', [AdminCustomerController::class, 'profile'])->middleware('permission:customers.manage')->name('customers.profile');
         Route::post('customers/profiles/{key}/notes', [AdminCustomerController::class, 'note'])->middleware('permission:customers.manage')->name('customers.notes');
+        Route::post('customers/profiles/{key}/block-phone', [AdminCustomerController::class, 'blockPhone'])->middleware('permission:customers.manage')->name('customers.block-phone');
+        Route::delete('customers/profiles/{key}/unblock-phone', [AdminCustomerController::class, 'unblockPhone'])->middleware('permission:customers.manage')->name('customers.unblock-phone');
         Route::get('customers/{phone}', [AdminCustomerController::class, 'show'])->middleware('permission:customers.manage')->name('customers.show');
 
         // Product card button (text + action)

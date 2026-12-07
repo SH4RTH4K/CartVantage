@@ -219,7 +219,7 @@ class HandleInertiaRequests extends Middleware
 
                     'product_page_whatsapp_enabled'    => setting('product_page_whatsapp_enabled', '1') === '1',
                     'product_page_whatsapp_text'       => setting('product_page_whatsapp_text', 'WhatsApp Order'),
-                    'product_page_whatsapp_number'     => setting('whatsapp_number', setting('product_page_whatsapp_number', '')),
+                    'product_page_whatsapp_number'     => setting('product_page_whatsapp_number', '') ?: setting('whatsapp_number', ''),
                     'product_page_whatsapp_bg_color'   => setting('product_page_whatsapp_bg_color', '#25D366'),
                     'product_page_whatsapp_text_color' => setting('product_page_whatsapp_text_color', '#ffffff'),
 
@@ -280,6 +280,7 @@ class HandleInertiaRequests extends Middleware
                 'delay_seconds' => (int) setting('popup_delay_seconds', '3'),
                 'btn_label'     => setting('popup_btn_label', 'Shop Now'),
                 'frequency'     => setting('popup_frequency', 'once_per_session'),
+                'version'       => max(1, (int) setting('popup_version', '1')),
             ],
         ]);
     }

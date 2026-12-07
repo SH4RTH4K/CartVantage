@@ -7,28 +7,37 @@ export default function VisitorPopupModal({ popup }) {
   const [isOpen, setIsOpen] = useState(false);
   const [animating, setAnimating] = useState(false);
   const dialogRef = useRef(null);
-  const enabled = Boolean(popup && popup.enabled);
+
+  const hasImage = Boolean(popup?.image);
+  const hasTitle = Boolean(String(popup?.title || '').trim());
+  const hasText = Boolean(String(popup?.text || '').trim());
+  const hasButton = Boolean(String(popup?.btn_label || '').trim());
+  const hasAnyContent = hasImage || hasTitle || hasText || hasButton;
+  const enabled = Boolean(popup && popup.enabled && hasAnyContent);
+  const version = Math.max(1, parseInt(popup?.version ?? 1, 10) || 1);
+  const sessionKey = `cartvantage_popup_seen_v${version}`;
+  const timeKey = `cartvantage_popup_seen_time_v${version}`;
 
   useEffect(() => {
     if (!enabled) return undefined;
 
-    // Check frequency restriction
     const frequency = popup.frequency || 'once_per_session';
-    const sessionSeen = readBrowserStorage('sessionStorage', 'shopzy_popup_seen');
-    const localSeenTime = readBrowserStorage('localStorage', 'shopzy_popup_seen_time');
+    const sessionSeen = readBrowserStorage('sessionStorage', sessionKey)
+      || (version === 1 ? readBrowserStorage('sessionStorage', 'shopzy_popup_seen') : null);
+    const localSeenTime = readBrowserStorage('localStorage', timeKey)
+      || (version === 1 ? readBrowserStorage('localStorage', 'shopzy_popup_seen_time') : null);
 
     if (frequency === 'once_per_session' && sessionSeen === '1') {
-      return;
+      return undefined;
     }
 
     if (frequency === 'every_24h' && localSeenTime) {
       const hoursPassed = (Date.now() - parseInt(localSeenTime, 10)) / (1000 * 60 * 60);
       if (hoursPassed < 24) {
-        return;
+        return undefined;
       }
     }
 
-    // Set delay timer
     const delay = Math.max(0, parseInt(popup.delay_seconds ?? 3, 10)) * 1000;
     const timer = setTimeout(() => {
       setIsOpen(true);
@@ -36,7 +45,7 @@ export default function VisitorPopupModal({ popup }) {
     }, delay);
 
     return () => clearTimeout(timer);
-  }, [enabled, popup]);
+  }, [enabled, popup, sessionKey, timeKey, version]);
 
   const handleClose = () => {
     setAnimating(false);
@@ -44,21 +53,18 @@ export default function VisitorPopupModal({ popup }) {
       setIsOpen(false);
     }, 200);
 
-    // Record seen
-    writeBrowserStorage('sessionStorage', 'shopzy_popup_seen', '1');
-    writeBrowserStorage('localStorage', 'shopzy_popup_seen_time', Date.now());
+    writeBrowserStorage('sessionStorage', sessionKey, '1');
+    writeBrowserStorage('localStorage', timeKey, String(Date.now()));
   };
 
   useModalAccessibility({ open: enabled && isOpen, containerRef: dialogRef, onClose: handleClose });
 
   if (!enabled || !isOpen) return null;
 
-  const hasImage = !!popup.image;
-  const hasTitle = !!popup.title;
-  const hasText = !!popup.text;
-  const hasButton = !!popup.btn_label;
-  const destination = popup.link || '';
-  const isExternal = destination.startsWith('http');
+  const rawDestination = String(popup.link || '').trim();
+  const isSafeDestination = /^(?:https?:\/\/[^\s]+|\/[^\s]*)$/i.test(rawDestination);
+  const destination = isSafeDestination ? rawDestination : '';
+  const isExternal = /^https?:\/\//i.test(destination);
 
   return (
     <div
@@ -170,7 +176,6 @@ export default function VisitorPopupModal({ popup }) {
             Don&apos;t show again
           </button>
         </div>
-
       </div>
     </div>
   );

@@ -9,64 +9,163 @@ use App\Models\Product;
 use App\Support\LandingPageDesigns;
 use App\Support\PublicUploader;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class LandingPageController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
-        $pages = LandingPage::with('product')->latest()->paginate(20);
+        $search = trim((string) $request->query('q', ''));
+        $status = (string) $request->query('status', 'all');
+        $design = (string) $request->query('design', 'all');
+        $productStatus = (string) $request->query('product_status', 'all');
+        $sort = (string) $request->query('sort', 'newest');
+        $perPage = in_array((int) $request->query('per_page', 20), [20, 48, 100], true)
+            ? (int) $request->query('per_page', 20)
+            : 20;
 
-        return Inertia::render('Admin/LandingPages/Index', compact('pages'));
+        $query = LandingPage::query()->with([
+            'product:id,name,sku,regular_price,sale_price,is_published,stock_quantity,sourced_stock_quantity',
+        ]);
+
+        if ($search !== '') {
+            $tokens = preg_split('/\s+/', $search, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+            foreach ($tokens as $token) {
+                $like = '%' . $this->escapeLike($token) . '%';
+                $query->where(function ($sub) use ($token, $like) {
+                    $sub->whereRaw("LOWER(COALESCE(landing_pages.title, '')) LIKE ? ESCAPE '!'", [$like])
+                        ->orWhereRaw("LOWER(COALESCE(landing_pages.slug, '')) LIKE ? ESCAPE '!'", [$like])
+                        ->orWhereRaw("LOWER(COALESCE(landing_pages.design, '')) LIKE ? ESCAPE '!'", [$like])
+                        ->orWhereHas('product', function ($pq) use ($like) {
+                            $pq->whereRaw("LOWER(COALESCE(name, '')) LIKE ? ESCAPE '!'", [$like])
+                                ->orWhereRaw("LOWER(COALESCE(sku, '')) LIKE ? ESCAPE '!'", [$like]);
+                        });
+
+                    if (preg_match('/^#?(\d+)$/', $token, $m)) {
+                        $sub->orWhere('landing_pages.id', (int) $m[1]);
+                    }
+                });
+            }
+        }
+
+        if ($status === 'published') {
+            $query->where('is_active', true);
+        } elseif ($status === 'draft') {
+            $query->where('is_active', false);
+        } else {
+            $status = 'all';
+        }
+
+        if ($design !== 'all' && in_array($design, LandingPageDesigns::keys(), true)) {
+            $query->where('design', $design);
+        } else {
+            $design = 'all';
+        }
+
+        if ($productStatus === 'published') {
+            $query->whereHas('product', fn ($pq) => $pq->where('is_published', true));
+        } elseif ($productStatus === 'unpublished') {
+            $query->where(fn ($sub) => $sub
+                ->whereDoesntHave('product')
+                ->orWhereHas('product', fn ($pq) => $pq->where('is_published', false)));
+        } elseif ($productStatus === 'in_stock') {
+            $query->whereHas('product', fn ($pq) => $pq->whereRaw('(COALESCE(stock_quantity, 0) + COALESCE(sourced_stock_quantity, 0)) > 0'));
+        } elseif ($productStatus === 'out_of_stock') {
+            $query->where(fn ($sub) => $sub
+                ->whereDoesntHave('product')
+                ->orWhereHas('product', fn ($pq) => $pq->whereRaw('(COALESCE(stock_quantity, 0) + COALESCE(sourced_stock_quantity, 0)) <= 0')));
+        } else {
+            $productStatus = 'all';
+        }
+
+        match ($sort) {
+            'updated'   => $query->orderByDesc('updated_at')->orderByDesc('id'),
+            'title_asc' => $query->orderBy('title')->orderByDesc('id'),
+            'oldest'    => $query->orderBy('id'),
+            default     => $query->latest()->orderByDesc('id'),
+        };
+        if (! in_array($sort, ['newest', 'updated', 'title_asc', 'oldest'], true)) {
+            $sort = 'newest';
+        }
+
+        $pages = $query->paginate($perPage)->withQueryString()->through(function (LandingPage $page) {
+            return array_merge($page->toArray(), [
+                'design_label' => $page->designLabel(),
+                'public_url'   => $page->publicUrl(),
+            ]);
+        });
+
+        $byDesign = LandingPage::query()
+            ->selectRaw('design, COUNT(*) as aggregate')
+            ->groupBy('design')
+            ->pluck('aggregate', 'design')
+            ->all();
+
+        $summary = [
+            'total'           => LandingPage::count(),
+            'published'       => LandingPage::where('is_active', true)->count(),
+            'draft'           => LandingPage::where('is_active', false)->count(),
+            'needs_attention' => LandingPage::where(fn ($sub) => $sub
+                ->whereDoesntHave('product')
+                ->orWhereHas('product', fn ($pq) => $pq
+                    ->where('is_published', false)
+                    ->orWhereRaw('(COALESCE(stock_quantity, 0) + COALESCE(sourced_stock_quantity, 0)) <= 0')))
+                ->count(),
+            'by_design'       => array_map(fn ($count) => (int) $count, $byDesign),
+        ];
+
+        $user = $request->user();
+
+        return Inertia::render('Admin/LandingPages/Index', [
+            'pages'           => $pages,
+            'designs'         => LandingPageDesigns::DESIGNS,
+            'summary'         => $summary,
+            'q'               => $search,
+            'filters'         => [
+                'q'              => $search,
+                'status'         => $status,
+                'design'         => $design,
+                'product_status' => $productStatus,
+                'sort'           => $sort,
+                'per_page'       => $perPage,
+            ],
+            'canAdd'          => $user->hasPermission('landing_pages.add'),
+            'canEdit'         => $user->hasPermission('landing_pages.edit'),
+            'canDelete'       => $user->hasPermission('landing_pages.delete'),
+            'canViewProducts' => $user->hasPermission('products.view'),
+        ]);
     }
 
     public function create(Request $request)
     {
-        $design = $request->query('design');
-
-        if (! $design || ! in_array($design, LandingPageDesigns::keys(), true)) {
-            $designs = [];
-            foreach (LandingPageDesigns::DESIGNS as $key => $meta) {
-                $designs[$key] = array_merge($meta, [
-                    'visible'     => LandingPageDesigns::isVisible($key),
-                    'preview_url' => LandingPageDesigns::previewUrl($key),
-                ]);
-            }
-
-            return Inertia::render('Admin/LandingPages/Form', [
-                'choosingDesign' => true,
-                'designs'        => $designs,
+        $designs = [];
+        foreach (LandingPageDesigns::DESIGNS as $key => $meta) {
+            $designs[$key] = array_merge($meta, [
+                'visible'     => LandingPageDesigns::isVisible($key),
+                'preview_url' => LandingPageDesigns::previewUrl($key),
             ]);
         }
 
-        if (! LandingPageDesigns::isVisible($design)) {
-            return redirect()
-                ->route('admin.landing-pages.create')
-                ->withErrors(['design' => 'That design is currently hidden. Turn visibility on to use it.']);
-        }
+        $requestedDesign = $request->query('design');
+        $preselectedDesign = is_string($requestedDesign) && in_array($requestedDesign, LandingPageDesigns::keys(), true)
+            ? $requestedDesign
+            : null;
 
-        $product = Product::orderBy('name')->first();
-        if (! $product) {
-            return redirect()
-                ->route('admin.landing-pages.create')
-                ->withErrors(['design' => 'Add at least one product before creating a landing page.']);
-        }
+        $user = $request->user();
 
-        $label = LandingPageDesigns::DESIGNS[$design]['label'] ?? ucfirst($design);
-        $page = LandingPage::create([
-            'title'      => $label.' landing',
-            'slug'       => LandingPage::makeSlug($label.'-landing'),
-            'design'     => $design,
-            'product_id' => $product->id,
-            'is_active'  => false,
-            'content'    => LandingPageDesigns::defaults($design),
+        return Inertia::render('Admin/LandingPages/Form', [
+            'choosingDesign'      => true,
+            'designs'             => $designs,
+            'preselectedDesign'   => $preselectedDesign,
+            'hasProducts'         => Product::exists(),
+            'canAdd'              => $user->hasPermission('landing_pages.add'),
+            'canEdit'             => $user->hasPermission('landing_pages.edit'),
+            'canViewLandingPages' => $user->hasPermission('landing_pages.view'),
         ]);
-
-        return redirect()
-            ->route('admin.landing-pages.edit', $page)
-            ->with('status', "Draft created with {$label} design. Save each section below when ready.");
     }
 
     public function previewDesign(string $design)
@@ -122,18 +221,60 @@ class LandingPageController extends Controller
 
     public function store(Request $request)
     {
-        // Drafts are created from create?design= — keep store for safety
-        return $this->create($request);
+        $validated = $request->validate([
+            'design' => ['required', 'string', Rule::in(LandingPageDesigns::keys())],
+        ]);
+        $design = $validated['design'];
+
+        if (! LandingPageDesigns::isVisible($design)) {
+            return redirect()
+                ->route('admin.landing-pages.create')
+                ->withErrors(['design' => 'That design is currently hidden. Turn visibility on to use it.']);
+        }
+
+        $product = Product::published()->orderBy('name')->first()
+            ?? Product::orderBy('name')->first();
+        if (! $product) {
+            return redirect()
+                ->route('admin.landing-pages.create')
+                ->withErrors(['design' => 'Add at least one product before creating a landing page.']);
+        }
+
+        $label = LandingPageDesigns::DESIGNS[$design]['label'] ?? ucfirst($design);
+        $page = LandingPage::create([
+            'title'      => $label.' landing',
+            'slug'       => LandingPage::makeSlug($label.'-landing'),
+            'design'     => $design,
+            'product_id' => $product->id,
+            'is_active'  => false,
+            'content'    => LandingPageDesigns::defaults($design),
+        ]);
+
+        return redirect()
+            ->route('admin.landing-pages.edit', $page)
+            ->with('status', "Draft created with {$label} design. Save each section below when ready.");
     }
 
-    public function edit(LandingPage $landing_page)
+    public function edit(Request $request, LandingPage $landing_page)
     {
+        $user = $request->user();
+
         return Inertia::render('Admin/LandingPages/Form', [
-            'page'     => $landing_page,
-            'products' => Product::orderBy('name')->get(['id', 'name', 'sku', 'regular_price', 'sale_price']),
-            'sections' => LandingPageDesigns::sections($landing_page->design),
-            'designs'  => LandingPageDesigns::DESIGNS,
-            'c'        => $landing_page->content ?? [],
+            'page'                => array_merge($landing_page->toArray(), [
+                'design_label' => $landing_page->designLabel(),
+                'public_url'   => $landing_page->publicUrl(),
+            ]),
+            'products'            => Product::orderBy('name')->get([
+                'id', 'name', 'sku', 'regular_price', 'sale_price', 'is_published', 'stock_quantity', 'sourced_stock_quantity',
+            ]),
+            'sections'            => LandingPageDesigns::sections($landing_page->design),
+            'designs'             => LandingPageDesigns::DESIGNS,
+            'c'                   => $landing_page->content ?? [],
+            'canAdd'              => $user->hasPermission('landing_pages.add'),
+            'canEdit'             => $user->hasPermission('landing_pages.edit'),
+            'canDelete'           => $user->hasPermission('landing_pages.delete'),
+            'canViewLandingPages' => $user->hasPermission('landing_pages.view'),
+            'canViewProducts'     => $user->hasPermission('products.view'),
         ]);
     }
 
@@ -218,10 +359,88 @@ class LandingPageController extends Controller
         return back()->with('status', $message);
     }
 
+    /** Clone an existing landing page as a Draft copy with isolated media uploads. */
+    public function duplicate(LandingPage $landing_page)
+    {
+        $copy = DB::transaction(function () use ($landing_page) {
+            $cloneTitle = Str::limit($landing_page->title, 145, '') . ' Copy';
+            $clone = LandingPage::create([
+                'title'      => $cloneTitle,
+                'slug'       => LandingPage::makeSlug($cloneTitle),
+                'design'     => $landing_page->design,
+                'product_id' => $landing_page->product_id,
+                'is_active'  => false,
+                'content'    => $landing_page->content ?? [],
+            ]);
+
+            $clonedContent = $this->copyPageUploads($landing_page, $clone);
+            if ($clonedContent !== ($clone->content ?? [])) {
+                $clone->update(['content' => $clonedContent]);
+            }
+
+            return $clone;
+        });
+
+        return redirect()
+            ->route('admin.landing-pages.edit', $copy)
+            ->with('status', "Landing page duplicated as Draft (“{$copy->title}”).");
+    }
+
+    /** Publish or unpublish multiple landing pages atomically. */
+    public function bulkStatus(Request $request)
+    {
+        $data = $request->validate([
+            'ids'         => ['required', 'array', 'min:1', 'max:200'],
+            'ids.*'       => ['integer', 'distinct', 'exists:landing_pages,id'],
+            'bulk_action' => ['required', Rule::in(['publish', 'draft'])],
+        ]);
+
+        $active = $data['bulk_action'] === 'publish';
+        DB::transaction(function () use ($data, $active) {
+            LandingPage::whereIn('id', $data['ids'])->update(['is_active' => $active]);
+        });
+
+        return back()->with(
+            'status',
+            count($data['ids']) . ' landing page(s) marked as ' . ($active ? 'Published.' : 'Draft.')
+        );
+    }
+
+    /** Delete multiple landing pages and clean up their stored uploads atomically. */
+    public function bulkDelete(Request $request)
+    {
+        $data = $request->validate([
+            'ids'   => ['required', 'array', 'min:1', 'max:200'],
+            'ids.*' => ['integer', 'distinct', 'exists:landing_pages,id'],
+        ]);
+
+        $pages = DB::transaction(function () use ($data) {
+            $rows = LandingPage::whereIn('id', $data['ids'])->get(['id', 'content']);
+            LandingPage::whereIn('id', $data['ids'])->delete();
+
+            return $rows;
+        });
+
+        foreach ($pages as $page) {
+            $this->cleanupPageUploads($page);
+        }
+
+        return back()->with('status', count($pages) . ' landing page(s) deleted.');
+    }
+
     public function destroy(LandingPage $landing_page)
     {
         $title = $landing_page->title;
-        $landing_page->delete();
+        $snapshot = (object) [
+            'id'      => $landing_page->id,
+            'content' => $landing_page->content ?? [],
+        ];
+
+        DB::transaction(function () use ($landing_page) {
+            $landing_page->delete();
+        });
+
+        $this->cleanupPageUploads($snapshot);
 
         return redirect()->route('admin.landing-pages.index')->with('status', "Landing page “{$title}” deleted.");
     }
@@ -547,5 +766,59 @@ class LandingPageController extends Controller
         if ($path && str_starts_with($path, 'uploads/')) {
             PublicUploader::delete($path);
         }
+    }
+
+    private function cleanupPageUploads(object $page): void
+    {
+        $content = is_array($page->content ?? null) ? $page->content : [];
+        array_walk_recursive($content, function ($value) {
+            if (is_string($value) && str_starts_with(ltrim($value, '/'), 'uploads/')) {
+                $this->deleteUpload(ltrim($value, '/'));
+            }
+        });
+
+        $dir = public_path('uploads/landing/' . $page->id);
+        if (is_dir($dir)) {
+            File::deleteDirectory($dir);
+        }
+    }
+
+    private function copyPageUploads(LandingPage $source, LandingPage $target): array
+    {
+        $content = is_array($source->content) ? $source->content : [];
+        $sourcePrefix = 'uploads/landing/' . $source->id . '/';
+        $targetPrefix = 'uploads/landing/' . $target->id . '/';
+
+        $walker = function (mixed $node) use (&$walker, $sourcePrefix, $targetPrefix) {
+            if (is_array($node)) {
+                $out = [];
+                foreach ($node as $k => $v) {
+                    $out[$k] = $walker($v);
+                }
+                return $out;
+            }
+
+            if (is_string($node) && str_starts_with(ltrim($node, '/'), $sourcePrefix)) {
+                $rel = ltrim($node, '/');
+                $filename = basename($rel);
+                $srcPath = public_path($rel);
+                $destRel = $targetPrefix . $filename;
+                $destPath = public_path($destRel);
+                if (is_file($srcPath)) {
+                    File::ensureDirectoryExists(dirname($destPath));
+                    @copy($srcPath, $destPath);
+                }
+                return $destRel;
+            }
+
+            return $node;
+        };
+
+        return $walker($content);
+    }
+
+    private function escapeLike(string $value): string
+    {
+        return str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($value));
     }
 }

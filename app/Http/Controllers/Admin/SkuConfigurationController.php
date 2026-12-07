@@ -23,7 +23,7 @@ class SkuConfigurationController extends Controller
         $clevel = in_array((string) $request->query('clevel', 'all'), ['all', '0', '1', '2'], true)
             ? (string) $request->query('clevel', 'all')
             : 'all';
-        $cstatus = in_array((string) $request->query('cstatus', 'all'), ['all', 'missing', 'assigned', 'unused'], true)
+        $cstatus = in_array((string) $request->query('cstatus', 'all'), ['all', 'missing', 'assigned', 'unused', 'duplicate'], true)
             ? (string) $request->query('cstatus', 'all')
             : 'all';
 
@@ -31,8 +31,11 @@ class SkuConfigurationController extends Controller
         $haction = in_array($request->query('haction'), ['all', 'configuration_saved', 'existing_updated'], true)
             ? (string) $request->query('haction')
             : 'all';
-        $hscope = in_array($request->query('hscope'), ['all', 'future', 'missing', 'all_products'], true)
+        $hscope = in_array($request->query('hscope'), ['all', 'future', 'missing', 'unmanaged', 'all_products', 'filtered'], true)
             ? (string) $request->query('hscope')
+            : 'all';
+        $hdate = in_array($request->query('hdate'), ['all', 'today', '7d', '30d', 'older_30d'], true)
+            ? (string) $request->query('hdate')
             : 'all';
 
         $historyQuery = DB::table('sku_configuration_runs')->latest('id');
@@ -43,28 +46,42 @@ class SkuConfigurationController extends Controller
             $historyQuery->where('scope', 'future');
         } elseif ($hscope === 'missing') {
             $historyQuery->where('scope', 'like', 'missing:%');
+        } elseif ($hscope === 'unmanaged') {
+            $historyQuery->where('scope', 'like', 'unmanaged:%');
         } elseif ($hscope === 'all_products') {
             $historyQuery->where('scope', 'like', 'all:%');
+        } elseif ($hscope === 'filtered') {
+            $historyQuery->where(fn ($q) => $q->where('scope', 'like', '%:cat-%')->orWhere('scope', 'like', '%:filtered'));
         }
-        if ($hq !== '') {
-            $like = '%'.addcslashes(mb_strtolower($hq), '%_\\').'%';
-            $historyQuery->where(function ($q) use ($hq, $like) {
-                if (preg_match('/^#?(\d+)$/', $hq, $match)) {
+        match ($hdate) {
+            'today' => $historyQuery->where('created_at', '>=', now()->startOfDay()),
+            '7d' => $historyQuery->where('created_at', '>=', now()->subDays(7)),
+            '30d' => $historyQuery->where('created_at', '>=', now()->subDays(30)),
+            'older_30d' => $historyQuery->where('created_at', '<', now()->subDays(30)),
+            default => null,
+        };
+        foreach ($this->searchTokens($hq) as $token) {
+            $like = '%'.$this->escapeLike($token).'%';
+            $historyQuery->where(function ($q) use ($token, $like) {
+                if (preg_match('/^#?(\d+)$/', $token, $match)) {
                     $q->where('id', (int) $match[1])
-                        ->orWhereRaw('LOWER(actor_name) LIKE ?', [$like]);
+                        ->orWhereRaw("LOWER(actor_name) LIKE ? ESCAPE '!'", [$like]);
                 } else {
-                    $q->whereRaw('LOWER(actor_name) LIKE ?', [$like]);
+                    $q->whereRaw("LOWER(actor_name) LIKE ? ESCAPE '!'", [$like]);
                 }
-                $q->orWhereRaw('LOWER(scope) LIKE ?', [$like])
+                $q->orWhereRaw("LOWER(scope) LIKE ? ESCAPE '!'", [$like])
+                    ->orWhereRaw("LOWER(COALESCE(config_after, '')) LIKE ? ESCAPE '!'", [$like])
                     ->orWhereExists(function ($sub) use ($like) {
                         $sub->selectRaw('1')
                             ->from('sku_change_items')
                             ->leftJoin('products', 'products.id', '=', 'sku_change_items.product_id')
+                            ->leftJoin('categories', 'categories.id', '=', 'products.category_id')
                             ->whereColumn('sku_change_items.run_id', 'sku_configuration_runs.id')
                             ->where(function ($iq) use ($like) {
-                                $iq->whereRaw('LOWER(sku_change_items.old_sku) LIKE ?', [$like])
-                                    ->orWhereRaw('LOWER(sku_change_items.new_sku) LIKE ?', [$like])
-                                    ->orWhereRaw('LOWER(products.name) LIKE ?', [$like]);
+                                $iq->whereRaw("LOWER(COALESCE(sku_change_items.old_sku, '')) LIKE ? ESCAPE '!'", [$like])
+                                    ->orWhereRaw("LOWER(sku_change_items.new_sku) LIKE ? ESCAPE '!'", [$like])
+                                    ->orWhereRaw("LOWER(COALESCE(products.name, '')) LIKE ? ESCAPE '!'", [$like])
+                                    ->orWhereRaw("LOWER(COALESCE(categories.name, '')) LIKE ? ESCAPE '!'", [$like]);
                             });
                     });
             });
@@ -77,6 +94,7 @@ class SkuConfigurationController extends Controller
             'totals' => [
                 'products' => Product::count(),
                 'missing' => Product::where(fn ($q) => $q->whereNull('sku')->orWhereRaw("TRIM(sku) = ''"))->count(),
+                'unmanaged' => Product::where(fn ($q) => $q->whereNull('sku')->orWhereRaw("TRIM(sku) = ''")->orWhere('sku_managed', false))->count(),
                 'managed' => Product::where('sku_managed', true)->count(),
                 'manual' => Product::where(fn ($q) => $q->whereNull('source_type')->orWhere('source_type', 'manual'))->count(),
                 'dropshipping' => Product::where('source_type', 'dropshipping')->count(),
@@ -92,6 +110,7 @@ class SkuConfigurationController extends Controller
                 'hq' => $hq,
                 'haction' => $haction,
                 'hscope' => $hscope,
+                'hdate' => $hdate,
             ],
             'canEdit' => $canEdit,
             'canExecute' => $canExecute,
@@ -112,14 +131,19 @@ class SkuConfigurationController extends Controller
     {
         $data = $request->validate([
             'config' => ['required', 'array'],
-            'scope' => ['required', 'in:all,missing'],
+            'scope' => ['required', 'in:all,missing,unmanaged'],
             'source' => ['required', 'in:all,manual,dropshipping'],
             'category_id' => ['nullable', 'integer', 'exists:categories,id'],
             'q' => ['nullable', 'string', 'max:100'],
         ]);
 
+        // Only users permitted to edit SKU configuration may preview/persist unsaved format changes.
+        $effectiveConfig = $request->user()->hasPermission('sku_configuration.edit')
+            ? $skus->validate($data['config'])
+            : $skus->config();
+
         return response()->json($skus->preview(
-            $skus->validate($data['config']),
+            $effectiveConfig,
             $data['scope'],
             $data['source'],
             $request->user(),
@@ -146,20 +170,22 @@ class SkuConfigurationController extends Controller
         $search = trim((string) $request->query('q', ''));
         $itemsQuery = DB::table('sku_change_items')
             ->leftJoin('products', 'products.id', '=', 'sku_change_items.product_id')
+            ->leftJoin('categories', 'categories.id', '=', 'products.category_id')
             ->where('sku_change_items.run_id', $run)
             ->orderBy('sku_change_items.id');
 
-        if ($search !== '') {
-            $like = '%'.addcslashes(mb_strtolower($search), '%_\\').'%';
-            $itemsQuery->where(function ($q) use ($search, $like) {
-                if (preg_match('/^#?(\d+)$/', $search, $match)) {
+        foreach ($this->searchTokens($search) as $token) {
+            $like = '%'.$this->escapeLike($token).'%';
+            $itemsQuery->where(function ($q) use ($token, $like) {
+                if (preg_match('/^#?(\d+)$/', $token, $match)) {
                     $q->where('sku_change_items.product_id', (int) $match[1])
-                        ->orWhereRaw('LOWER(sku_change_items.new_sku) LIKE ?', [$like]);
+                        ->orWhereRaw("LOWER(sku_change_items.new_sku) LIKE ? ESCAPE '!'", [$like]);
                 } else {
-                    $q->whereRaw('LOWER(sku_change_items.new_sku) LIKE ?', [$like]);
+                    $q->whereRaw("LOWER(sku_change_items.new_sku) LIKE ? ESCAPE '!'", [$like]);
                 }
-                $q->orWhereRaw('LOWER(sku_change_items.old_sku) LIKE ?', [$like])
-                    ->orWhereRaw('LOWER(products.name) LIKE ?', [$like]);
+                $q->orWhereRaw("LOWER(COALESCE(sku_change_items.old_sku, '')) LIKE ? ESCAPE '!'", [$like])
+                    ->orWhereRaw("LOWER(COALESCE(products.name, '')) LIKE ? ESCAPE '!'", [$like])
+                    ->orWhereRaw("LOWER(COALESCE(categories.name, '')) LIKE ? ESCAPE '!'", [$like]);
             });
         }
 
@@ -167,6 +193,7 @@ class SkuConfigurationController extends Controller
             'sku_change_items.id',
             'sku_change_items.product_id',
             'products.name as product_name',
+            'categories.name as category_name',
             'sku_change_items.old_sku',
             'sku_change_items.new_sku',
         ]);
@@ -189,5 +216,19 @@ class SkuConfigurationController extends Controller
                 'total' => $items->total(),
             ],
         ]);
+    }
+
+    private function searchTokens(string $search): array
+    {
+        if ($search === '') {
+            return [];
+        }
+
+        return array_values(array_filter(preg_split('/\s+/u', $search) ?: [], fn (string $token): bool => $token !== ''));
+    }
+
+    private function escapeLike(string $value): string
+    {
+        return str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($value));
     }
 }

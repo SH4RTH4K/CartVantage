@@ -96,6 +96,87 @@ function LiveTemplatePreview({ data, typography }) {
   const typoHero = typography?.hero || {};
   const typoBtn = typography?.button || {};
 
+  if (!isT1) {
+    return (
+      <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h4 className="text-xs font-bold uppercase tracking-wide text-slate-600">Live Style Preview (Template 2)</h4>
+            <span className="rounded-full bg-orange-50 px-2 py-0.5 text-[10px] font-bold text-[#f2541c]">Modern</span>
+          </div>
+          <span className="text-[11px] text-slate-400">Reflects unsaved color, overlay &amp; typography choices</span>
+        </div>
+        {/* Mini Modern Header Bar */}
+        <div className="rounded-lg border border-slate-200 overflow-hidden">
+          <div className="flex items-center justify-between gap-2 bg-slate-900 px-3 py-1.5 text-[10px] text-slate-200">
+            <span className="font-bold text-white">{data.site_name || 'Storefront'}</span>
+            <span className="rounded-full bg-white/10 px-2 py-0.5 text-slate-300 truncate max-w-[160px]">{data.search_placeholder || 'Search products...'}</span>
+          </div>
+          <div className="flex items-center gap-3 bg-[#f2541c] px-3 py-1 text-[10px] font-bold text-white">
+            <span>Categories</span>
+            <span className="opacity-85">Home</span>
+            <span className="opacity-85">Shop</span>
+            <span className="opacity-85">Track</span>
+          </div>
+        </div>
+        {/* Hero Slider + Right Promo Side Banner */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div
+            className={`md:col-span-2 relative rounded-xl overflow-hidden min-h-[120px] p-4 flex items-center ${alignClass}`}
+            style={{ background: 'linear-gradient(120deg,#0f172a,#1e293b)' }}
+          >
+            <div className="absolute inset-0 pointer-events-none" style={{ backgroundColor: hexOpacityRgba(overlayColor, overlayOpacity) }} />
+            <div
+              className="relative z-10 rounded-xl px-3.5 py-2.5 max-w-[260px] border border-white/15"
+              style={{
+                backgroundColor: hexOpacityRgba(panelColor, panelOpacity),
+                fontFamily: typoHero.font,
+              }}
+            >
+              <p className="text-xs font-extrabold" style={{ color: panelOpacity >= 40 ? '#ffffff' : (typoHero.color || '#ffffff') }}>
+                Modern Featured Showcase
+              </p>
+              <span
+                className="mt-2 inline-block px-2.5 py-1 rounded-lg text-[11px]"
+                style={{
+                  backgroundColor: '#f2541c',
+                  color: typoBtn.color || '#ffffff',
+                  fontWeight: typoBtn.weight || '700',
+                  textTransform: typoBtn.transform || 'uppercase',
+                }}
+              >
+                Shop Now
+              </span>
+            </div>
+          </div>
+          {/* Category Tile Simulation */}
+          <div
+            className="relative rounded-xl overflow-hidden min-h-[120px] p-4 flex flex-col justify-end border border-slate-200"
+            style={{ background: 'linear-gradient(135deg,#fff7ed,#f8fafc)', textAlign: catAlign }}
+          >
+            <div className="absolute inset-0 pointer-events-none" style={{ backgroundColor: hexOpacityRgba(catOverlay, catOverlayOpacity) }} />
+            <div className="relative z-10">
+              <p
+                className="text-sm"
+                style={{
+                  color: catColor,
+                  fontWeight: catWeight,
+                  textTransform: catTransform,
+                  textShadow: catShadow ? '0 1px 4px rgba(0,0,0,0.45)' : 'none',
+                }}
+              >
+                Featured Gadgets
+              </p>
+              <p className="text-xs font-semibold mt-0.5" style={{ color: catSubColor }}>
+                Explore Collection
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="rounded-xl border border-gray-200 bg-white p-4 space-y-3">
       <div className="flex items-center justify-between gap-2">
@@ -505,6 +586,7 @@ function buildSettingsFormState(settings, resolvedTypographyDefaults) {
     hero_fallback_badge: settings.hero_fallback_badge || '', hero_fallback_title: settings.hero_fallback_title || '',
     hero_fallback_subtitle: settings.hero_fallback_subtitle || '',
     homepage_category_sections_enabled: settings.homepage_category_sections_enabled !== '0' && settings.homepage_category_sections_enabled !== false,
+    homepage_category_sections_limit: settings.homepage_category_sections_limit || '6',
     homepage_category_product_order: settings.homepage_category_product_order || settings.template_2_category_product_order || 'newest',
     homepage_flash_sale_enabled: settings.homepage_flash_sale_enabled !== '0' && settings.homepage_flash_sale_enabled !== false,
     homepage_flash_sale_limit: settings.homepage_flash_sale_limit || '10',
@@ -667,6 +749,7 @@ export default function Settings({
   canExecuteMail = false,
   canViewFeatures = false,
   canViewBanners = false,
+  canViewFlashSale = false,
   canViewSeoCompletion = false,
 }) {
   const resolvedTypographyDefaults = propTypographyDefaults || typographyDefaults;
@@ -1156,14 +1239,14 @@ export default function Settings({
                   </p>
                   <div className="flex flex-wrap gap-2">
                     {[
-                      { label: 'Homepage', href: '/', icon: 'M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6' },
-                      { label: 'Shop', href: '/shop', icon: 'M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z' },
-                      { label: 'Categories', href: '/shop', icon: 'M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z' },
-                      { label: 'Banners (Admin)', href: '/admin/banners', icon: 'M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z' },
-                      { label: 'Features (Admin)', href: '/admin/features', icon: 'M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z' },
-                      { label: 'Flash Sale', href: '/admin/flash-sale', icon: 'M13 10V3L4 14h7v7l9-11h-7z' },
-                    ].map(l => (
-                      <a key={l.href} href={l.href} target="_blank" rel="noreferrer"
+                      { label: 'Homepage', href: '/', visible: true, icon: 'M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6' },
+                      { label: 'Shop', href: '/shop', visible: true, icon: 'M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z' },
+                      { label: 'Categories', href: '/shop', visible: true, icon: 'M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z' },
+                      { label: 'Banners (Admin)', href: '/admin/banners', visible: canViewBanners, icon: 'M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z' },
+                      { label: 'Features (Admin)', href: '/admin/features', visible: canViewFeatures, icon: 'M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z' },
+                      { label: 'Flash Sale', href: '/admin/flash-sale', visible: canViewFlashSale, icon: 'M13 10V3L4 14h7v7l9-11h-7z' },
+                    ].filter(l => l.visible).map(l => (
+                      <a key={`${l.label}-${l.href}`} href={l.href} target="_blank" rel="noreferrer"
                         className="px-3 py-1.5 bg-white border border-orange-200 text-orange-600 text-xs font-semibold rounded-lg hover:bg-orange-100 transition-colors inline-flex items-center gap-1.5">
                         <svg className="w-3.5 h-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d={l.icon}/></svg>
                         <span>{l.label}</span>
@@ -1195,11 +1278,11 @@ export default function Settings({
                   <div className="flex items-center justify-between pb-3 border-b border-gray-50">
                     <h3 className="font-bold text-gray-900"><svg className="w-4 h-4 text-orange-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg> Hero Banners (Fallback)</h3>
                     <div className="flex items-center gap-3">
-                      <a href="/admin/banners" target="_blank" rel="noreferrer" className="text-xs text-orange-500 hover:underline">Manage Banners ↗</a>
+                      {canViewBanners && <a href="/admin/banners" target="_blank" rel="noreferrer" className="text-xs text-orange-500 hover:underline">Manage Banners ↗</a>}
                       <a href="/" target="_blank" rel="noreferrer" className="text-xs text-gray-400 hover:underline">Preview ↗</a>
                     </div>
                   </div>
-                  <p className="text-xs text-gray-400">Shown when no banner images are uploaded. Upload real banners via <a href="/admin/banners" target="_blank" className="text-orange-500 hover:underline">Admin → Banners</a>.</p>
+                  <p className="text-xs text-gray-400">Shown when no banner images are uploaded.{canViewBanners ? <> Upload real banners via <a href="/admin/banners" target="_blank" rel="noreferrer" className="text-orange-500 hover:underline">Admin → Banners</a>.</> : null}</p>
                   <div className="grid grid-cols-2 gap-4">
                     <Field label="Fallback Badge" error={errors.hero_fallback_badge}>
                       <input value={data.hero_fallback_badge} onChange={e => setData('hero_fallback_badge', e.target.value)} className={inputClass} placeholder="e.g. New Arrival" />
@@ -1269,11 +1352,14 @@ export default function Settings({
                     <a href="/" target="_blank" rel="noreferrer" className="text-xs text-orange-500 hover:underline">Preview Homepage â†—</a>
                   </div>
                   <p className="text-xs text-gray-400">Global homepage control for category-based product rails such as Other's. Manage each section's products from Admin â†’ Products by assigning products to categories.</p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <label className="flex items-center gap-3 rounded-xl border border-gray-100 bg-gray-50 px-4 py-3">
                       <input type="checkbox" checked={data.homepage_category_sections_enabled} onChange={e => setData('homepage_category_sections_enabled', e.target.checked)} className={checkboxClass} />
                       <span className="text-sm font-medium text-gray-700">Show category product sections on homepage</span>
                     </label>
+                    <Field label="Max sections (1–12)" error={errors.homepage_category_sections_limit}>
+                      <input type="number" min="1" max="12" value={data.homepage_category_sections_limit} onChange={e => setData('homepage_category_sections_limit', e.target.value)} className={inputClass} />
+                    </Field>
                     <Field label="Product order" error={errors.homepage_category_product_order}>
                       <select value={data.homepage_category_product_order} onChange={e => setData('homepage_category_product_order', e.target.value)} className={inputClass}>
                         <option value="newest">Keep newest first</option>
@@ -1288,7 +1374,7 @@ export default function Settings({
                   <div className="flex items-center justify-between pb-3 border-b border-gray-50">
                     <h3 className="font-bold text-gray-900"><svg className="w-4 h-4 text-amber-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg> Flash Sale Countdown</h3>
                     <div className="flex items-center gap-3">
-                      <a href="/admin/flash-sale" target="_blank" rel="noreferrer" className="text-xs text-orange-500 hover:underline">Manage Flash Sale ↗</a>
+                      {canViewFlashSale && <a href="/admin/flash-sale" target="_blank" rel="noreferrer" className="text-xs text-orange-500 hover:underline">Manage Flash Sale ↗</a>}
                       <a href="/" target="_blank" rel="noreferrer" className="text-xs text-gray-400 hover:underline">Preview ↗</a>
                     </div>
                   </div>
@@ -1308,29 +1394,7 @@ export default function Settings({
                     </Field>
                   </div>
                   <p className="text-xs text-gray-400">Timer and product membership are managed from Flash Sale. These settings control how the section appears on both templates.</p>
-                  {false && <Field label="Deal Ends At (countdown timer)" error={errors.deal_ends_at}>
-                    <input type="datetime-local" value={data.deal_ends_at} onChange={e => setData('deal_ends_at', e.target.value)} className={inputClass} />
-                  </Field>}
-                  {false && <p className="text-xs text-gray-400">⚠ This sets a global countdown shown on flash sale sections. Leave blank to hide the timer.</p>}
                 </div>
-
-                {/* Footer description is managed only in Brand & General. */}
-                {false && <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 space-y-4">
-                  <div className="flex items-center justify-between pb-3 border-b border-gray-50">
-                    <h3 className="font-bold text-gray-900"><svg className="w-4 h-4 text-orange-500 shrink-0 inline-block mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>Footer Marketplace Description</h3>
-                    <a href="/" target="_blank" rel="noreferrer" className="text-xs text-orange-500 hover:underline">Preview Footer ↗</a>
-                  </div>
-                  <p className="text-xs text-gray-400">The description text displayed under the brand logo in the website footer.</p>
-                  <Field label="Footer Text" error={errors.footer_text}>
-                    <textarea 
-                      value={data.footer_text} 
-                      onChange={e => setData('footer_text', e.target.value)} 
-                      rows={3} 
-                      className={inputClass} 
-                      placeholder="Your everyday online marketplace - millions of products, flash deals and vouchers, delivered across the country." 
-                    />
-                  </Field>
-                </div>}
 
                 <button type="submit" disabled={!canEdit || processing} className="px-6 py-3 bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white font-semibold rounded-xl flex items-center gap-2">
                   <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7"/></svg>

@@ -42,7 +42,7 @@ export default function CartDrawer({ isOpen, onClose }) {
       {/* Backdrop */}
       {isOpen && (
         <div 
-          className="fixed inset-0 z-40 bg-gray-900/60 backdrop-blur-sm transition-opacity" 
+          className="fixed inset-0 z-[1090] bg-gray-900/60 backdrop-blur-sm transition-opacity" 
           onClick={onClose}
         ></div>
       )}
@@ -55,7 +55,7 @@ export default function CartDrawer({ isOpen, onClose }) {
         aria-hidden={!isOpen}
         aria-label="Shopping Cart"
         tabIndex={-1}
-        className={`fixed inset-y-0 right-0 z-50 w-full max-w-sm bg-white shadow-2xl flex flex-col transition-transform duration-300 ease-in-out transform ${isOpen ? 'translate-x-0' : 'translate-x-full'}`}
+        className={`fixed inset-y-0 right-0 z-[1100] w-full max-w-sm bg-white shadow-2xl flex flex-col transition-transform duration-300 ease-in-out transform ${isOpen ? 'translate-x-0' : 'translate-x-full'}`}
       >
         
         {/* Header */}

@@ -57,11 +57,22 @@ class ShopController extends Controller
             $this->applySearchFilter($query, $term);
         }
 
-        if ($request->filled('min')) {
-            $query->whereRaw('COALESCE(sale_price, regular_price) >= ?', [(float) $request->input('min')]);
+        $minPrice = $request->filled('min') ? max(0, (float) $request->input('min')) : null;
+        $maxPrice = $request->filled('max') ? max(0, (float) $request->input('max')) : null;
+        if ($minPrice !== null && $maxPrice !== null && $minPrice > $maxPrice) {
+            [$minPrice, $maxPrice] = [$maxPrice, $minPrice];
         }
-        if ($request->filled('max')) {
-            $query->whereRaw('COALESCE(sale_price, regular_price) <= ?', [(float) $request->input('max')]);
+        if ($minPrice !== null) {
+            $query->where(function ($priceQuery) use ($minPrice) {
+                $priceQuery->where(fn ($saleQuery) => $saleQuery->whereNotNull('sale_price')->where('sale_price', '>=', $minPrice))
+                    ->orWhere(fn ($regularQuery) => $regularQuery->whereNull('sale_price')->where('regular_price', '>=', $minPrice));
+            });
+        }
+        if ($maxPrice !== null) {
+            $query->where(function ($priceQuery) use ($maxPrice) {
+                $priceQuery->where(fn ($saleQuery) => $saleQuery->whereNotNull('sale_price')->where('sale_price', '<=', $maxPrice))
+                    ->orWhere(fn ($regularQuery) => $regularQuery->whereNull('sale_price')->where('regular_price', '<=', $maxPrice));
+            });
         }
 
         // Flash Sale page: only flash products, ordered by admin flash-sale order
@@ -102,6 +113,9 @@ class ShopController extends Controller
         }
         if ($request->boolean('best')) {
             $query->where('is_best_seller', true);
+        }
+        if ($request->boolean('free_shipping')) {
+            $query->where('is_free_shipping', true);
         }
 
         if ($brand = trim((string) $request->input('brand'))) {
@@ -159,7 +173,11 @@ class ShopController extends Controller
         $productsPerPageKey = $template === 'template-1'
             ? 'template_1_products_per_page'
             : 'template_2_products_per_page';
-        $productsPerPage = max(1, min(48, (int) setting($productsPerPageKey, '12')));
+        $defaultPerPage = max(1, min(48, (int) setting($productsPerPageKey, '12')));
+        $requestedPerPage = (int) $request->input('per_page', 0);
+        $productsPerPage = in_array($requestedPerPage, [12, 24, 36, 48], true)
+            ? $requestedPerPage
+            : $defaultPerPage;
 
         $products = $query->paginate($productsPerPage)->withQueryString();
         abort_if($products->currentPage() > $products->lastPage(), 404);
@@ -229,6 +247,8 @@ class ShopController extends Controller
             'variantFilters' => $variantFilters,
             'sort' => $sort,
             'minRating' => $request->input('min_rating'),
+            'perPage' => $productsPerPage,
+            'freeShipping' => $request->boolean('free_shipping'),
             'q' => $term,
             'priceCeiling' => fn () => max(5000, (int) (ceil(max((int) $catalogueStats()->max_price, 5000) / 50) * 50)),
             'seo' => fn () => [

@@ -90,6 +90,7 @@ class SettingController extends Controller
             'canExecuteMail' => (bool) $user?->hasPermission('settings.execute'),
             'canViewFeatures' => (bool) $user?->hasPermission('features.view'),
             'canViewBanners' => (bool) $user?->hasPermission('banners.view'),
+            'canViewFlashSale' => (bool) $user?->hasPermission('flash_sale.view'),
             'canViewSeoCompletion' => (bool) $user?->hasPermission('seo_completion.view'),
         ]);
     }
@@ -254,6 +255,7 @@ class SettingController extends Controller
                 'hero_fallback_title'   => ['nullable', 'string', 'max:120'],
                 'hero_fallback_subtitle'=> ['nullable', 'string', 'max:255'],
                 'homepage_category_sections_enabled' => ['nullable', 'boolean'],
+                'homepage_category_sections_limit' => ['nullable', 'integer', 'min:1', 'max:12'],
                 'homepage_category_product_order' => ['nullable', 'in:newest,shuffle'],
                 'homepage_flash_sale_enabled' => ['nullable', 'boolean'],
                 'homepage_flash_sale_limit' => ['nullable', 'integer', 'min:1', 'max:48'],
@@ -449,7 +451,7 @@ class SettingController extends Controller
                 'home_deal_week_title', 'home_tabs_title', 'home_brands_label',
                 'home_view_more_label', 'default_cta_text',
                 'hero_fallback_badge', 'hero_fallback_title', 'hero_fallback_subtitle',
-                'homepage_category_sections_enabled', 'homepage_category_product_order',
+                'homepage_category_sections_enabled', 'homepage_category_sections_limit', 'homepage_category_product_order',
                 'homepage_flash_sale_limit', 'homepage_flash_sale_order',
             ],
             'payments' => ['bkash_number', 'nagad_number', 'rocket_number', 'cod_delivery_upfront'],

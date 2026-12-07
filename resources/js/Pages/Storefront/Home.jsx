@@ -169,7 +169,7 @@ function ProductRailSkeleton({ count = 8 }) {
   ));
 }
 
-function HeroDots({ banners, activeIndex, onSelect, controlsId }) {
+function HeroDots({ banners, activeIndex, onSelect, controlsId, activeColorClass = 'bg-[#717fe0]' }) {
   if (!banners || banners.length < 2) return null;
 
   return (
@@ -193,7 +193,7 @@ function HeroDots({ banners, activeIndex, onSelect, controlsId }) {
           >
             <span
               aria-hidden="true"
-              className={`block h-2.5 w-2.5 rounded-full border border-white shadow transition-all ${isActive ? 'scale-125 bg-[#717fe0]' : 'bg-white/80 hover:bg-white'}`}
+              className={`block h-2.5 w-2.5 rounded-full border border-white shadow transition-all ${isActive ? `scale-125 ${activeColorClass}` : 'bg-white/80 hover:bg-white'}`}
             />
           </button>
         );
@@ -202,23 +202,26 @@ function HeroDots({ banners, activeIndex, onSelect, controlsId }) {
   );
 }
 
+const EMPTY_LIST = [];
+const EMPTY_MAP = {};
+
 export default function HomePage({ 
   heroBanners, 
   heroSideBanners,
   middleBanners,
   features, 
   featuredCategories, 
-  coupons, 
   flashProducts, 
   trending, 
   bestSellers, 
   newArrivals,
   templateTwoCategorySections,
-  templateTwoCategorySectionMeta = [],
-  homeOverviewHasMore = {},
+  templateTwoCategorySectionMeta = EMPTY_LIST,
+  homeOverviewHasMore = EMPTY_MAP,
   flashSaleHasMore = false,
   app 
 }) {
+  const storeName = app?.name || 'CartVantage';
   const ctaDefault = app?.settings?.default_cta_text || 'Shop now';
   const activeTemplate = app?.settings?.storefront_template === 'template-1' ? 'template-1' : 'template-2';
   const isTemplateOne = activeTemplate === 'template-1';
@@ -314,11 +317,11 @@ export default function HomePage({
   }[catPerRow] || 'calc(33.333333% - 20px)';
 
   const productGridClasses = {
-    2: 'grid-cols-1 sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-2',
-    3: 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3',
-    4: 'grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-4',
-    5: 'grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-5',
-    6: 'grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-6',
+    2: 'grid-cols-2 sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-2',
+    3: 'grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3',
+    4: 'grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4',
+    5: 'grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5',
+    6: 'grid-cols-2 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6',
   };
   const configuredProductPerRow = Number(app?.settings?.[isTemplateOne ? 'template_1_product_per_row' : 'template_2_product_per_row'] || 5);
   const productGridClass = productGridClasses[configuredProductPerRow] || productGridClasses[5];
@@ -348,6 +351,7 @@ export default function HomePage({
   const [activeHeroIndex, setActiveHeroIndex] = useState(0);
   const [activeHeroSideIndex, setActiveHeroSideIndex] = useState(0);
   const [isTemplateTwoCategoryCompact, setIsTemplateTwoCategoryCompact] = useState(false);
+  const [isCategoryCarouselPaused, setIsCategoryCarouselPaused] = useState(false);
   const [activeOverview, setActiveOverview] = useState('all');
   const [overviewProductLists, setOverviewProductLists] = useState(() => Object.fromEntries(
     Object.entries(overviewProductsByTab).map(([tab, products]) => [
@@ -601,13 +605,8 @@ export default function HomePage({
 
         <div className={gridClass}>
           {flashProductList.map(product => (
-            <div key={product.id} className="flash-sale-product-card relative">
+            <div key={product.id} className="flash-sale-product-card">
               <ProductCard product={product} highlightDiscount />
-              <div className="pointer-events-none absolute inset-x-3 bottom-3 rounded-full bg-gray-100/95 p-1 shadow-sm">
-                <div className="h-1.5 rounded-full bg-gray-200">
-                  <div className="h-full rounded-full bg-[#f2541c]" style={{ width: `${Math.max(5, Math.min(100, Number(product.flash_sale_progress || 50)))}%` }} />
-                </div>
-              </div>
             </div>
           ))}
         </div>
@@ -723,7 +722,10 @@ export default function HomePage({
   }, [heroCount, isTemplateOne]);
 
   useEffect(() => {
-    if (isTemplateOne) return undefined;
+    if (isTemplateOne || isCategoryCarouselPaused) return undefined;
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) {
+      return undefined;
+    }
 
     const catInterval = setInterval(() => {
       if (catSliderRef.current && featuredCategories?.length > 0 && !isTemplateTwoCategoryCompact) {
@@ -739,7 +741,7 @@ export default function HomePage({
     return () => {
       clearInterval(catInterval);
     };
-  }, [featuredCategories, isTemplateOne, isTemplateTwoCategoryCompact]);
+  }, [featuredCategories, isCategoryCarouselPaused, isTemplateOne, isTemplateTwoCategoryCompact]);
 
   useEffect(() => {
     if (isTemplateOne) return undefined;
@@ -774,14 +776,6 @@ export default function HomePage({
     };
   }, [featuredCategories, isTemplateOne]);
   
-  // Basic coupon styles array
-  const couponStyles = [
-    { bg: 'bg-[#f15a24]', btn: 'bg-white text-[#f15a24]' },
-    { bg: 'bg-[#1f2430]', btn: 'bg-[#f15a24] text-white' },
-    { bg: 'bg-rose-500', btn: 'bg-white text-rose-600' },
-    { bg: 'bg-emerald-600', btn: 'bg-white text-emerald-700' },
-  ];
-
   if (isTemplateOne) {
     return (
       <StorefrontLayout>
@@ -1004,8 +998,7 @@ export default function HomePage({
   return (
     <StorefrontLayout>
       <Head title="" />
-      <StoreIntro app={app} />
-      
+
       {/* Hero Section */}
       <section className="storefront-hero-section mx-auto max-w-7xl px-3 sm:px-6 lg:px-8 pt-6 min-w-0">
         <div className={`flex flex-col gap-4 items-stretch`}>
@@ -1094,6 +1087,7 @@ export default function HomePage({
                     activeIndex={activeHeroIndex}
                     onSelect={scrollToHeroSlide}
                     controlsId="hero-slider"
+                    activeColorClass={isTemplateTwo ? 'bg-[#f2541c]' : 'bg-[#717fe0]'}
                   />
                 </>
               )}
@@ -1158,12 +1152,12 @@ export default function HomePage({
             )}
           </div>
 
-          {/* Features Bottom Row */}
-          {!isTemplateTwo && features?.length > 0 && (
+          {/* Features Trust Strip */}
+          {features?.length > 0 && (
             <div className="hidden xl:flex items-center justify-between gap-4 mt-2">
               {features.slice(0, 4).map((feature) => (
-                <div key={feature.id} className="rounded-xl bg-white border border-gray-100 p-4 flex items-center gap-3 flex-1">
-                  <div className="grid h-10 w-10 place-items-center rounded-full bg-[#f15a24]/10 text-[#f15a24] shrink-0">
+                <div key={feature.id} className="rounded-xl bg-white border border-slate-200/80 p-4 flex items-center gap-3 flex-1 shadow-xs">
+                  <div className="grid h-10 w-10 place-items-center rounded-full bg-[#f2541c]/10 text-[#f2541c] shrink-0">
                      {feature.icon ? (
                        <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><path d={feature.icon}/></svg>
                      ) : (
@@ -1171,8 +1165,8 @@ export default function HomePage({
                      )}
                   </div>
                   <div className="min-w-0">
-                    <p className="text-sm font-bold leading-tight truncate text-gray-800">{feature.title}</p>
-                    {feature.subtitle && <p className="text-xs text-gray-500 truncate mt-0.5">{feature.subtitle}</p>}
+                    <p className="text-sm font-bold leading-tight truncate text-slate-900">{feature.title}</p>
+                    {feature.subtitle && <p className="text-xs text-slate-500 truncate mt-0.5">{feature.subtitle}</p>}
                   </div>
                 </div>
               ))}
@@ -1181,11 +1175,11 @@ export default function HomePage({
         </div>
 
         {/* Mobile Features */}
-        {!isTemplateTwo && features?.length > 0 && (
+        {features?.length > 0 && (
           <div className="grid grid-cols-2 gap-3 xl:hidden mt-4">
             {features.slice(0, 4).map((feature) => (
-                <div key={feature.id} className="rounded-xl bg-white border border-gray-100 p-3 flex items-center gap-2.5 min-h-24">
-                <div className="grid h-9 w-9 place-items-center rounded-full bg-[#f15a24]/10 text-[#f15a24] shrink-0">
+                <div key={feature.id} className="rounded-xl bg-white border border-slate-200/80 p-3 flex items-center gap-2.5 min-h-20 shadow-xs">
+                <div className="grid h-9 w-9 place-items-center rounded-full bg-[#f2541c]/10 text-[#f2541c] shrink-0">
                    {feature.icon ? (
                      <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><path d={feature.icon}/></svg>
                    ) : (
@@ -1193,14 +1187,16 @@ export default function HomePage({
                    )}
                 </div>
                   <div className="min-w-0 flex-1">
-                  <p className="text-[13px] font-bold leading-snug text-gray-800 line-clamp-2">{feature.title}</p>
-                  {feature.subtitle && <p className="text-[11px] leading-snug text-gray-500 line-clamp-2">{feature.subtitle}</p>}
+                  <p className="text-[13px] font-bold leading-snug text-slate-900 line-clamp-2">{feature.title}</p>
+                  {feature.subtitle && <p className="text-[11px] leading-snug text-slate-500 line-clamp-2">{feature.subtitle}</p>}
                 </div>
               </div>
             ))}
           </div>
         )}
       </section>
+
+      <StoreIntro app={app} />
 
       {/* Categories Grid */}
       {featuredCategories?.length > 0 && (
@@ -1212,12 +1208,18 @@ export default function HomePage({
             </h2>
           </div>
           
-          <div className={`template-two-category-carousel relative ${isTemplateTwoCategoryCompact ? 'is-compact' : ''}`}>
+          <div
+            className={`template-two-category-carousel relative ${isTemplateTwoCategoryCompact ? 'is-compact' : ''}`}
+            onMouseEnter={() => setIsCategoryCarouselPaused(true)}
+            onMouseLeave={() => setIsCategoryCarouselPaused(false)}
+            onFocusCapture={() => setIsCategoryCarouselPaused(true)}
+            onBlurCapture={() => setIsCategoryCarouselPaused(false)}
+          >
             {/* Scrollable Container */}
             <div ref={catSliderRef} className="template-two-category-track flex overflow-x-auto snap-x snap-mandatory gap-4 sm:gap-6 pb-4 no-scrollbar scroll-smooth">
               {featuredCategories.map((cat) => (
                 <Link key={cat.id} href={`/category/${cat.slug}`} className="template-two-category-item group/item flex flex-col items-center shrink-0 w-24 sm:w-32 snap-start" style={{ textAlign: templateTwoCategoryTextAlign }}>
-                  <div className="relative w-24 h-24 sm:w-32 sm:h-32 rounded-[24px] bg-gradient-to-br from-[#fff7ed] via-white to-[#eef2ff] text-[#717fe0] shadow-sm border border-gray-100 overflow-hidden group-hover/item:shadow-lg group-hover/item:border-[#f15a24]/30 transition-all duration-300 group-hover/item:-translate-y-1 flex items-center justify-center p-3">
+                  <div className="relative w-24 h-24 sm:w-32 sm:h-32 rounded-[24px] bg-gradient-to-br from-[#fff7ed] via-white to-slate-50 text-[#f2541c] shadow-sm border border-slate-200/80 overflow-hidden group-hover/item:shadow-lg group-hover/item:border-[#f2541c]/35 transition-all duration-300 group-hover/item:-translate-y-1 flex items-center justify-center p-3">
                     {cat.image ? (
                       <img src={cat.urls?.[320] || `/media/category/${cat.id}/320`} alt={cat.name} width="160" height="160" loading="lazy" decoding="async" className="w-full h-full object-contain" />
                     ) : (
@@ -1319,7 +1321,7 @@ export default function HomePage({
       )}
 
       {/* Middle Banners */}
-      {!isTemplateTwo && middleBanners?.length > 0 && (
+      {middleBanners?.length > 0 && (
         <section className="storefront-section mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-6">
           <div className="flex flex-col gap-6">
             {middleBanners.map(banner => (
@@ -1406,20 +1408,20 @@ export default function HomePage({
           <div className="grid gap-8 p-6 sm:p-8 lg:grid-cols-[0.8fr_1.2fr] lg:p-10">
             <div>
               <p className="text-xs font-extrabold uppercase tracking-[0.18em] text-[#f2541c]">Shop with confidence</p>
-              <h2 id="shopping-guide-title" className="mt-3 text-2xl font-extrabold tracking-tight text-gray-900 sm:text-3xl">Online shopping in Bangladesh with TAQI LIFE</h2>
+              <h2 id="shopping-guide-title" className="mt-3 text-2xl font-extrabold tracking-tight text-gray-900 sm:text-3xl">Online shopping in Bangladesh with {storeName}</h2>
               <p className="mt-4 text-sm leading-7 text-gray-600">Find everyday fashion, useful gadgets, home essentials, gifts, and products for children in one easy-to-browse store.</p>
               <Link href="/shop" className="mt-6 inline-flex items-center rounded-full bg-[#f2541c] px-5 py-3 text-sm font-bold text-white transition-colors hover:bg-[#d94613]">Browse all products</Link>
             </div>
             <div className="space-y-4 text-sm leading-7 text-gray-600">
-              <p>TAQI LIFE makes online shopping in Bangladesh simpler by organising products into clear categories and collections. Start with a category or visit the full shop to compare the products that fit your needs. Each collection is designed to help you move from browsing to choosing without losing sight of the details that matter.</p>
+              <p>{storeName} makes online shopping in Bangladesh simpler by organising products into clear categories and collections. Start with a category or visit the full shop to compare the products that fit your needs. Each collection is designed to help you move from browsing to choosing without losing sight of the details that matter.</p>
               <p>Open a product page to review photos, prices, available options, and descriptions before adding an item to your cart. Product availability and offers can change, so the product page is the best place to check the latest information for the item you want.</p>
-              <p>Before checkout, review your cart, quantities, and delivery information carefully. Delivery charges are shown during the order process. If an item needs special delivery arrangements, contact TAQI LIFE before placing the order so the available option can be confirmed.</p>
-              <p>Need help after choosing a product? Use order tracking to follow an order, read the shipping and return information before you buy, or contact TAQI LIFE with a product or order question. Our shopping guides also share practical ideas for choosing products and getting more value from your online shopping.</p>
+              <p>Before checkout, review your cart, quantities, and delivery information carefully. Delivery charges are shown during the order process. If an item needs special delivery arrangements, contact {storeName} before placing the order so the available option can be confirmed.</p>
+              <p>Need help after choosing a product? Use order tracking to follow an order, read the shipping and return information before you buy, or contact {storeName} with a product or order question. Our shopping guides also share practical ideas for choosing products and getting more value from your online shopping.</p>
               <nav aria-label="Shopping help" className="flex flex-wrap gap-x-4 gap-y-2 pt-1 font-semibold">
                 <Link href="/track" className="text-[#d94613] hover:underline">Track an order</Link>
                 <Link href="/shipping" className="text-[#d94613] hover:underline">Shipping information</Link>
                 <Link href="/refund-policy" className="text-[#d94613] hover:underline">Return and refund policy</Link>
-                <Link href="/contact" className="text-[#d94613] hover:underline">Contact TAQI LIFE</Link>
+                <Link href="/contact" className="text-[#d94613] hover:underline">Contact {storeName}</Link>
               </nav>
             </div>
           </div>

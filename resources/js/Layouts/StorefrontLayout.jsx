@@ -102,6 +102,8 @@ export default function StorefrontLayout({ children, title, description, activeC
   const [isScrolled, setIsScrolled] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [showBackToTop, setShowBackToTop] = useState(false);
+  const [newsletterEmail, setNewsletterEmail] = useState('');
+  const [newsletterFeedback, setNewsletterFeedback] = useState('');
   const chatRef = useRef(null);
   const desktopSearchRef = useRef(null);
   const mobileSearchRef = useRef(null);
@@ -124,6 +126,7 @@ export default function StorefrontLayout({ children, title, description, activeC
   const headerTitleSize = Math.min(40, Math.max(12, Number(chatSettings.header_title_size) || 18));
   const headerTaglineSize = Math.min(24, Math.max(8, Number(chatSettings.header_tagline_size) || 11));
   const siteName = app?.name || 'CartVantage';
+  const searchPlaceholder = chatSettings.search_placeholder?.trim() || 'Search products, brands, or SKUs...';
   const headerSiteName = /^taqi\s*life$/i.test(siteName) ? 'T\u2009A\u2009Q\u2009I\u2003L\u2009I\u2009F\u2009E' : siteName;
   const focusSiteName = /^taqi\s*life$/i.test(siteName) ? 'TAQI LIFE' : siteName;
   const storefrontTemplate = chatSettings.storefront_template === 'template-1' ? 'template-1' : 'template-2';
@@ -493,8 +496,8 @@ export default function StorefrontLayout({ children, title, description, activeC
       </div>
 
       {/* Main header */}
-      <header className={`storefront-header-area sticky z-40 transition-all duration-300 ${isTemplateOne ? 'template-1-header' : ''} ${isScrolled ? 'top-0 sm:top-4 px-0 sm:px-4 lg:px-8 mb-4 pointer-events-none' : 'top-0 px-0'}`}>
-        <div className={`mx-auto max-w-7xl transition-all duration-300 ${isTemplateOne ? 'template-1-header-inner' : ''} ${isScrolled ? 'bg-white/70 sm:bg-white/60 backdrop-blur-xl sm:border border-white/50 sm:shadow-[0_8px_30px_rgb(0,0,0,0.04)] sm:rounded-[2rem] px-4 md:px-6 pointer-events-auto border-b sm:border-b-0 border-gray-100' : 'bg-white border-b border-gray-100 px-4 sm:px-6 lg:px-8'}`}>
+      <header className={`storefront-header-area sticky z-40 transition-all duration-300 ${isTemplateOne ? 'template-1-header' : ''} ${isTemplateOne && isScrolled ? 'top-0 sm:top-4 px-0 sm:px-4 lg:px-8 mb-4 pointer-events-none' : 'top-0 px-0'}`}>
+        <div className={`mx-auto max-w-7xl transition-all duration-300 ${isTemplateOne ? 'template-1-header-inner' : ''} ${isTemplateOne && isScrolled ? 'bg-white/70 sm:bg-white/60 backdrop-blur-xl sm:border border-white/50 sm:shadow-[0_8px_30px_rgb(0,0,0,0.04)] sm:rounded-[2rem] px-4 md:px-6 pointer-events-auto border-b sm:border-b-0 border-gray-100' : 'bg-white border-b border-gray-100 px-4 sm:px-6 lg:px-8'}`}>
           <div className="flex h-16 md:h-20 items-center gap-4 md:gap-6 lg:gap-10" style={{ minHeight: `${Math.max(64, headerLogoHeight + 16)}px` }}>
             
             {/* Mobile Hamburger */}
@@ -599,7 +602,7 @@ export default function StorefrontLayout({ children, title, description, activeC
                   autoComplete="off"
                   aria-autocomplete="list"
                   aria-expanded={suggestionsOpen && searchQ.trim().length >= 2}
-                  placeholder="What are you looking for?"
+                  placeholder={searchPlaceholder}
                   className="flex-1 h-full px-3 text-sm bg-transparent border-none focus:outline-none focus:ring-0 text-gray-800 placeholder-gray-400"
                 />
                 
@@ -629,7 +632,7 @@ export default function StorefrontLayout({ children, title, description, activeC
 
               {/* Account dropdown */}
               {auth?.user ? (
-                <div className="hidden md:flex items-center gap-3">
+                <div className="hidden md:flex items-center gap-3 relative group">
                   <Link href="/account" className="flex flex-col items-center justify-center gap-1 text-gray-700 hover:text-[#f15a24] transition-colors" aria-label="My Account">
                     <svg className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24">
                       <circle cx="12" cy="8" r="4"/><path strokeLinecap="round" strokeLinejoin="round" d="M4 21v-1a8 8 0 0116 0v1"/>
@@ -680,7 +683,7 @@ export default function StorefrontLayout({ children, title, description, activeC
                 autoComplete="off"
                 aria-autocomplete="list"
                 aria-expanded={suggestionsOpen && searchQ.trim().length >= 2}
-                placeholder={`Search in ${app?.name || 'store'}...`}
+                placeholder={searchPlaceholder}
                 className="flex-1 min-w-0 h-10 px-4 text-sm bg-transparent border-none focus:outline-none focus:ring-0"
                 autoFocus
               />
@@ -709,7 +712,7 @@ export default function StorefrontLayout({ children, title, description, activeC
             {categoryList.map((cat, index) => <DesktopCategoryItem key={cat.id} category={cat} activeId={activeCategoryId} alignRight={index >= categoryList.length / 2} />)}
 
             {hasFlashSale && (
-              <a href="/shop?flash=1" className="storefront-category-link flex items-center gap-1.5 text-white whitespace-nowrap shrink-0 hover:text-[#f15a24] transition-colors py-3">
+              <a href="/shop?flash=1" className="storefront-category-link flex items-center gap-1.5 text-white whitespace-nowrap shrink-0 hover:bg-white/15 hover:text-white transition-colors py-3">
                 ⚡ Offer Zone
               </a>
             )}
@@ -734,7 +737,7 @@ export default function StorefrontLayout({ children, title, description, activeC
           <div className="absolute left-0 top-0 bottom-0 w-[85%] max-w-sm bg-white flex flex-col shadow-2xl overflow-hidden">
             <div className="h-16 flex items-center justify-between px-5 border-b bg-gray-50">
               <div className="flex items-center gap-2 font-black text-xl text-[#f15a24]">
-                {app?.logo_url ? <img src="/media/logo/0/160" alt="" width="160" height="160" decoding="async" className="h-8 w-auto object-contain" /> : (app?.name || 'SHARTHAK')}
+                {app?.logo_url ? <img src="/media/logo/0/160" alt="" width="160" height="160" decoding="async" className="h-8 w-auto object-contain" /> : siteName}
               </div>
               <button onClick={() => setMenuOpen(false)} className="p-2 -mr-2 text-gray-500 hover:text-gray-900 rounded-full hover:bg-gray-200 transition-colors">
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
@@ -896,12 +899,56 @@ export default function StorefrontLayout({ children, title, description, activeC
         {templateTwoFooter.show_newsletter !== false && <div className="template-2-footer-newsletter">
           <div className="template-2-footer-shell template-2-footer-newsletter-grid">
             <div><h3>{templateTwoFooter.newsletter_title}</h3><p>{templateTwoFooter.newsletter_text}</p></div>
-            <form onSubmit={event => event.preventDefault()}><label className="sr-only" htmlFor="template-2-newsletter">Email address</label><input id="template-2-newsletter" type="email" placeholder={templateTwoFooter.newsletter_placeholder} /><button type="submit">{templateTwoFooter.newsletter_button}</button></form>
+            <div>
+              <form
+                onSubmit={event => {
+                  event.preventDefault();
+                  const trimmed = newsletterEmail.trim();
+                  if (!trimmed || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+                    setNewsletterFeedback('Please enter a valid email address.');
+                    return;
+                  }
+                  setNewsletterFeedback(`Thanks for subscribing with ${trimmed}.`);
+                  setNewsletterEmail('');
+                }}
+              >
+                <label className="sr-only" htmlFor="template-2-newsletter">Email address</label>
+                <input
+                  id="template-2-newsletter"
+                  type="email"
+                  value={newsletterEmail}
+                  onChange={e => setNewsletterEmail(e.target.value)}
+                  placeholder={templateTwoFooter.newsletter_placeholder}
+                />
+                <button type="submit">{templateTwoFooter.newsletter_button}</button>
+              </form>
+              {newsletterFeedback && (
+                <p role="status" className="mt-1.5 text-[11px] font-semibold text-[#d94412]">
+                  {newsletterFeedback}
+                </p>
+              )}
+            </div>
             <div className="template-2-footer-socials">
-              {chatSettings.facebook_url?.trim() && <a href={chatSettings.facebook_url.trim()} target="_blank" rel="noreferrer" aria-label="Facebook">f</a>}
-              {chatSettings.instagram_url?.trim() && <a href={chatSettings.instagram_url.trim()} target="_blank" rel="noreferrer" aria-label="Instagram">◎</a>}
-              {chatSettings.twitter_url?.trim() && <a href={chatSettings.twitter_url.trim()} target="_blank" rel="noreferrer" aria-label="X">𝕏</a>}
-              {chatSettings.youtube_url?.trim() && <a href={chatSettings.youtube_url.trim()} target="_blank" rel="noreferrer" aria-label="YouTube">▶</a>}
+              {chatSettings.facebook_url?.trim() && (
+                <a href={chatSettings.facebook_url.trim()} target="_blank" rel="noreferrer" aria-label="Facebook">
+                  <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.5 22v-8h2.7l.4-3h-3.1V9.1c0-.9.3-1.5 1.6-1.5h1.6V4.9c-.3 0-1.3-.1-2.4-.1-2.4 0-4 1.4-4 4.1V11H7.6v3h2.7v8h3.2z"/></svg>
+                </a>
+              )}
+              {chatSettings.instagram_url?.trim() && (
+                <a href={chatSettings.instagram_url.trim()} target="_blank" rel="noreferrer" aria-label="Instagram">
+                  <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg>
+                </a>
+              )}
+              {chatSettings.twitter_url?.trim() && (
+                <a href={chatSettings.twitter_url.trim()} target="_blank" rel="noreferrer" aria-label="X">
+                  <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.2 3h3l-6.6 7.5L22.3 21h-6l-4.7-6.1L6.2 21H3.2l7-8L2.7 3h6.2l4.2 5.6L18.2 3zm-1 16.2h1.7L7.9 4.7H6.1l11.1 14.5z"/></svg>
+                </a>
+              )}
+              {chatSettings.youtube_url?.trim() && (
+                <a href={chatSettings.youtube_url.trim()} target="_blank" rel="noreferrer" aria-label="YouTube">
+                  <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21.6 7.2a2.7 2.7 0 0 0-1.9-1.9C18 4.8 12 4.8 12 4.8s-6 0-7.7.5a2.7 2.7 0 0 0-1.9 1.9C2 8.9 2 12 2 12s0 3.1.4 4.8a2.7 2.7 0 0 0 1.9 1.9c1.7.5 7.7.5 7.7.5s6 0 7.7-.5a2.7 2.7 0 0 0 1.9-1.9c.4-1.7.4-4.8.4-4.8s0-3.1-.4-4.8zM10 15.2V8.8l5.5 3.2-5.5 3.2z"/></svg>
+                </a>
+              )}
             </div>
           </div>
         </div>}

@@ -161,12 +161,17 @@ class HomeController extends Controller
                 ])
                 ->values()
             : collect();
-        $buildTemplateTwoCategorySections = function () use ($categorySectionMeta, $withImages, $setStorefrontSku, $toProductCard, $templateTwoCategoryOrder): Collection {
+        $categorySectionModels = $isTemplateTwo && $showHomepageCategorySections && $categorySectionMeta->isNotEmpty()
+            ? Category::whereIn('id', $categorySectionMeta->pluck('id'))->get()->keyBy('id')
+            : collect();
+        $buildTemplateTwoCategorySections = function () use ($categorySectionMeta, $categorySectionModels, $withImages, $setStorefrontSku, $toProductCard, $templateTwoCategoryOrder): Collection {
             return $categorySectionMeta
-                ->map(function (array $category) use ($withImages, $setStorefrontSku, $toProductCard, $templateTwoCategoryOrder): array {
+                ->map(function (array $category) use ($categorySectionModels, $withImages, $setStorefrontSku, $toProductCard, $templateTwoCategoryOrder): array {
+                    $categoryModel = $categorySectionModels->get($category['id']);
+                    $descendantIds = $categoryModel ? $categoryModel->selfAndDescendantIds(true) : [$category['id']];
                     $products = Product::query()
                         ->tap($withImages)
-                        ->whereIn('category_id', Category::findOrFail($category['id'])->selfAndDescendantIds(true))
+                        ->whereIn('category_id', $descendantIds)
                         ->tap($templateTwoCategoryOrder)
                         ->take(10)
                         ->get()

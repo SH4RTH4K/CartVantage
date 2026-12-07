@@ -87,6 +87,8 @@ export default function ProductCard({ product, highlightDiscount = true, priorit
   const btnTextColor = app.settings?.product_card_btn_text_color || '#ffffff';
   const alreadyOrdered = cartItems.some(item => Number(item.product_id) === Number(product.id));
   const buyText = alreadyOrdered ? 'Already Ordered' : (app.settings?.product_card_buy_text || 'Order Now');
+  const optionsText = app.settings?.product_card_options_text || buyText;
+  const ctaAction = app.settings?.product_cta_action === 'checkout' ? 'checkout' : 'cart';
   const hasVariants = Boolean(product.variants_exists);
   const { canOrder: inStock } = productAvailability(product);
   const buttonStyle = {
@@ -205,14 +207,13 @@ export default function ProductCard({ product, highlightDiscount = true, priorit
               prefetch="hover"
               cacheFor="10s"
               onPointerEnter={preloadProductPage}
-              onClick={alreadyOrdered ? previewCart : undefined}
               style={buttonStyle}
               className={buttonClassName}
             >
               <svg className="w-4 h-4 sm:w-[18px] sm:h-[18px] shrink-0" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z"/>
               </svg>
-              <span className="min-w-0 truncate">{inStock ? buyText : 'Out of Stock'}</span>
+              <span className="min-w-0 truncate">{alreadyOrdered ? optionsText : (app.settings?.product_card_options_text || buyText)}</span>
             </Link>
           ) : (
             <button 
@@ -221,13 +222,25 @@ export default function ProductCard({ product, highlightDiscount = true, priorit
               onClick={(e) => {
                  e.preventDefault();
                  if (alreadyOrdered) {
-                   previewCart(e);
+                   if (ctaAction === 'checkout') {
+                     router.visit('/checkout');
+                   } else {
+                     previewCart(e);
+                   }
                    return;
                  }
                  router.post('/cart/add', {
                      product_id: product.id,
                      qty: 1
-                 }, { preserveScroll: true, onSuccess: () => trackAddToCart({ id: product.id, name: product.name, price: product.sale_price ?? product.regular_price, category: product.category?.name }) });
+                 }, {
+                   preserveScroll: true,
+                   onSuccess: () => {
+                     trackAddToCart({ id: product.id, name: product.name, price: product.sale_price ?? product.regular_price, category: product.category?.name });
+                     if (ctaAction === 'checkout') {
+                       router.visit('/checkout');
+                     }
+                   },
+                 });
               }}
               style={buttonStyle}
               className={`${buttonClassName} disabled:hover:brightness-100 disabled:active:scale-100 disabled:cursor-not-allowed cursor-pointer`}

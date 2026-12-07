@@ -106,10 +106,12 @@ test('Shop.jsx persists indexed variant[Type][0] checkboxes, splits Availability
   assert.ok(availInStock && availBackorder && availOut);
   assert.equal(availInStock.props.defaultChecked, false);
   assert.equal(availBackorder.props.defaultChecked, true);
+  assert.equal(availOut.props.disabled, true);
 
   const text = collectText(renderer.toJSON());
   assert.match(text, /Deals & Delivery/);
   assert.match(text, /Category range: ৳441 – ৳711/);
+  assert.doesNotMatch(text, /Average Rating/);
   assert.match(text, /Default \(\s*15\s*\)/);
 
   // Empty-state & Clear all preserve /category/katua instead of jumping to /shop or self-looping ?q=shirt

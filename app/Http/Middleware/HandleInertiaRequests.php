@@ -125,6 +125,8 @@ class HandleInertiaRequests extends Middleware
                             ->value('image')
                         : null,
                     'template_2_products_per_page' => setting('template_2_products_per_page', '12'),
+                    'shop_hide_out_of_stock' => setting('shop_hide_out_of_stock', '0') === '1',
+                    'shop_show_availability_counts' => setting('shop_show_availability_counts', '1') !== '0',
                     'template_1_hero_overlay_color' => setting('template_1_hero_overlay_color', '#ffffff'),
                     // Keep product photography true to its original colour by default. Administrators can
                     // still add an overlay from Theme settings when a particular hero needs extra text contrast.

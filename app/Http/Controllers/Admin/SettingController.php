@@ -271,6 +271,8 @@ class SettingController extends Controller
                 'template_2_product_per_row' => ['nullable', 'integer', 'min:2', 'max:6'],
                 'template_1_products_per_page' => ['nullable', 'integer', 'min:1', 'max:48'],
                 'template_2_products_per_page' => ['nullable', 'integer', 'min:1', 'max:48'],
+                'shop_hide_out_of_stock' => ['nullable', 'boolean'],
+                'shop_show_availability_counts' => ['nullable', 'boolean'],
                 'template_1_hero_overlay_color' => ['nullable', 'string', 'max:20', 'regex:/^#[0-9A-Fa-f]{6}$/'],
                 'template_1_hero_overlay_opacity' => ['nullable', 'numeric', 'min:0', 'max:80'],
                 'template_1_hero_text_background_color' => ['nullable', 'string', 'max:20', 'regex:/^#[0-9A-Fa-f]{6}$/'],
@@ -547,6 +549,8 @@ class SettingController extends Controller
             $batch['template_1_show_search'] = $request->boolean('template_1_show_search') ? '1' : '0';
             $batch['template_1_category_text_shadow'] = $request->boolean('template_1_category_text_shadow') ? '1' : '0';
             $batch['template_2_category_text_shadow'] = $request->boolean('template_2_category_text_shadow') ? '1' : '0';
+            $batch['shop_hide_out_of_stock'] = $request->boolean('shop_hide_out_of_stock') ? '1' : '0';
+            $batch['shop_show_availability_counts'] = $request->boolean('shop_show_availability_counts', true) ? '1' : '0';
         }
 
         if ($section === 'mail') {

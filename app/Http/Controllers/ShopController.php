@@ -62,51 +62,116 @@ class ShopController extends Controller
         if ($minPrice !== null && $maxPrice !== null && $minPrice > $maxPrice) {
             [$minPrice, $maxPrice] = [$maxPrice, $minPrice];
         }
-        if ($minPrice !== null) {
-            $query->where(function ($priceQuery) use ($minPrice) {
-                $priceQuery->where(fn ($saleQuery) => $saleQuery->whereNotNull('sale_price')->where('sale_price', '>=', $minPrice))
-                    ->orWhere(fn ($regularQuery) => $regularQuery->whereNull('sale_price')->where('regular_price', '>=', $minPrice));
-            });
-        }
-        if ($maxPrice !== null) {
-            $query->where(function ($priceQuery) use ($maxPrice) {
-                $priceQuery->where(fn ($saleQuery) => $saleQuery->whereNotNull('sale_price')->where('sale_price', '<=', $maxPrice))
-                    ->orWhere(fn ($regularQuery) => $regularQuery->whereNull('sale_price')->where('regular_price', '<=', $maxPrice));
-            });
-        }
+        $applyPriceBounds = function ($targetQuery) use ($minPrice, $maxPrice): void {
+            if ($minPrice !== null) {
+                $targetQuery->whereRaw('(COALESCE(NULLIF(sale_price, 0), regular_price) + 0.0) >= (? + 0.0)', [$minPrice]);
+            }
+            if ($maxPrice !== null) {
+                $targetQuery->whereRaw('(COALESCE(NULLIF(sale_price, 0), regular_price) + 0.0) <= (? + 0.0)', [$maxPrice]);
+            }
+        };
+        $applyPriceBounds($query);
 
-        // Flash Sale page: only flash products, ordered by admin flash-sale order
+        // Flash Sale & Deals / Shipping capabilities
         $isFlashPage = $request->boolean('flash');
         $flashSaleActive = $this->flashSaleTimerActive();
+        $freeShippingMin = max(0.0, (float) setting('free_shipping_min_amount', 0));
+        $hideOutOfStockByDefault = setting('shop_hide_out_of_stock', '0') === '1';
+
+        $applyOnSale = function ($q) use ($flashSaleActive): void {
+            $q->when($flashSaleActive, fn ($flashQuery) => $flashQuery->where('is_flash_sale', true))
+                ->orWhere(function ($q2) {
+                    $q2->whereNotNull('sale_price')
+                        ->where('sale_price', '>', 0)
+                        ->whereColumn('sale_price', '<', 'regular_price');
+                });
+        };
+        $applyFreeShipping = function ($q) use ($freeShippingMin): void {
+            if ($freeShippingMin > 0) {
+                $q->where(function ($fsQuery) use ($freeShippingMin) {
+                    $fsQuery->where('is_free_shipping', true)
+                        ->orWhereRaw('(COALESCE(NULLIF(sale_price, 0), regular_price) + 0.0) >= (? + 0.0)', [$freeShippingMin]);
+                });
+
+                return;
+            }
+            $q->where('is_free_shipping', true);
+        };
+
         if ($isFlashPage) {
             $query->where('is_flash_sale', true);
             if (! $flashSaleActive) {
                 $query->whereRaw('1 = 0');
             }
-        } elseif ($request->boolean('on_sale')) {
-            $query->where(function ($q) use ($flashSaleActive) {
-                $q->when($flashSaleActive, fn ($flashQuery) => $flashQuery->where('is_flash_sale', true))
-                    ->orWhere(function ($q2) {
-                        $q2->whereNotNull('sale_price')
-                            ->whereColumn('sale_price', '<', 'regular_price');
+        }
+        if ($request->boolean('on_sale')) {
+            $query->where($applyOnSale);
+        }
+
+        // Availability buckets aligned strictly with Product::availableStockQuantity() & allow_backorder
+        $allowedAvailability = ['in_stock', 'backorder', 'out_of_stock'];
+        $explicitAvailability = collect((array) $request->input('availability', []))
+            ->flatMap(fn ($val) => str_contains((string) $val, ',') ? explode(',', (string) $val) : [(string) $val])
+            ->map(fn ($val) => trim($val))
+            ->filter(fn ($val) => in_array($val, $allowedAvailability, true))
+            ->unique()
+            ->values()
+            ->all();
+
+        $selectedAvailability = $explicitAvailability;
+        if ($selectedAvailability === []) {
+            if ($request->boolean('in_stock')) {
+                $selectedAvailability[] = 'in_stock';
+                // Legacy ?in_stock=1 (without explicit availability[]) keeps orderable backorder compatibility
+                $selectedAvailability[] = 'backorder';
+            }
+            if ($request->boolean('backorder') || $request->boolean('available_to_order')) {
+                $selectedAvailability[] = 'backorder';
+            }
+            if ($request->boolean('out_of_stock')) {
+                $selectedAvailability[] = 'out_of_stock';
+            }
+            $selectedAvailability = array_values(array_unique($selectedAvailability));
+        }
+
+        $inStock = in_array('in_stock', $selectedAvailability, true);
+        $backorderOnly = in_array('backorder', $selectedAvailability, true);
+        $outOfStock = in_array('out_of_stock', $selectedAvailability, true);
+
+        $applyAvailabilityBuckets = function ($targetQuery, array $buckets): void {
+            if ($buckets === [] || count($buckets) === 3) {
+                return;
+            }
+            $targetQuery->where(function ($availQuery) use ($buckets) {
+                if (in_array('in_stock', $buckets, true)) {
+                    $availQuery->orWhere(function ($q) {
+                        $q->where('stock_quantity', '>', 0)
+                            ->orWhere('sourced_stock_quantity', '>', 0);
                     });
+                }
+                if (in_array('backorder', $buckets, true)) {
+                    $availQuery->orWhere(function ($q) {
+                        $q->where('stock_quantity', '<=', 0)
+                            ->where('sourced_stock_quantity', '<=', 0)
+                            ->where('allow_backorder', true);
+                    });
+                }
+                if (in_array('out_of_stock', $buckets, true)) {
+                    $availQuery->orWhere(function ($q) {
+                        $q->where('stock_quantity', '<=', 0)
+                            ->where('sourced_stock_quantity', '<=', 0)
+                            ->where('allow_backorder', false);
+                    });
+                }
             });
+        };
+
+        if ($selectedAvailability !== []) {
+            $applyAvailabilityBuckets($query, $selectedAvailability);
+        } elseif ($hideOutOfStockByDefault) {
+            $applyAvailabilityBuckets($query, ['in_stock', 'backorder']);
         }
-        $inStock = $request->boolean('in_stock');
-        $outOfStock = $request->boolean('out_of_stock');
-        if ($inStock && ! $outOfStock) {
-            $query->where(function ($q) {
-                $q->where('stock_quantity', '>', 0)
-                    ->orWhere('sourced_stock_quantity', '>', 0)
-                    ->orWhere('allow_backorder', true)
-                    ->orWhereHas('variants', fn ($variantQuery) => $variantQuery->where('stock', '>', 0));
-            });
-        } elseif ($outOfStock && ! $inStock) {
-            $query->where('stock_quantity', '<=', 0)
-                ->where('sourced_stock_quantity', '<=', 0)
-                ->where('allow_backorder', false)
-                ->whereDoesntHave('variants', fn ($variantQuery) => $variantQuery->where('stock', '>', 0));
-        }
+
         if ($request->boolean('featured')) {
             $query->where('is_featured', true);
         }
@@ -117,17 +182,29 @@ class ShopController extends Controller
             $query->where('is_best_seller', true);
         }
         if ($request->boolean('free_shipping')) {
-            $query->where('is_free_shipping', true);
+            $applyFreeShipping($query);
         }
 
-        if ($brand = trim((string) $request->input('brand'))) {
-            $query->where('brand', $brand);
+        $selectedBrands = collect(array_merge(
+            $request->filled('brand') ? [trim((string) $request->input('brand'))] : [],
+            collect((array) $request->input('brands', []))
+                ->flatMap(fn ($b) => str_contains((string) $b, ',') ? explode(',', (string) $b) : [(string) $b])
+                ->all()
+        ))
+            ->map(fn ($b) => trim((string) $b))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
+        if ($selectedBrands !== []) {
+            $query->whereIn('brand', $selectedBrands);
         }
 
         if ($request->filled('min_rating')) {
             // Round average so 4.5–5.0 counts as 5★ (& Up), 3.5–4.4 as 4★, etc.
             $minStars = max(1, min(5, (int) $request->input('min_rating')));
-            $query->whereRaw('ROUND(rating) >= ?', [$minStars]);
+            $query->whereRaw('ROUND(rating) >= (? + 0)', [$minStars]);
         }
 
         $selectedVariants = collect((array) $request->input('variants', []))
@@ -157,9 +234,9 @@ class ShopController extends Controller
         if (! in_array($sort, ['relevance', 'popular', 'newest', 'price_low', 'price_high', 'rating', 'name', 'discount'], true)) {
             $sort = $term !== '' ? 'relevance' : 'popular';
         }
-        if (! $outOfStock && ! in_array($sort, ['price_low', 'price_high', 'name'], true)) {
+        if (! ($outOfStock && ! $inStock && ! $backorderOnly) && ! in_array($sort, ['price_low', 'price_high', 'name'], true)) {
             $query->orderByRaw(
-                'CASE WHEN stock_quantity > 0 OR sourced_stock_quantity > 0 OR allow_backorder = 1 OR EXISTS (SELECT 1 FROM product_variants WHERE product_variants.product_id = products.id AND product_variants.stock > 0) THEN 0 ELSE 1 END ASC'
+                'CASE WHEN stock_quantity > 0 OR sourced_stock_quantity > 0 THEN 0 WHEN allow_backorder = 1 THEN 1 ELSE 2 END ASC'
             );
         }
         if ($isFlashPage && $requestedSort === '') {
@@ -216,7 +293,7 @@ class ShopController extends Controller
                 ->first();
         };
 
-        $scopeBase = function ($productQuery) use ($categoryIds, $term, $isFlashPage, $flashSaleActive, $request): void {
+        $scopeBase = function ($productQuery) use ($categoryIds, $term, $isFlashPage, $flashSaleActive, $request, $hideOutOfStockByDefault, $selectedAvailability, $applyAvailabilityBuckets): void {
             $productQuery->published()
                 ->when($categoryIds, fn ($q) => $q->whereIn('category_id', $categoryIds))
                 ->when($term !== '', fn ($q) => $this->applySearchFilter($q, $term))
@@ -224,20 +301,103 @@ class ShopController extends Controller
                 ->when($request->boolean('featured'), fn ($q) => $q->where('is_featured', true))
                 ->when($request->boolean('new'), fn ($q) => $q->where('is_new_arrival', true))
                 ->when($request->boolean('best'), fn ($q) => $q->where('is_best_seller', true))
-                ->when($request->boolean('free_shipping'), fn ($q) => $q->where('is_free_shipping', true));
+                ->when($hideOutOfStockByDefault && ! in_array('out_of_stock', $selectedAvailability, true), fn ($q) => $applyAvailabilityBuckets($q, ['in_stock', 'backorder']));
         };
 
-        $brands = fn () => Product::query()
-            ->tap($scopeBase)
-            ->whereNotNull('brand')
-            ->where('brand', '!=', '')
-            ->orderBy('brand')
-            ->distinct()
-            ->pluck('brand');
+        $facetSummary = null;
+        $resolveFacetSummary = function () use (&$facetSummary, $scopeBase, $applyPriceBounds, $selectedBrands, $selectedVariants, $flashSaleActive, $freeShippingMin) {
+            if ($facetSummary !== null) {
+                return $facetSummary;
+            }
+            $onSaleSql = $flashSaleActive
+                ? '(is_flash_sale = 1 OR (sale_price IS NOT NULL AND sale_price > 0 AND sale_price < regular_price))'
+                : '(sale_price IS NOT NULL AND sale_price > 0 AND sale_price < regular_price)';
+            $freeShipSql = $freeShippingMin > 0
+                ? '(is_free_shipping = 1 OR COALESCE(NULLIF(sale_price, 0), regular_price) >= '.number_format($freeShippingMin, 2, '.', '').')'
+                : 'is_free_shipping = 1';
+
+            $priceStats = Product::query()
+                ->tap($scopeBase)
+                ->selectRaw('MIN(COALESCE(NULLIF(sale_price, 0), regular_price)) as min_price, MAX(COALESCE(NULLIF(sale_price, 0), regular_price)) as max_price')
+                ->first();
+
+            $counts = Product::query()
+                ->tap($scopeBase)
+                ->tap($applyPriceBounds)
+                ->when($selectedBrands !== [], fn ($q) => $q->whereIn('brand', $selectedBrands))
+                ->when($selectedVariants !== [], function ($q) use ($selectedVariants) {
+                    foreach ($selectedVariants as $type => $values) {
+                        $q->whereHas('variants', fn ($vq) => $vq->where('type', (string) $type)->whereIn('value', $values));
+                    }
+                })
+                ->selectRaw("
+                    SUM(CASE WHEN stock_quantity > 0 OR sourced_stock_quantity > 0 THEN 1 ELSE 0 END) as in_stock_count,
+                    SUM(CASE WHEN stock_quantity <= 0 AND sourced_stock_quantity <= 0 AND allow_backorder = 1 THEN 1 ELSE 0 END) as backorder_count,
+                    SUM(CASE WHEN stock_quantity <= 0 AND sourced_stock_quantity <= 0 AND allow_backorder = 0 THEN 1 ELSE 0 END) as out_of_stock_count,
+                    SUM(CASE WHEN {$onSaleSql} THEN 1 ELSE 0 END) as on_sale_count,
+                    SUM(CASE WHEN {$freeShipSql} THEN 1 ELSE 0 END) as free_shipping_count,
+                    SUM(CASE WHEN ROUND(rating) >= 5 THEN 1 ELSE 0 END) as rating_5_count,
+                    SUM(CASE WHEN ROUND(rating) >= 4 THEN 1 ELSE 0 END) as rating_4_count,
+                    SUM(CASE WHEN ROUND(rating) >= 3 THEN 1 ELSE 0 END) as rating_3_count,
+                    SUM(CASE WHEN ROUND(rating) >= 2 THEN 1 ELSE 0 END) as rating_2_count,
+                    SUM(CASE WHEN ROUND(rating) >= 1 THEN 1 ELSE 0 END) as rating_1_count
+                ")
+                ->first();
+
+            return $facetSummary = [
+                'scope_min_price' => $priceStats?->min_price !== null ? (int) floor((float) $priceStats->min_price) : 0,
+                'scope_max_price' => $priceStats?->max_price !== null ? (int) ceil((float) $priceStats->max_price) : 0,
+                'availability' => [
+                    'in_stock' => (int) ($counts?->in_stock_count ?? 0),
+                    'backorder' => (int) ($counts?->backorder_count ?? 0),
+                    'out_of_stock' => (int) ($counts?->out_of_stock_count ?? 0),
+                    'on_sale' => (int) ($counts?->on_sale_count ?? 0),
+                    'free_shipping' => (int) ($counts?->free_shipping_count ?? 0),
+                ],
+                'ratings' => [
+                    5 => (int) ($counts?->rating_5_count ?? 0),
+                    4 => (int) ($counts?->rating_4_count ?? 0),
+                    3 => (int) ($counts?->rating_3_count ?? 0),
+                    2 => (int) ($counts?->rating_2_count ?? 0),
+                    1 => (int) ($counts?->rating_1_count ?? 0),
+                ],
+            ];
+        };
+
+        $brandRows = null;
+        $resolveBrandRows = function () use (&$brandRows, $scopeBase, $applyPriceBounds, $request, $applyOnSale, $applyFreeShipping, $selectedAvailability, $applyAvailabilityBuckets) {
+            return $brandRows ??= Product::query()
+                ->tap($scopeBase)
+                ->tap($applyPriceBounds)
+                ->when($request->boolean('on_sale'), $applyOnSale)
+                ->when($request->boolean('free_shipping'), $applyFreeShipping)
+                ->when($selectedAvailability !== [], fn ($q) => $applyAvailabilityBuckets($q, $selectedAvailability))
+                ->whereNotNull('brand')
+                ->where('brand', '!=', '')
+                ->selectRaw('brand as name, COUNT(*) as products_count')
+                ->groupBy('brand')
+                ->orderBy('brand')
+                ->get()
+                ->map(fn ($row) => [
+                    'name' => (string) $row->name,
+                    'products_count' => (int) $row->products_count,
+                ])
+                ->values();
+        };
+
+        $brands = fn () => $resolveBrandRows()->pluck('name')->values();
+        $brandCounts = fn () => $resolveBrandRows();
 
         $variantFilters = fn () => ProductVariant::query()
             ->selectRaw('type, value, COUNT(DISTINCT product_id) as products_count')
-            ->whereHas('product', $scopeBase)
+            ->whereHas('product', function ($pq) use ($scopeBase, $applyPriceBounds, $request, $applyOnSale, $applyFreeShipping, $selectedAvailability, $applyAvailabilityBuckets, $selectedBrands) {
+                $pq->tap($scopeBase)
+                    ->tap($applyPriceBounds)
+                    ->when($request->boolean('on_sale'), $applyOnSale)
+                    ->when($request->boolean('free_shipping'), $applyFreeShipping)
+                    ->when($selectedAvailability !== [], fn ($q) => $applyAvailabilityBuckets($q, $selectedAvailability))
+                    ->when($selectedBrands !== [], fn ($q) => $q->whereIn('brand', $selectedBrands));
+            })
             ->whereNotNull('type')
             ->where('type', '!=', '')
             ->whereNotNull('value')
@@ -265,10 +425,22 @@ class ShopController extends Controller
             'filterCategories' => fn () => Category::storefrontFilterTree(),
             'allProductsCount' => fn () => (int) $catalogueStats()->total,
             'brands' => $brands,
+            'brandCounts' => $brandCounts,
+            'selectedBrands' => $selectedBrands,
+            'selectedAvailability' => $selectedAvailability,
             'variantFilters' => $variantFilters,
+            'availabilityCounts' => fn () => $resolveFacetSummary()['availability'],
+            'ratingCounts' => fn () => $resolveFacetSummary()['ratings'],
+            'scopePriceRange' => fn () => [
+                'min' => $resolveFacetSummary()['scope_min_price'],
+                'max' => $resolveFacetSummary()['scope_max_price'],
+            ],
+            'appliedMin' => $minPrice !== null ? (string) (0 + $minPrice) : '',
+            'appliedMax' => $maxPrice !== null ? (string) (0 + $maxPrice) : '',
             'sort' => $sort,
             'minRating' => $request->input('min_rating'),
             'perPage' => $productsPerPage,
+            'defaultPerPage' => $defaultPerPage,
             'freeShipping' => $request->boolean('free_shipping'),
             'q' => $term,
             'priceCeiling' => fn () => max(5000, (int) (ceil(max((int) $catalogueStats()->max_price, 5000) / 50) * 50)),

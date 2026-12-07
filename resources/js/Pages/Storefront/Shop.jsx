@@ -81,10 +81,19 @@ export default function ShopPage({
   filterCategories = [],
   allProductsCount, 
   brands, 
+  brandCounts = [],
+  selectedBrands = [],
+  selectedAvailability = [],
   variantFilters = [],
+  availabilityCounts = null,
+  ratingCounts = null,
+  scopePriceRange = null,
+  appliedMin = '',
+  appliedMax = '',
   sort, 
   minRating,
   perPage,
+  defaultPerPage = 12,
   freeShipping = false,
   q, 
   priceCeiling,
@@ -98,21 +107,21 @@ export default function ShopPage({
   const pageUrl = usePage()?.url || (typeof window !== 'undefined' ? `${window.location.pathname}${window.location.search}` : '/shop');
   const [urlPath, urlQueryString = ''] = pageUrl.split('?');
   const isTemplateOne = app?.settings?.storefront_template === 'template-1';
+  const showCounts = app?.settings?.shop_show_availability_counts !== false && availabilityCounts !== null;
   const categories = filterCategories || [];
 
   const maxPrice = Math.max(1000, parseInt(priceCeiling || 100000));
   
   // Get query params from current URL
   const urlParams = new URLSearchParams(urlQueryString);
-  const minVal = urlParams.get('min') || '';
-  const maxVal = urlParams.get('max') || '';
-  const activeBrand = urlParams.get('brand') || '';
+  const minVal = appliedMin !== '' ? String(appliedMin) : (urlParams.get('min') || '');
+  const maxVal = appliedMax !== '' ? String(appliedMax) : (urlParams.get('max') || '');
   const isFlashView = urlParams.get('flash') === '1';
   const onSale = urlParams.get('on_sale') === '1';
-  const inStock = urlParams.get('in_stock') === '1';
-  const outOfStock = urlParams.get('out_of_stock') === '1';
   const isFreeShipping = Boolean(freeShipping || urlParams.get('free_shipping') === '1');
   const activePerPage = Number(urlParams.get('per_page') || perPage || 0);
+  const resolvedDefaultPerPage = Math.max(1, Number(defaultPerPage || perPage || 12));
+  const perPageOptions = [...new Set([12, 24, 36, 48])].sort((a, b) => a - b);
   const isFeaturedView = urlParams.get('featured') === '1';
   const isNewView = urlParams.get('new') === '1';
   const isBestView = urlParams.get('best') === '1';
@@ -131,6 +140,46 @@ export default function ShopPage({
     : q ? `Search: ${q}` : activeCollection || 'Shop All Products';
 
   const formAction = activeCategory ? `/category/${activeCategory.slug}` : '/shop';
+  const defaultSort = q ? 'relevance' : 'popular';
+
+  const extractArrayParam = (prefix) => {
+    const collected = [];
+    for (const [key, value] of urlParams.entries()) {
+      if (!value) continue;
+      if (key === prefix || key.startsWith(`${prefix}[`)) {
+        if (value.includes(',') && (prefix === 'availability' || prefix === 'brands')) {
+          value.split(',').map(v => v.trim()).filter(Boolean).forEach(v => collected.push(v));
+        } else {
+          collected.push(value.trim());
+        }
+      }
+    }
+    return [...new Set(collected)];
+  };
+
+  const activeAvailability = (() => {
+    if (selectedAvailability?.length > 0) return selectedAvailability;
+    const explicit = extractArrayParam('availability');
+    if (explicit.length > 0) return explicit;
+    const legacy = [];
+    if (urlParams.get('in_stock') === '1') legacy.push('in_stock', 'backorder');
+    if (urlParams.get('backorder') === '1' || urlParams.get('available_to_order') === '1') legacy.push('backorder');
+    if (urlParams.get('out_of_stock') === '1') legacy.push('out_of_stock');
+    return [...new Set(legacy)];
+  })();
+
+  const activeBrandsList = (() => {
+    if (selectedBrands?.length > 0) return selectedBrands;
+    const combined = [
+      ...(urlParams.get('brand') ? [urlParams.get('brand').trim()] : []),
+      ...extractArrayParam('brands'),
+    ].filter(Boolean);
+    return [...new Set(combined)];
+  })();
+
+  const brandOptions = (brandCounts?.length > 0
+    ? brandCounts.map(b => ({ name: b.name, products_count: b.products_count }))
+    : (brands || []).map(name => ({ name, products_count: null })));
 
   useEffect(() => {
     setSelectedMinRating(minRating ? String(minRating) : '');
@@ -227,23 +276,58 @@ export default function ShopPage({
       {isFeaturedView && <input type="hidden" name="featured" value="1" />}
       {isNewView && <input type="hidden" name="new" value="1" />}
       {isBestView && <input type="hidden" name="best" value="1" />}
-      {sort && <input type="hidden" name="sort" value={sort} />}
+      {sort && sort !== defaultSort && <input type="hidden" name="sort" value={sort} />}
       {urlParams.get('per_page') && <input type="hidden" name="per_page" value={urlParams.get('per_page')} />}
     </>
   );
-  const activeVariantValues = (type) => urlParams.getAll(`variants[${type}][]`);
+  const activeVariantValues = (type) => extractArrayParam(`variants[${type}]`);
+  const activeVariantCount = (variantFilters?.length > 0
+    ? variantFilters.reduce((acc, group) => acc + activeVariantValues(group.type).length, 0)
+    : [...new Set([...urlParams.entries()].filter(([k, v]) => k.startsWith('variants[') && v).map(([k, v]) => `${k.replace(/\[\d*\]$/, '')}::${v}`))].length);
   const activeFilterCount = [
-    'min',
-    'max',
-    'brand',
-    'on_sale',
-    'in_stock',
-    'out_of_stock',
-    'free_shipping',
-    'min_rating',
-  ].filter(key => urlParams.get(key)).length + [...urlParams.keys()]
-    .filter(key => key.startsWith('variants[')).length;
-  const hasActiveFilters = activeFilterCount > 0;
+    minVal ? 'min' : null,
+    maxVal ? 'max' : null,
+    urlParams.get('on_sale'),
+    isFreeShipping ? '1' : null,
+    urlParams.get('min_rating'),
+  ].filter(Boolean).length + activeAvailability.length + activeBrandsList.length + activeVariantCount;
+  const hasActiveFilters = activeFilterCount > 0 || Boolean(q) || isFlashView;
+
+  const removeGroupValueUrl = (prefixes, valueToRemove) => {
+    const nextParams = new URLSearchParams(urlQueryString);
+    nextParams.delete('page');
+    const kept = [];
+    for (const [k, v] of [...nextParams.entries()]) {
+      const matched = prefixes.some(prefix => k === prefix || k.startsWith(`${prefix}[`));
+      if (matched) {
+        nextParams.delete(k);
+        if (v && v !== valueToRemove && !(v.includes(',') && prefixes.includes('availability'))) {
+          kept.push(v);
+        } else if (v && v.includes(',') && prefixes.includes('availability')) {
+          v.split(',').map(x => x.trim()).filter(x => x && x !== valueToRemove).forEach(x => kept.push(x));
+        }
+      }
+    }
+    const targetKey = `${prefixes[0]}[]`;
+    kept.forEach(v => nextParams.append(targetKey, v));
+    const qs = nextParams.toString();
+    return qs ? `${formAction}?${qs}` : formAction;
+  };
+
+  const removeAvailabilityUrl = (bucket) => {
+    const nextParams = new URLSearchParams(urlQueryString);
+    nextParams.delete('page');
+    for (const legacyKey of ['availability', 'in_stock', 'backorder', 'available_to_order', 'out_of_stock']) {
+      for (const k of [...nextParams.keys()]) {
+        if (k === legacyKey || k.startsWith(`${legacyKey}[`)) {
+          nextParams.delete(k);
+        }
+      }
+    }
+    activeAvailability.filter(item => item !== bucket).forEach(item => nextParams.append('availability[]', item));
+    const qs = nextParams.toString();
+    return qs ? `${formAction}?${qs}` : formAction;
+  };
 
   const removeFilterUrl = (key, valueToRemove = null) => {
     const nextParams = new URLSearchParams(urlQueryString);
@@ -251,28 +335,34 @@ export default function ShopPage({
     if (valueToRemove === null) {
       nextParams.delete(key);
     } else {
-      const remaining = nextParams.getAll(key).filter(item => item !== valueToRemove);
-      nextParams.delete(key);
-      remaining.forEach(item => nextParams.append(key, item));
+      const baseKey = key.replace(/\[[^\]]*\]$/, '');
+      return removeGroupValueUrl([baseKey], valueToRemove);
     }
     const qs = nextParams.toString();
     return qs ? `${formAction}?${qs}` : formAction;
   };
 
   const activeFilterChips = [];
-  if (q) activeFilterChips.push({ key: 'q', label: `Search: ${q}`, href: removeFilterUrl(urlParams.has('search') && !urlParams.has('q') ? 'search' : 'q') });
+  if (q) activeFilterChips.push({ key: 'q', label: `${activeCategory ? `In ${activeCategory.name}` : 'Search'}: ${q}`, href: removeFilterUrl(urlParams.has('search') && !urlParams.has('q') ? 'search' : 'q') });
   if (minVal) activeFilterChips.push({ key: 'min', label: `Min: ৳${minVal}`, href: removeFilterUrl('min') });
   if (maxVal) activeFilterChips.push({ key: 'max', label: `Max: ৳${maxVal}`, href: removeFilterUrl('max') });
-  if (activeBrand) activeFilterChips.push({ key: 'brand', label: `Brand: ${activeBrand}`, href: removeFilterUrl('brand') });
+  activeBrandsList.forEach(brandName => {
+    activeFilterChips.push({
+      key: `brand-${brandName.toLowerCase()}`,
+      label: `Brand: ${brandName}`,
+      href: removeGroupValueUrl(['brands', 'brand'], brandName),
+    });
+  });
   if (urlParams.get('min_rating')) activeFilterChips.push({ key: 'min_rating', label: `${urlParams.get('min_rating')}★ & Up`, href: removeFilterUrl('min_rating') });
   if (onSale) activeFilterChips.push({ key: 'on_sale', label: 'On Sale', href: removeFilterUrl('on_sale') });
-  if (inStock) activeFilterChips.push({ key: 'in_stock', label: 'Available to order', href: removeFilterUrl('in_stock') });
-  if (outOfStock) activeFilterChips.push({ key: 'out_of_stock', label: 'Out of Stock', href: removeFilterUrl('out_of_stock') });
+  if (activeAvailability.includes('in_stock')) activeFilterChips.push({ key: 'avail-in_stock', label: 'In Stock', href: removeAvailabilityUrl('in_stock') });
+  if (activeAvailability.includes('backorder')) activeFilterChips.push({ key: 'avail-backorder', label: 'Available to order', href: removeAvailabilityUrl('backorder') });
+  if (activeAvailability.includes('out_of_stock')) activeFilterChips.push({ key: 'avail-out_of_stock', label: 'Out of Stock', href: removeAvailabilityUrl('out_of_stock') });
   if (isFreeShipping) activeFilterChips.push({ key: 'free_shipping', label: 'Free Shipping', href: removeFilterUrl('free_shipping') });
   if (isFlashView) activeFilterChips.push({ key: 'flash', label: 'Flash Sale', href: removeFilterUrl('flash') });
   const seenVariantChips = new Set();
   for (const [key, value] of urlParams.entries()) {
-    const match = key.match(/^variants\[(.+)\]\[.*\]$/);
+    const match = key.match(/^variants\[([^\]]+)\](?:\[.*\])?$/);
     if (!match || !value) continue;
     const type = match[1];
     const chipId = `${type.toLowerCase()}::${value.toLowerCase()}`;
@@ -281,7 +371,7 @@ export default function ShopPage({
     activeFilterChips.push({
       key: `variant-${chipId}`,
       label: `${type}: ${value}`,
-      href: removeFilterUrl(key, value),
+      href: removeGroupValueUrl([`variants[${type}]`], value),
     });
   }
 
@@ -293,6 +383,15 @@ export default function ShopPage({
     if (isBestView) keepParams.set('best', '1');
     if (sort && !['relevance', 'popular'].includes(sort)) keepParams.set('sort', sort);
     if (urlParams.get('per_page')) keepParams.set('per_page', urlParams.get('per_page'));
+    const qs = keepParams.toString();
+    return qs ? `${formAction}?${qs}` : formAction;
+  })();
+
+  const resetAllUrl = (() => {
+    const keepParams = new URLSearchParams();
+    if (isFeaturedView) keepParams.set('featured', '1');
+    if (isNewView) keepParams.set('new', '1');
+    if (isBestView) keepParams.set('best', '1');
     const qs = keepParams.toString();
     return qs ? `${formAction}?${qs}` : formAction;
   })();
@@ -309,12 +408,26 @@ export default function ShopPage({
     e.preventDefault();
     const formData = new FormData(e.target);
     const params = new URLSearchParams();
-    
+    let rawMin = null;
+    let rawMax = null;
+
     formData.forEach((value, key) => {
-      if (value !== '') {
-        params.append(key, value);
+      const trimmed = String(value || '').trim();
+      if (!trimmed) return;
+      if (key === 'min') {
+        rawMin = trimmed;
+      } else if (key === 'max') {
+        rawMax = trimmed;
+      } else {
+        params.append(key, trimmed);
       }
     });
+
+    if (rawMin !== null && rawMax !== null && Number(rawMin) > Number(rawMax)) {
+      [rawMin, rawMax] = [rawMax, rawMin];
+    }
+    if (rawMin !== null) params.set('min', rawMin);
+    if (rawMax !== null) params.set('max', rawMax);
 
     const qs = params.toString();
     router.get(qs ? `${formAction}?${qs}` : formAction, {}, { preserveState: true });
@@ -325,9 +438,13 @@ export default function ShopPage({
     const newSort = e.target.value;
     const currentParams = new URLSearchParams(urlQueryString);
     currentParams.delete('page');
-    currentParams.set('sort', newSort || 'popular');
-    
-    router.get(`${formAction}?${currentParams.toString()}`, {}, { preserveState: true });
+    if (!newSort || newSort === defaultSort) {
+      currentParams.delete('sort');
+    } else {
+      currentParams.set('sort', newSort);
+    }
+    const qs = currentParams.toString();
+    router.get(qs ? `${formAction}?${qs}` : formAction, {}, { preserveState: true });
   };
 
   const handlePerPageChange = (e) => {
@@ -343,6 +460,20 @@ export default function ShopPage({
     router.get(qs ? `${formAction}?${qs}` : formAction, {}, { preserveState: true });
   };
 
+  const availabilityOptions = [
+    { value: 'in_stock', label: 'In Stock', count: availabilityCounts?.in_stock },
+    { value: 'backorder', label: 'Available to order', count: availabilityCounts?.backorder },
+    { value: 'out_of_stock', label: 'Out of Stock', count: availabilityCounts?.out_of_stock },
+  ];
+  const dealOptions = [
+    { name: 'on_sale', label: 'On Sale', checked: onSale, count: availabilityCounts?.on_sale },
+    { name: 'free_shipping', label: 'Free Shipping', checked: isFreeShipping, count: availabilityCounts?.free_shipping },
+  ];
+  const scopeRangeText = scopePriceRange?.max > 0
+    ? `Category range: ৳${Number(scopePriceRange.min || 0).toLocaleString()} – ৳${Number(scopePriceRange.max).toLocaleString()}`
+    : '';
+  const allProductsSearchUrl = q ? `/shop?q=${encodeURIComponent(q)}` : '/shop';
+
   if (isTemplateOne) {
     return (
       <StorefrontLayout title={title} app={app} activeCategory={activeCategory}>
@@ -355,13 +486,13 @@ export default function ShopPage({
             {activeCategory && <p className="mt-2 max-w-3xl text-sm leading-relaxed text-gray-600">{String(activeCategory.description || activeCategory.meta_description || '').replace(/<[^>]*>/g, '')}</p>}
           </header>
           <div className="template-1-shop-toolbar">
-            <div className="template-1-shop-actions">
+              <div className="template-1-shop-actions">
               <button type="button" onClick={() => setIsFilterOpen(open => !open)} className={isFilterOpen ? 'is-active' : ''}>
                 <svg aria-hidden="true" width="15" height="15" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" /></svg>
                 Filter
-                {hasActiveFilters && <span className="template-1-filter-count">{activeFilterCount}</span>}
+                {activeFilterCount > 0 && <span className="template-1-filter-count">{activeFilterCount}</span>}
               </button>
-              {hasActiveFilters && <Link href={clearFiltersUrl} className="template-1-clear-filters">Clear filters</Link>}
+              {hasActiveFilters && <Link href={resetAllUrl} className="template-1-clear-filters">Clear filters</Link>}
             </div>
             <div className="template-1-shop-nav-row">
               <div className="template-1-filter-row" role="tablist" aria-label="Shop categories">
@@ -373,7 +504,7 @@ export default function ShopPage({
               <div className="flex flex-wrap items-center gap-2">
                 <label className="template-1-shop-sort">
                   <span>Order by</span>
-                  <select value={sort || (q ? 'relevance' : 'popular')} onChange={handleSortChange} aria-label="Order products">
+                  <select value={sort || defaultSort} onChange={handleSortChange} aria-label="Order products">
                     {q && <option value="relevance">Best Match</option>}
                     <option value="popular">Popular</option>
                     <option value="newest">Newest First</option>
@@ -386,15 +517,14 @@ export default function ShopPage({
                 </label>
                 <select
                   aria-label="Products per page"
-                  value={[12, 24, 36, 48].includes(activePerPage) ? String(activePerPage) : ''}
+                  value={perPageOptions.includes(activePerPage) && urlParams.get('per_page') ? String(activePerPage) : ''}
                   onChange={handlePerPageChange}
                   className="border border-gray-200 rounded-md text-xs px-2.5 py-2 bg-white text-gray-700"
                 >
-                  <option value="">Default / page</option>
-                  <option value="12">12 / page</option>
-                  <option value="24">24 / page</option>
-                  <option value="36">36 / page</option>
-                  <option value="48">48 / page</option>
+                  <option value="">Default ({resolvedDefaultPerPage})</option>
+                  {perPageOptions.map(count => (
+                    <option key={count} value={String(count)}>{count} / page</option>
+                  ))}
                 </select>
               </div>
             </div>
@@ -411,7 +541,7 @@ export default function ShopPage({
               <form key={urlQueryString || 't1-clean'} onSubmit={handleFilterSubmit} className="template-1-filter-panel template-1-filter-drawer" role="dialog" aria-modal="true" aria-label="Product filters">
                 <div className="template-1-filter-drawer-header">
                   <h2>Filters</h2>
-                  <button type="button" onClick={() => setIsFilterOpen(false)} aria-label="Close filters">
+                  <button type="button" onClick={() => setIsFilterOpen(false)} aria-label="Close filters" className="min-h-11 min-w-11 inline-flex items-center justify-center">
                     <svg aria-hidden="true" width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 6l12 12M18 6 6 18" /></svg>
                   </button>
                 </div>
@@ -421,7 +551,7 @@ export default function ShopPage({
 
               <div className="template-1-filter-categories">
                 <h3>Categories</h3>
-                <div className="template-1-filter-category-list">
+                <div className="template-1-filter-category-list max-h-60 overflow-y-auto pr-1">
                   <Link href={buildCategoryHref(null)} className={!activeCategory && !isCollectionView ? 'is-active' : ''}>
                     <span>All Products</span>
                     <span>{allProductsCount || categories.reduce((acc, cat) => acc + cat.products_count, 0)}</span>
@@ -435,62 +565,116 @@ export default function ShopPage({
                 <div className="flex items-center gap-2">
                   <div className="flex items-center flex-1 border border-gray-300 rounded-lg overflow-hidden focus-within:border-[#717fe0] focus-within:ring-1 focus-within:ring-[#717fe0] transition-all bg-white">
                     <span className="pl-3 text-xs text-gray-400 font-medium">৳</span>
-                    <input type="number" name="min" min="0" max={maxPrice} defaultValue={minVal} placeholder="Min" className="w-full min-w-0 px-2 py-2 text-sm focus:outline-none bg-transparent" />
+                    <input type="number" name="min" min="0" max={maxPrice} defaultValue={minVal} placeholder={scopePriceRange?.max > 0 ? String(scopePriceRange.min) : 'Min'} className="w-full min-w-0 px-2 py-2 text-sm focus:outline-none bg-transparent" />
                   </div>
                   <span className="text-gray-400 shrink-0">–</span>
                   <div className="flex items-center flex-1 border border-gray-300 rounded-lg overflow-hidden focus-within:border-[#717fe0] focus-within:ring-1 focus-within:ring-[#717fe0] transition-all bg-white">
                     <span className="pl-3 text-xs text-gray-400 font-medium">৳</span>
-                    <input type="number" name="max" min="0" max={maxPrice} defaultValue={maxVal} placeholder="Max" className="w-full min-w-0 px-2 py-2 text-sm focus:outline-none bg-transparent" />
+                    <input type="number" name="max" min="0" max={maxPrice} defaultValue={maxVal} placeholder={scopePriceRange?.max > 0 ? String(scopePriceRange.max) : 'Max'} className="w-full min-w-0 px-2 py-2 text-sm focus:outline-none bg-transparent" />
                   </div>
                 </div>
+                {scopeRangeText && <p className="mt-1.5 text-[11px] text-gray-500">{scopeRangeText}</p>}
               </div>
 
-              {brands?.length > 0 && (
+              {brandOptions.length > 0 && (
                 <div className="flex-1 min-w-[200px]">
-                  <h3 className="text-sm font-bold text-gray-900 mb-3 uppercase tracking-wider">Brand</h3>
-                  <select name="brand" defaultValue={activeBrand} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#717fe0] focus:ring-1 focus:ring-[#717fe0] bg-white">
-                    <option value="">All brands</option>
-                    {brands.map(brand => <option key={brand} value={brand}>{brand}</option>)}
-                  </select>
+                  <div className="flex items-center justify-between mb-3">
+                    <h3 className="text-sm font-bold text-gray-900 uppercase tracking-wider mb-0">Brands</h3>
+                    {activeBrandsList.length > 0 && (
+                      <Link href={removeGroupValueUrl(['brands', 'brand'], null)} className="text-xs font-semibold text-[#717fe0] hover:underline">All Brands</Link>
+                    )}
+                  </div>
+                  <div className="space-y-1 max-h-44 overflow-y-auto pr-1">
+                    {brandOptions.map(brand => (
+                      <label key={brand.name} className="flex items-center justify-between gap-2 min-h-[38px] py-1 cursor-pointer group">
+                        <span className="flex items-center gap-2 min-w-0">
+                          <input
+                            type="checkbox"
+                            name="brands[]"
+                            value={brand.name}
+                            defaultChecked={activeBrandsList.includes(brand.name)}
+                            className="w-4 h-4 text-[#717fe0] border-gray-300 rounded focus:ring-[#717fe0]"
+                          />
+                          <span className="text-gray-600 group-hover:text-[#717fe0] truncate">{brand.name}</span>
+                        </span>
+                        {showCounts && brand.products_count !== null && (
+                          <span className="text-xs text-gray-400">{brand.products_count}</span>
+                        )}
+                      </label>
+                    ))}
+                  </div>
                 </div>
               )}
 
               <div className="flex-1 min-w-[200px]">
                 <h3 className="text-sm font-bold text-gray-900 mb-3 uppercase tracking-wider">Availability</h3>
-                <div className="space-y-3">
-                  <label className="flex items-center gap-2 cursor-pointer group">
-                    <input type="checkbox" name="on_sale" value="1" defaultChecked={onSale} className="w-4 h-4 text-[#717fe0] border-gray-300 rounded focus:ring-[#717fe0]" />
-                    <span className="text-gray-600 group-hover:text-[#717fe0]">On Sale</span>
-                  </label>
-                  <label className="flex items-center gap-2 cursor-pointer group">
-                    <input type="checkbox" name="in_stock" value="1" defaultChecked={inStock} className="w-4 h-4 text-[#717fe0] border-gray-300 rounded focus:ring-[#717fe0]" />
-                    <span className="text-gray-600 group-hover:text-[#717fe0]">Available to order</span>
-                  </label>
-                  <label className="flex items-center gap-2 cursor-pointer group">
-                    <input type="checkbox" name="out_of_stock" value="1" defaultChecked={outOfStock} className="w-4 h-4 text-[#717fe0] border-gray-300 rounded focus:ring-[#717fe0]" />
-                    <span className="text-gray-600 group-hover:text-[#717fe0]">Out of Stock</span>
-                  </label>
-                  <label className="flex items-center gap-2 cursor-pointer group">
-                    <input type="checkbox" name="free_shipping" value="1" defaultChecked={isFreeShipping} className="w-4 h-4 text-[#717fe0] border-gray-300 rounded focus:ring-[#717fe0]" />
-                    <span className="text-gray-600 group-hover:text-[#717fe0]">Free Shipping</span>
-                  </label>
+                <div className="space-y-1">
+                  {availabilityOptions.map(opt => {
+                    const isChecked = activeAvailability.includes(opt.value);
+                    const isMuted = showCounts && Number(opt.count || 0) === 0 && !isChecked;
+                    return (
+                      <label key={opt.value} className={`flex items-center justify-between gap-2 min-h-[38px] py-1 cursor-pointer group ${isMuted ? 'opacity-55' : ''}`}>
+                        <span className="flex items-center gap-2 min-w-0">
+                          <input
+                            type="checkbox"
+                            name="availability[]"
+                            value={opt.value}
+                            defaultChecked={isChecked}
+                            className="w-4 h-4 text-[#717fe0] border-gray-300 rounded focus:ring-[#717fe0]"
+                          />
+                          <span className="text-gray-600 group-hover:text-[#717fe0]">{opt.label}</span>
+                        </span>
+                        {showCounts && <span className="text-xs text-gray-400">{opt.count ?? 0}</span>}
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex-1 min-w-[200px]">
+                <h3 className="text-sm font-bold text-gray-900 mb-3 uppercase tracking-wider">Deals &amp; Delivery</h3>
+                <div className="space-y-1">
+                  {dealOptions.map(opt => {
+                    const isMuted = showCounts && Number(opt.count || 0) === 0 && !opt.checked;
+                    return (
+                      <label key={opt.name} className={`flex items-center justify-between gap-2 min-h-[38px] py-1 cursor-pointer group ${isMuted ? 'opacity-55' : ''}`}>
+                        <span className="flex items-center gap-2 min-w-0">
+                          <input
+                            type="checkbox"
+                            name={opt.name}
+                            value="1"
+                            defaultChecked={opt.checked}
+                            className="w-4 h-4 text-[#717fe0] border-gray-300 rounded focus:ring-[#717fe0]"
+                          />
+                          <span className="text-gray-600 group-hover:text-[#717fe0]">{opt.label}</span>
+                        </span>
+                        {showCounts && <span className="text-xs text-gray-400">{opt.count ?? 0}</span>}
+                      </label>
+                    );
+                  })}
                 </div>
               </div>
 
               <div className="flex-1 min-w-[200px]">
                 <h3 className="text-sm font-bold text-gray-900 mb-3 uppercase tracking-wider">Average Rating</h3>
-                <div className="space-y-2 text-sm">
+                <div className="space-y-1 text-sm">
                   {[5, 4, 3, 2, 1].map((stars) => {
                     const isActive = Number(selectedMinRating) === stars;
+                    const count = ratingCounts?.[stars];
+                    const isMuted = showCounts && count !== undefined && Number(count) === 0 && !isActive;
                     return (
                       <button
                         key={stars}
                         type="button"
                         onClick={() => setSelectedMinRating(isActive ? '' : String(stars))}
-                        className={`flex w-full items-center gap-2 text-left ${isActive ? 'font-bold text-[#717fe0]' : 'text-gray-600 hover:text-[#717fe0]'}`}
+                        aria-pressed={isActive}
+                        className={`flex w-full items-center justify-between gap-2 text-left min-h-[38px] py-1 ${isActive ? 'font-bold text-[#717fe0]' : 'text-gray-600 hover:text-[#717fe0]'} ${isMuted ? 'opacity-55' : ''}`}
                       >
-                        <span>{'★'.repeat(stars)}{'☆'.repeat(5 - stars)}</span>
-                        <span className="text-xs">&amp; Up</span>
+                        <span className="flex items-center gap-2">
+                          <span>{'★'.repeat(stars)}{'☆'.repeat(5 - stars)}</span>
+                          <span className="text-xs">&amp; Up</span>
+                        </span>
+                        {showCounts && count !== undefined && <span className="text-xs text-gray-400">{count}</span>}
                       </button>
                     );
                   })}
@@ -500,9 +684,9 @@ export default function ShopPage({
               {variantFilters?.length > 0 && variantFilters.map(group => (
                 <div key={group.type} className="flex-1 min-w-[200px]">
                   <h3 className="text-sm font-bold text-gray-900 mb-3 uppercase tracking-wider">{group.type}</h3>
-                  <div className="space-y-3 max-h-40 overflow-y-auto pr-1">
+                  <div className="space-y-1 max-h-44 overflow-y-auto pr-1">
                     {group.options.map(option => (
-                      <label key={option.value} className="flex items-center justify-between gap-2 cursor-pointer group">
+                      <label key={option.value} className="flex items-center justify-between gap-2 min-h-[38px] py-1 cursor-pointer group">
                         <span className="flex items-center gap-2 min-w-0">
                           <input
                             type="checkbox"
@@ -521,7 +705,7 @@ export default function ShopPage({
               ))}
 
               <div className="template-1-filter-buttons">
-                <Link href={clearFiltersUrl}>Clear</Link>
+                <Link href={resetAllUrl}>Clear</Link>
                 <button type="submit">Apply Filter</button>
               </div>
               </form>
@@ -540,7 +724,7 @@ export default function ShopPage({
                   <span aria-hidden="true" className="text-sm leading-none">&times;</span>
                 </Link>
               ))}
-              <Link href={clearFiltersUrl} className="text-xs font-semibold text-gray-600 hover:underline px-2">Clear all</Link>
+              <Link href={resetAllUrl} className="text-xs font-semibold text-gray-600 hover:underline px-2">Clear all</Link>
             </div>
           )}
 
@@ -550,7 +734,12 @@ export default function ShopPage({
             <div className="template-1-empty">
               <h2>No products found</h2>
               <p>Try adjusting your filters or search term.</p>
-              <Link href="/shop">Clear all filters</Link>
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                <Link href={resetAllUrl}>Clear all filters</Link>
+                {activeCategory && q && (
+                  <Link href={allProductsSearchUrl}>Search &ldquo;{q}&rdquo; in all products</Link>
+                )}
+              </div>
             </div>
           ) : (
             <>
@@ -589,9 +778,13 @@ export default function ShopPage({
             role={isFilterOpen ? 'dialog' : undefined}
             aria-modal={isFilterOpen ? 'true' : undefined}
             aria-label="Product filters"
-            className={`fixed inset-y-0 left-0 z-[80] w-[300px] max-w-[90%] bg-white p-4 shadow-2xl transition-transform duration-300 overflow-y-auto lg:static lg:z-auto lg:w-[270px] lg:shrink-0 lg:translate-x-0 lg:overflow-visible lg:p-0 lg:shadow-none lg:bg-transparent lg:transition-none ${isFilterOpen ? 'translate-x-0 visible' : '-translate-x-full invisible lg:visible'}`}
+            className={`fixed inset-y-0 left-0 z-[80] w-[300px] max-w-[90%] bg-white p-4 shadow-2xl transition-transform duration-300 overflow-y-auto lg:static lg:z-auto lg:w-[252px] xl:w-[270px] lg:shrink-0 lg:translate-x-0 lg:overflow-visible lg:p-0 lg:shadow-none lg:bg-transparent lg:transition-none ${isFilterOpen ? 'translate-x-0 visible' : '-translate-x-full invisible lg:visible'}`}
           >
-            <form key={urlQueryString || 't2-clean'} onSubmit={handleFilterSubmit} className="bg-white rounded-xl border border-gray-100 p-5 space-y-6 lg:sticky lg:top-24">
+            <form
+              key={urlQueryString || 't2-clean'}
+              onSubmit={handleFilterSubmit}
+              className="bg-white rounded-xl border border-gray-100 p-5 space-y-6 lg:sticky lg:top-[calc(var(--storefront-sticky-h,72px)+1rem)] lg:max-h-[calc(100vh-var(--storefront-sticky-h,72px)-2rem)] lg:overflow-y-auto custom-scrollbar"
+            >
               
               {selectedMinRating && <input type="hidden" name="min_rating" value={selectedMinRating} />}
               {q && <input type="hidden" name="q" value={q} />}
@@ -599,7 +792,7 @@ export default function ShopPage({
               
               <div className="flex items-center justify-between lg:hidden border-b border-gray-100 pb-3 -mt-1">
                 <span className="font-extrabold text-gray-900 text-lg">Filters</span>
-                <button type="button" onClick={() => setIsFilterOpen(false)} aria-label="Close filters" className="grid h-8 w-8 place-items-center rounded-md bg-gray-50 text-gray-500 hover:bg-gray-100">
+                <button type="button" onClick={() => setIsFilterOpen(false)} aria-label="Close filters" className="grid h-11 w-11 place-items-center rounded-md bg-gray-50 text-gray-600 hover:bg-gray-100">
                   <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M6 6l12 12M18 6 6 18"/></svg>
                 </button>
               </div>
@@ -607,9 +800,9 @@ export default function ShopPage({
               {/* Categories */}
               <div>
                 <h3 className="text-sm font-bold text-gray-900 mb-3 uppercase tracking-wider">Categories</h3>
-                <ul className="space-y-2 text-sm">
+                <ul className="space-y-2 text-sm max-h-64 overflow-y-auto pr-1 custom-scrollbar">
                   <li>
-                    <Link href={buildCategoryHref(null)} className={`flex items-center justify-between group ${!activeCategory && !isCollectionView ? 'text-[#f15a24] font-bold' : 'text-gray-600 hover:text-[#f15a24]'}`}>
+                    <Link href={buildCategoryHref(null)} className={`flex items-center justify-between py-1 group ${!activeCategory && !isCollectionView ? 'text-[#f15a24] font-bold' : 'text-gray-600 hover:text-[#f15a24]'}`}>
                       <span className="truncate">All Products</span>
                       <span className={`text-xs px-2 py-0.5 rounded-full ${!activeCategory && !isCollectionView ? 'bg-[#f15a24]/10 text-[#f15a24]' : 'bg-gray-100 text-gray-500 group-hover:bg-[#f15a24]/10 group-hover:text-[#f15a24]'}`}>
                         {allProductsCount || categories.reduce((acc, cat) => acc + cat.products_count, 0)}
@@ -628,14 +821,15 @@ export default function ShopPage({
                 <div className="flex items-center gap-2">
                   <div className="flex items-center flex-1 border border-gray-200 rounded-lg overflow-hidden focus-within:border-[#f15a24] focus-within:ring-1 focus-within:ring-[#f15a24] transition-all">
                     <span className="pl-3 text-xs text-gray-400 font-medium">৳</span>
-                    <input type="number" name="min" min="0" max={maxPrice} defaultValue={minVal} placeholder="Min" className="w-full min-w-0 px-2 py-2 text-sm focus:outline-none bg-transparent" />
+                    <input type="number" name="min" min="0" max={maxPrice} defaultValue={minVal} placeholder={scopePriceRange?.max > 0 ? String(scopePriceRange.min) : 'Min'} className="w-full min-w-0 px-2 py-2 text-sm focus:outline-none bg-transparent" />
                   </div>
                   <span className="text-gray-400 shrink-0">–</span>
                   <div className="flex items-center flex-1 border border-gray-200 rounded-lg overflow-hidden focus-within:border-[#f15a24] focus-within:ring-1 focus-within:ring-[#f15a24] transition-all">
                     <span className="pl-3 text-xs text-gray-400 font-medium">৳</span>
-                    <input type="number" name="max" min="0" max={maxPrice} defaultValue={maxVal} placeholder="Max" className="w-full min-w-0 px-2 py-2 text-sm focus:outline-none bg-transparent" />
+                    <input type="number" name="max" min="0" max={maxPrice} defaultValue={maxVal} placeholder={scopePriceRange?.max > 0 ? String(scopePriceRange.max) : 'Max'} className="w-full min-w-0 px-2 py-2 text-sm focus:outline-none bg-transparent" />
                   </div>
                 </div>
+                {scopeRangeText && <p className="mt-1.5 text-[11px] text-gray-500">{scopeRangeText}</p>}
               </div>
 
               <div className="h-px bg-gray-100"></div>
@@ -643,25 +837,32 @@ export default function ShopPage({
               {/* Average Rating */}
               <div>
                 <h3 className="text-sm font-bold text-gray-900 mb-3 uppercase tracking-wider">Average Rating</h3>
-                <ul className="space-y-2.5 text-sm">
+                <ul className="space-y-1 text-sm">
                   {[5, 4, 3, 2, 1].map((stars) => {
                     const isActive = Number(selectedMinRating) === stars;
+                    const count = ratingCounts?.[stars];
+                    const isMuted = showCounts && count !== undefined && Number(count) === 0 && !isActive;
                     return (
                       <li key={stars}>
                         <button
                           type="button"
                           onClick={() => setSelectedMinRating(isActive ? '' : String(stars))}
                           aria-pressed={isActive}
-                          className={`flex w-full items-center gap-2 text-left text-gray-600 hover:text-[#f2541c] ${isActive ? 'font-bold text-[#f2541c]' : ''}`}
+                          className={`flex w-full items-center justify-between gap-2 text-left min-h-[40px] py-1 ${isActive ? 'font-bold text-[#c83e0b]' : 'text-gray-600 hover:text-[#c83e0b]'} ${isMuted ? 'opacity-55' : ''}`}
                         >
-                          <div className={`w-4 h-4 rounded border flex items-center justify-center transition-colors ${isActive ? 'bg-[#f2541c] border-[#f2541c]' : 'border-gray-300'}`}>
-                            {isActive && <svg className="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7"/></svg>}
-                          </div>
-                          <div className="flex items-center gap-0.5">
-                            <span className="text-amber-400 tracking-tight leading-none text-base">{'★'.repeat(stars)}</span>
-                            <span className="text-gray-200 tracking-tight leading-none text-base">{'★'.repeat(5 - stars)}</span>
-                          </div>
-                          <span className="text-xs text-gray-500">& Up</span>
+                          <span className="flex items-center gap-2">
+                            <span className={`w-4 h-4 rounded border flex items-center justify-center transition-colors ${isActive ? 'bg-[#c83e0b] border-[#c83e0b]' : 'border-gray-300'}`}>
+                              {isActive && <svg className="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7"/></svg>}
+                            </span>
+                            <span className="flex items-center gap-0.5">
+                              <span className="text-amber-400 tracking-tight leading-none text-base">{'★'.repeat(stars)}</span>
+                              <span className="text-gray-200 tracking-tight leading-none text-base">{'★'.repeat(5 - stars)}</span>
+                            </span>
+                            <span className="text-xs text-gray-500">& Up</span>
+                          </span>
+                          {showCounts && count !== undefined && (
+                            <span className="text-xs text-gray-400">{count}</span>
+                          )}
                         </button>
                       </li>
                     );
@@ -671,7 +872,7 @@ export default function ShopPage({
                       <button
                         type="button"
                         onClick={() => setSelectedMinRating('')}
-                        className="text-xs font-semibold text-[#f2541c] hover:underline pl-6"
+                        className="text-xs font-semibold text-[#c83e0b] hover:underline pl-6"
                       >
                         Clear rating
                       </button>
@@ -680,24 +881,31 @@ export default function ShopPage({
                 </ul>
               </div>
 
-              {/* Product Tags (brands) */}
-              {brands?.length > 0 && (
+              {/* Brands (multi-select) */}
+              {brandOptions.length > 0 && (
                 <>
                   <div className="h-px bg-gray-100"></div>
                   <div>
-                    <h3 className="text-sm font-bold text-gray-900 mb-3 uppercase tracking-wider">Brands</h3>
-                    <ul className="space-y-2 max-h-48 overflow-y-auto text-sm pr-2 custom-scrollbar">
-                      <li>
-                        <label className="flex items-center gap-2.5 cursor-pointer text-gray-600 hover:text-[#f2541c] group">
-                          <input type="radio" name="brand" value="" defaultChecked={!activeBrand} className="w-4 h-4 text-[#f2541c] border-gray-300 focus:ring-[#f2541c]" />
-                          <span className="truncate group-hover:font-medium">All Brands</span>
-                        </label>
-                      </li>
-                      {brands.map((brand) => (
-                        <li key={brand}>
-                          <label className="flex items-center gap-2.5 cursor-pointer text-gray-600 hover:text-[#f2541c] group">
-                            <input type="radio" name="brand" value={brand} defaultChecked={activeBrand === brand} className="w-4 h-4 text-[#f2541c] border-gray-300 focus:ring-[#f2541c]" />
-                            <span className="truncate group-hover:font-medium">{brand}</span>
+                    <div className="flex items-center justify-between mb-3">
+                      <h3 className="text-sm font-bold text-gray-900 uppercase tracking-wider">Brands</h3>
+                      <Link
+                        href={activeBrandsList.length > 0 ? removeGroupValueUrl(['brands', 'brand'], null) : formAction}
+                        className={`text-xs font-semibold ${activeBrandsList.length > 0 ? 'text-[#c83e0b] hover:underline' : 'text-gray-400 pointer-events-none'}`}
+                      >
+                        All Brands
+                      </Link>
+                    </div>
+                    <ul className="space-y-1 max-h-48 overflow-y-auto text-sm pr-2 custom-scrollbar">
+                      {brandOptions.map((brand) => (
+                        <li key={brand.name}>
+                          <label className="flex items-center justify-between gap-2.5 min-h-[40px] py-1 cursor-pointer text-gray-600 hover:text-[#c83e0b] group">
+                            <span className="flex items-center gap-2.5 min-w-0">
+                              <input type="checkbox" name="brands[]" value={brand.name} defaultChecked={activeBrandsList.includes(brand.name)} className="w-4 h-4 rounded text-[#c83e0b] border-gray-300 focus:ring-[#c83e0b]" />
+                              <span className="truncate group-hover:font-medium">{brand.name}</span>
+                            </span>
+                            {showCounts && brand.products_count !== null && (
+                              <span className="text-xs text-gray-400">{brand.products_count}</span>
+                            )}
                           </label>
                         </li>
                       ))}
@@ -708,34 +916,60 @@ export default function ShopPage({
 
               <div className="h-px bg-gray-100"></div>
 
-              {/* Product Status */}
+              {/* Stock Availability */}
               <div>
                 <h3 className="text-sm font-bold text-gray-900 mb-3 uppercase tracking-wider">Availability</h3>
-                <ul className="space-y-2.5 text-sm">
-                  <li>
-                    <label className="flex items-center gap-2.5 cursor-pointer text-gray-600 hover:text-[#f2541c] group">
-                      <input type="checkbox" name="on_sale" value="1" defaultChecked={onSale} className="w-4 h-4 rounded text-[#f2541c] border-gray-300 focus:ring-[#f2541c]" />
-                      <span className="group-hover:font-medium">On Sale</span>
-                    </label>
-                  </li>
-                  <li>
-                    <label className="flex items-center gap-2.5 cursor-pointer text-gray-600 hover:text-[#f2541c] group">
-                      <input type="checkbox" name="in_stock" value="1" defaultChecked={inStock} className="w-4 h-4 rounded text-[#f2541c] border-gray-300 focus:ring-[#f2541c]" />
-                      <span className="group-hover:font-medium">Available to order</span>
-                    </label>
-                  </li>
-                  <li>
-                    <label className="flex items-center gap-2.5 cursor-pointer text-gray-600 hover:text-[#f2541c] group">
-                      <input type="checkbox" name="out_of_stock" value="1" defaultChecked={outOfStock} className="w-4 h-4 rounded text-[#f2541c] border-gray-300 focus:ring-[#f2541c]" />
-                      <span className="group-hover:font-medium">Out of Stock</span>
-                    </label>
-                  </li>
-                  <li>
-                    <label className="flex items-center gap-2.5 cursor-pointer text-gray-600 hover:text-[#f2541c] group">
-                      <input type="checkbox" name="free_shipping" value="1" defaultChecked={isFreeShipping} className="w-4 h-4 rounded text-[#f2541c] border-gray-300 focus:ring-[#f2541c]" />
-                      <span className="group-hover:font-medium">Free Shipping</span>
-                    </label>
-                  </li>
+                <ul className="space-y-1 text-sm">
+                  {availabilityOptions.map((opt) => {
+                    const isChecked = activeAvailability.includes(opt.value);
+                    const isMuted = showCounts && Number(opt.count || 0) === 0 && !isChecked;
+                    return (
+                      <li key={opt.value}>
+                        <label className={`flex items-center justify-between gap-2.5 min-h-[40px] py-1 cursor-pointer text-gray-600 hover:text-[#c83e0b] group ${isMuted ? 'opacity-55' : ''}`}>
+                          <span className="flex items-center gap-2.5 min-w-0">
+                            <input
+                              type="checkbox"
+                              name="availability[]"
+                              value={opt.value}
+                              defaultChecked={isChecked}
+                              className="w-4 h-4 rounded text-[#c83e0b] border-gray-300 focus:ring-[#c83e0b]"
+                            />
+                            <span className="group-hover:font-medium">{opt.label}</span>
+                          </span>
+                          {showCounts && <span className="text-xs text-gray-400">{opt.count ?? 0}</span>}
+                        </label>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+
+              <div className="h-px bg-gray-100"></div>
+
+              {/* Deals & Delivery */}
+              <div>
+                <h3 className="text-sm font-bold text-gray-900 mb-3 uppercase tracking-wider">Deals &amp; Delivery</h3>
+                <ul className="space-y-1 text-sm">
+                  {dealOptions.map((opt) => {
+                    const isMuted = showCounts && Number(opt.count || 0) === 0 && !opt.checked;
+                    return (
+                      <li key={opt.name}>
+                        <label className={`flex items-center justify-between gap-2.5 min-h-[40px] py-1 cursor-pointer text-gray-600 hover:text-[#c83e0b] group ${isMuted ? 'opacity-55' : ''}`}>
+                          <span className="flex items-center gap-2.5 min-w-0">
+                            <input
+                              type="checkbox"
+                              name={opt.name}
+                              value="1"
+                              defaultChecked={opt.checked}
+                              className="w-4 h-4 rounded text-[#c83e0b] border-gray-300 focus:ring-[#c83e0b]"
+                            />
+                            <span className="group-hover:font-medium">{opt.label}</span>
+                          </span>
+                          {showCounts && <span className="text-xs text-gray-400">{opt.count ?? 0}</span>}
+                        </label>
+                      </li>
+                    );
+                  })}
                 </ul>
               </div>
 
@@ -743,17 +977,17 @@ export default function ShopPage({
                 <div key={group.type}>
                   <div className="h-px bg-gray-100 mb-6"></div>
                   <h3 className="text-sm font-bold text-gray-900 mb-3 uppercase tracking-wider">{group.type}</h3>
-                  <ul className="space-y-2 max-h-48 overflow-y-auto text-sm pr-2 custom-scrollbar">
+                  <ul className="space-y-1 max-h-48 overflow-y-auto text-sm pr-2 custom-scrollbar">
                     {group.options.map(option => (
                       <li key={option.value}>
-                        <label className="flex items-center justify-between gap-2.5 cursor-pointer text-gray-600 hover:text-[#f15a24] group">
+                        <label className="flex items-center justify-between gap-2.5 min-h-[40px] py-1 cursor-pointer text-gray-600 hover:text-[#c83e0b] group">
                           <span className="flex items-center gap-2.5 min-w-0">
                             <input
                               type="checkbox"
                               name={`variants[${group.type}][]`}
                               value={option.value}
                               defaultChecked={activeVariantValues(group.type).includes(option.value)}
-                              className="w-4 h-4 rounded text-[#f15a24] border-gray-300 focus:ring-[#f15a24]"
+                              className="w-4 h-4 rounded text-[#c83e0b] border-gray-300 focus:ring-[#c83e0b]"
                             />
                             <span className="truncate group-hover:font-medium">{option.value}</span>
                           </span>
@@ -765,11 +999,11 @@ export default function ShopPage({
                 </div>
               ))}
 
-              <div className="pt-2 space-y-3 sticky bottom-0 bg-white border-t border-gray-50 -mx-5 px-5 pt-4 mt-6">
-                <button type="submit" className="w-full rounded-full bg-[#f15a24] text-white text-sm font-bold py-3 hover:bg-[#d94a1a] transition shadow-md shadow-[#f15a24]/20">
+              <div className="pt-2 space-y-3 sticky bottom-0 lg:static bg-white border-t border-gray-50 -mx-5 px-5 pt-4 mt-6">
+                <button type="submit" className="w-full rounded-full bg-[#c83e0b] text-white text-sm font-bold py-3 hover:bg-[#a83207] transition shadow-md shadow-[#c83e0b]/20">
                   Apply Filters
                 </button>
-                <Link href={clearFiltersUrl} className="block w-full text-center text-sm font-semibold text-gray-500 hover:text-gray-900 transition py-1">
+                <Link href={resetAllUrl} className="block w-full text-center text-sm font-semibold text-gray-600 hover:text-gray-900 transition py-1">
                   Reset All
                 </Link>
               </div>
@@ -778,22 +1012,22 @@ export default function ShopPage({
 
           {/* ===== RESULTS ===== */}
           <div className="flex-1 min-w-0">
-            <div className="sticky top-16 z-30 -mx-4 mb-4 flex items-center justify-between gap-2 border-y border-slate-200/80 bg-white/95 px-4 py-2.5 backdrop-blur-md lg:hidden">
+            <div style={{ top: 'var(--storefront-sticky-h, 64px)' }} className="sticky z-30 -mx-4 mb-4 flex items-center justify-between gap-2 border-y border-slate-200/80 bg-white/95 px-4 py-2.5 backdrop-blur-md lg:hidden">
               <button
                 type="button"
                 onClick={() => setIsFilterOpen(true)}
-                className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-800 shadow-xs hover:bg-slate-50"
+                className="inline-flex min-h-10 items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-800 shadow-xs hover:bg-slate-50"
               >
-                <svg className="h-4 w-4 text-[#f2541c]" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"/></svg>
+                <svg className="h-4 w-4 text-[#c83e0b]" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"/></svg>
                 Filters
                 {activeFilterCount > 0 && (
-                  <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#f2541c] px-1.5 text-[11px] font-bold text-white">
+                  <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#c83e0b] px-1.5 text-[11px] font-bold text-white">
                     {activeFilterCount}
                   </span>
                 )}
               </button>
               <div className="flex items-center gap-2 min-w-0">
-                <p className="text-xs sm:text-sm text-slate-500 whitespace-nowrap"><span className="font-bold text-slate-900">{products.total}</span> items</p>
+                <p className="text-xs sm:text-sm text-slate-600 whitespace-nowrap"><span className="font-bold text-slate-900">{products.total}</span> items</p>
               </div>
             </div>
 
@@ -808,7 +1042,7 @@ export default function ShopPage({
               <div className="flex flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto">
                 <select
                   aria-label="Order products"
-                  value={sort || (q ? 'relevance' : 'popular')}
+                  value={sort || defaultSort}
                   onChange={handleSortChange} 
                   className="flex-1 sm:w-48 border-gray-200 rounded-lg text-sm px-3 py-2 focus:ring-[#f2541c] focus:border-[#f2541c] bg-gray-50 cursor-pointer font-medium text-gray-700"
                 >
@@ -823,15 +1057,14 @@ export default function ShopPage({
                 </select>
                 <select
                   aria-label="Products per page"
-                  value={[12, 24, 36, 48].includes(activePerPage) ? String(activePerPage) : ''}
+                  value={perPageOptions.includes(activePerPage) && urlParams.get('per_page') ? String(activePerPage) : ''}
                   onChange={handlePerPageChange}
-                  className="w-28 border-gray-200 rounded-lg text-sm px-2.5 py-2 focus:ring-[#f2541c] focus:border-[#f2541c] bg-gray-50 cursor-pointer font-medium text-gray-700"
+                  className="w-32 border-gray-200 rounded-lg text-sm px-2.5 py-2 focus:ring-[#f2541c] focus:border-[#f2541c] bg-gray-50 cursor-pointer font-medium text-gray-700"
                 >
-                  <option value="">Show: Default</option>
-                  <option value="12">12 / page</option>
-                  <option value="24">24 / page</option>
-                  <option value="36">36 / page</option>
-                  <option value="48">48 / page</option>
+                  <option value="">Default ({resolvedDefaultPerPage})</option>
+                  {perPageOptions.map(count => (
+                    <option key={count} value={String(count)}>{count} / page</option>
+                  ))}
                 </select>
               </div>
             </div>
@@ -849,7 +1082,7 @@ export default function ShopPage({
                   </Link>
                 ))}
                 <Link
-                  href={clearFiltersUrl}
+                  href={resetAllUrl}
                   className="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold text-slate-600 underline-offset-2 hover:text-slate-900 hover:underline"
                 >
                   Clear all
@@ -864,9 +1097,16 @@ export default function ShopPage({
                 </div>
                 <h3 className="text-lg font-bold text-gray-900 mb-1">No products found</h3>
                 <p className="text-sm mb-6">Try adjusting your filters or search term to find what you're looking for.</p>
-                <Link href="/shop" className="inline-flex bg-[#f15a24]/10 text-[#f15a24] font-bold text-sm px-6 py-2.5 rounded-full hover:bg-[#f15a24] hover:text-white transition-colors">
-                  Clear all filters
-                </Link>
+                <div className="flex flex-wrap items-center justify-center gap-3">
+                  <Link href={resetAllUrl} className="inline-flex bg-[#f15a24]/10 text-[#c83e0b] font-bold text-sm px-6 py-2.5 rounded-full hover:bg-[#c83e0b] hover:text-white transition-colors">
+                    Clear all filters
+                  </Link>
+                  {activeCategory && q && (
+                    <Link href={allProductsSearchUrl} className="inline-flex border border-gray-200 bg-white text-gray-700 font-bold text-sm px-6 py-2.5 rounded-full hover:border-[#c83e0b] hover:text-[#c83e0b] transition-colors">
+                      Search &ldquo;{q}&rdquo; in all products
+                    </Link>
+                  )}
+                </div>
               </div>
             ) : (
               <>

@@ -70,6 +70,9 @@ export default function ProductCard({ product, highlightDiscount = true, priorit
   const hasDiscount = salePrice > 0 && regularPrice > salePrice;
   const discountAmount = hasDiscount ? regularPrice - salePrice : 0;
   const discount = hasDiscount ? Math.round((discountAmount / regularPrice) * 100) : 0;
+  const unitPrice = hasDiscount ? salePrice : regularPrice;
+  const freeShippingMin = Math.max(0, Number(app?.settings?.free_shipping_min_amount) || 0);
+  const qualifiesFreeShipping = Boolean(product.is_free_shipping) || (freeShippingMin > 0 && unitPrice >= freeShippingMin);
 
   const primaryImage = product.images?.find(img => img.is_primary) || product.images?.[0];
   const productLinkLabel = String(product.name || '').length > 72
@@ -119,12 +122,12 @@ export default function ProductCard({ product, highlightDiscount = true, priorit
               {highlightDiscount ? `${money(discountAmount)} OFF` : `-${discount}%`}
             </span>
           )}
-          {!discount && product.is_free_shipping && (
+          {!discount && qualifiesFreeShipping && (
             <span className="absolute left-2.5 top-2.5 z-10 bg-emerald-600 text-white text-[9px] sm:text-[10px] font-bold px-2 py-0.5 rounded-md shadow-xs">
               Free Delivery
             </span>
           )}
-          {discount > 0 && product.is_free_shipping && (
+          {discount > 0 && qualifiesFreeShipping && (
             <span className="absolute left-2.5 bottom-2.5 z-10 bg-emerald-700 text-white text-[9px] font-bold px-1.5 py-0.5 rounded-md shadow-xs">
               Free Delivery
             </span>

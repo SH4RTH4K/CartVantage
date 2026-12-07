@@ -695,6 +695,8 @@ function buildSettingsFormState(settings, resolvedTypographyDefaults) {
     template_2_product_per_row: settings.template_2_product_per_row || '5',
     template_1_products_per_page: settings.template_1_products_per_page || '12',
     template_2_products_per_page: settings.template_2_products_per_page || '12',
+    shop_hide_out_of_stock: settings.shop_hide_out_of_stock === '1',
+    shop_show_availability_counts: settings.shop_show_availability_counts !== '0',
     template_1_hero_overlay_color: settings.template_1_hero_overlay_color || '#ffffff',
     template_1_hero_overlay_opacity: settings.template_1_hero_overlay_opacity ?? '0',
     template_1_hero_text_background_color: settings.template_1_hero_text_background_color || '#1f2430',
@@ -1872,6 +1874,41 @@ export default function Settings({
                         enabledPayments={{ cod: data.pay_cod_enabled, bkash: data.pay_bkash_enabled, nagad: data.pay_nagad_enabled, rocket: data.pay_rocket_enabled }}
                         canViewFeatures={canViewFeatures}
                       />
+                    )}
+
+                    {(themeSection === 'all' || themeSection === 'layout') && (
+                      <div className="rounded-xl border border-gray-200 bg-white p-4 space-y-4">
+                        <div>
+                          <h4 className="text-sm font-bold text-gray-900">Catalog Availability &amp; Filter Controls</h4>
+                          <p className="text-xs text-gray-500 mt-1">Configure default visibility for zero-stock products and live facet counts across Template 1 &amp; Template 2 shop pages.</p>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          <label className="flex items-start gap-3 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={!!data.shop_show_availability_counts}
+                              onChange={e => setData('shop_show_availability_counts', e.target.checked)}
+                              className={`${checkboxClass} mt-0.5`}
+                            />
+                            <span>
+                              <span className="block text-sm font-semibold text-gray-800">Show filter facet counts</span>
+                              <span className="block text-xs text-gray-500 mt-0.5">Display live product counts next to Availability, Deals, Brands, and Rating options.</span>
+                            </span>
+                          </label>
+                          <label className="flex items-start gap-3 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={!!data.shop_hide_out_of_stock}
+                              onChange={e => setData('shop_hide_out_of_stock', e.target.checked)}
+                              className={`${checkboxClass} mt-0.5`}
+                            />
+                            <span>
+                              <span className="block text-sm font-semibold text-gray-800">Hide Out-of-Stock items by default</span>
+                              <span className="block text-xs text-gray-500 mt-0.5">Hide non-orderable zero-stock items from /shop unless “Out of Stock” filter is explicitly checked.</span>
+                            </span>
+                          </label>
+                        </div>
+                      </div>
                     )}
 
                     {(themeSection === 'all' || themeSection === 'typography') && (

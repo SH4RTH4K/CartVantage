@@ -16,6 +16,12 @@ Visitor lands on / (or /shop, /category/{slug}, /lp/{slug})
    ├─► Category Navigation (CategoryHierarchyService tree)
    │      └─ /category/{slug} ──► Filters by selfAndDescendantIds(), price, sort, availability
    │
+   ├─► Storefront Template 2 Modernization & Discovery (`StorefrontLayout.jsx`, `Home.jsx`, `Shop.jsx`, `ProductCard.jsx`):
+   │      ├─ Sticky frosted header flush on scroll, dynamic `search_placeholder`, accessible Account dropdown, `#f2541c` orange Offer Zone navigation contrast, inline SVG social links, validated newsletter feedback, & elevated drawer/popup layering (`z-[1100]`)
+   │      ├─ Homepage renders Hero Slider + Right Side Promo above the fold, 4-column Features Trust Strip, pause-on-hover/reduced-motion Category Carousel, unobstructed Flash Sale cards, Category Product Sections (up to `homepage_category_sections_limit`), & Middle Banners
+   │      ├─ ProductCard honors `product_cta_action` (`checkout` vs `cart` drawer) & `product_card_options_text`, always routing multi-variant cards cleanly to `/product/{url_key}`
+   │      └─ Catalog `/shop` & `/category/{slug}` preserves `sort`/`flash`/`per_page` across filter submits, syncs `min_rating` without dropping unsaved inputs, supports `?free_shipping=1`, `?per_page=` (`12|24|36|48`), `name` sorting, `min > max` normalization, `"All Brands"` reset, removable Active Filter Chips, sticky mobile Filter+Sort bar with active count badge, and Escape-dismissable ARIA mobile drawer (`role="dialog"`)
+   │
    └─► Product Detail Page (/product/{url_key})
           ├─ Resolves slug, {slug}-{sku}, or product_slug_aliases (no broken links on SKU edit)
           ├─ Displays responsive /media/product/{id}/{width} images (fallback to next product image on error)
@@ -481,3 +487,4 @@ Requires `DROPSHIPPING_ENABLED=true` and `dropshipping.manage` / granular `drops
 5. **Courier Dispatch Note (`BIZ-05` — Resolved):** `CourierController::sendToCourier()` now forwards `$order->delivery_note`.
 6. **Contact Attachment Config Mismatch (`BIZ-04` — Resolved):** `ContactFormField` and `ContactFormFieldController` now restrict file upload `accept` specs to safe image types supported by `PublicUploader`, `ContactController` enforces `'mimes:...'` against `$field->allowedExtensions()`, and `Contact.jsx` renders all dynamic field types (`select`, `checkbox`, `file`, `textarea`, `text`, `email`, `tel`).
 7. **Pre-Dispatch Customer Cancellation (`BIZ-06` — Resolved):** `/account/orders/{order}` exposes an inline accessible cancellation dialog (`POST /account/orders/{order}/cancel`) that permits owners to cancel `pending` orders before courier dispatch inside a `DB::transaction` + `lockForUpdate()`, restoring reserved stock and releasing coupon usage cleanly.
+8. **Template 2 Storefront Modernization, Search Filter Parity & Admin Preview/RBAC (`T2-VIS`, `T2-HOME`, `T2-NAV`, `T2-SRCH`, `T2-CARD`, `T2-PAGE`, `T2-ADM` — Resolved):** Scoped `storefront-typography.css` to CTA selectors, updated `TemplateConfig::TYPOGRAPHY_DEFAULTS['template-2']` (`Outfit`/`Mulish`) & `coverageMatrix()`, refreshed `app.css` palette tokens (`#f2541c` / `#0f172a` / `#e2e8f0` / `#f8fafc`), fixed Flash Sale/Product/Cart/Checkout/Account/Wishlist/Track/BlogDetail layout & accessibility gaps, added `?free_shipping=1`/`?per_page=`/chips/drawer UX in `ShopController` + `Shop.jsx`, wired `canViewFlashSale` & `homepage_category_sections_limit` in `SettingController` + `Settings.jsx`, and upgraded `LiveTemplatePreview` for Template 2.

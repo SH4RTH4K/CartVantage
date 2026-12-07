@@ -194,6 +194,25 @@ test('AdminLayout isolates active links, shows SEO/Password routes, collapsed gr
     assert.match(jsonText, /"4"/);
     assert.match(jsonText, /"7"/);
 
+    // Collapsible groups start uniformly collapsed on non-child pages, and Expand all / Collapse all toggle them uniformly
+    const initialAccordions = navView.renderer.root.findAll(n => n.type === 'button' && typeof n.props['aria-expanded'] === 'boolean');
+    assert.ok(initialAccordions.length > 0);
+    assert.equal(initialAccordions.every(b => b.props['aria-expanded'] === false), true);
+
+    const expandAllBtn = navView.renderer.root.findAllByType('button').find(b => b.children.join('') === 'Expand all');
+    assert.ok(expandAllBtn);
+    await act(async () => {
+      expandAllBtn.props.onClick();
+    });
+    assert.equal(navView.renderer.root.findAll(n => n.type === 'button' && typeof n.props['aria-expanded'] === 'boolean').every(b => b.props['aria-expanded'] === true), true);
+
+    const collapseAllBtn = navView.renderer.root.findAllByType('button').find(b => b.children.join('') === 'Collapse all');
+    assert.ok(collapseAllBtn);
+    await act(async () => {
+      collapseAllBtn.props.onClick();
+    });
+    assert.equal(navView.renderer.root.findAll(n => n.type === 'button' && typeof n.props['aria-expanded'] === 'boolean').every(b => b.props['aria-expanded'] === false), true);
+
     // Filter sidebar menu by 'seo' -> narrows down to SEO Completion & hides Orders
     const filterInput = navView.renderer.root.findByProps({ 'aria-label': 'Filter navigation menu' });
     await act(async () => {

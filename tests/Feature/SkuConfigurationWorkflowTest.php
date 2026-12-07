@@ -215,4 +215,94 @@ class SkuConfigurationWorkflowTest extends TestCase
         $this->actingAs($editor)->patch('/admin/sku-configuration', $config)->assertSessionHasNoErrors();
         $this->actingAs($editor)->postJson('/admin/sku-configuration/preview', ['config' => $config, 'scope' => 'missing', 'source' => 'all'])->assertForbidden();
     }
+
+    public function test_execute_only_role_uses_saved_format_and_exposes_product_link_capability(): void
+    {
+        $savedConfig = $this->config();
+        $this->patch('/admin/sku-configuration', $savedConfig)->assertSessionHasNoErrors();
+        $missing = $this->product();
+
+        $executor = User::factory()->create([
+            'role' => 'inventory',
+            'permissions' => ['sku_configuration.view', 'sku_configuration.execute', 'products.view'],
+        ]);
+        $this->actingAs($executor)
+            ->get('/admin/sku-configuration?tab=existing')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('canEdit', false)
+                ->where('canExecute', true)
+                ->where('canViewProducts', true));
+
+        $tampered = $this->config(['components' => ['static_prefix', 'sequence'], 'static_prefix' => 'HACK']);
+        $preview = $this->actingAs($executor)
+            ->postJson('/admin/sku-configuration/preview', [
+                'config' => $tampered,
+                'scope' => 'missing',
+                'source' => 'all',
+            ])
+            ->assertOk()
+            ->assertJsonPath('samples.0.new_sku', 'MEN-SHIRT-CASUAL-0001')
+            ->json();
+
+        $this->actingAs($executor)
+            ->post('/admin/sku-configuration/apply', ['token' => $preview['token'], 'confirm' => true])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame('MEN-SHIRT-CASUAL-0001', $missing->fresh()->sku);
+        $this->assertSame('', app(SkuConfigurationService::class)->config()['static_prefix']);
+    }
+
+    public function test_upgraded_search_unmanaged_scope_and_history_date_filters(): void
+    {
+        $config = $this->config();
+        $managed = $this->product('MEN-SHIRT-CASUAL-0009', ['name' => 'Managed Linen Shirt']);
+        $managed->forceFill(['sku_managed' => true, 'sku_sequence' => 9])->save();
+        $custom = $this->product('LEGACY-501', ['name' => '501 100% Cotton Tee']);
+        $otherCustom = $this->product('LEGACY-900', ['name' => 'Nylon Jacket']);
+
+        $preview = $this->postJson('/admin/sku-configuration/preview', [
+            'config' => $config,
+            'scope' => 'unmanaged',
+            'source' => 'all',
+            'q' => '501 100% Casual',
+        ])->assertOk()->assertJsonPath('total', 1)->assertJsonPath('changed_count', 1)->json();
+
+        $this->post('/admin/sku-configuration/apply', ['token' => $preview['token'], 'confirm' => true])->assertSessionHasNoErrors();
+        $this->assertSame('MEN-SHIRT-CASUAL-0001', $custom->fresh()->sku);
+        $this->assertSame('MEN-SHIRT-CASUAL-0009', $managed->fresh()->sku);
+        $this->assertSame('LEGACY-900', $otherCustom->fresh()->sku);
+
+        $latestRunId = (int) DB::table('sku_configuration_runs')->latest('id')->value('id');
+        DB::table('sku_configuration_runs')->where('id', $latestRunId)->update(['created_at' => now()]);
+
+        $oldRunId = DB::table('sku_configuration_runs')->insertGetId([
+            'actor_id' => $this->admin->id,
+            'actor_name' => $this->admin->name,
+            'action' => 'configuration_saved',
+            'scope' => 'future',
+            'changed_count' => 0,
+            'config_before' => json_encode($config),
+            'config_after' => json_encode($config),
+            'created_at' => now()->subDays(45),
+        ]);
+
+        $this->get('/admin/sku-configuration?tab=history&hq='.urlencode('501 Casual').'&hscope=filtered&hdate=today')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('totals.unmanaged', 1)
+                ->has('history.data', 1)
+                ->where('history.data.0.id', $latestRunId));
+
+        $this->get('/admin/sku-configuration?tab=history&hdate=older_30d')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('history.data', 1)
+                ->where('history.data.0.id', $oldRunId));
+
+        $this->getJson("/admin/sku-configuration/runs/{$latestRunId}?q=".urlencode('Casual 100%'))
+            ->assertOk()
+            ->assertJsonPath('items.0.product_id', $custom->id)
+            ->assertJsonPath('items.0.category_name', 'Casual');
+    }
 }

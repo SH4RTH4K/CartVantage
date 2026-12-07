@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Category;
 use App\Models\ContactMessage;
+use App\Models\Coupon;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
@@ -228,5 +229,42 @@ class AdminDashboardAndSearchTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->has('products.data', 1)
                 ->where('products.data.0.sku', 'WM-PRO-9'));
+    }
+
+    public function test_quick_search_supports_coupons_messages_scope_and_permission_gating(): void
+    {
+        Coupon::create([
+            'code'        => 'VIP25',
+            'description' => 'Loyalty discount',
+            'type'        => 'percentage',
+            'value'       => 25,
+            'is_active'   => true,
+        ]);
+
+        ContactMessage::create([
+            'status'  => 'new',
+            'name'    => 'Zara Khan',
+            'email'   => 'zara@example.com',
+            'phone'   => '01844556677',
+            'subject' => 'VIP25 promo help',
+        ]);
+
+        // Coupons-only staff sees coupon match, zero messages
+        $couponStaff = User::factory()->create(['role' => 'staff', 'permissions' => ['coupons.view']]);
+        $this->actingAs($couponStaff)
+            ->getJson('/admin/quick-search?q=VIP25')
+            ->assertOk()
+            ->assertJsonCount(1, 'coupons')
+            ->assertJsonPath('coupons.0.code', 'VIP25')
+            ->assertJsonCount(0, 'messages');
+
+        // Super admin with scope=messages only queries messages
+        $admin = User::factory()->create(['role' => 'admin']);
+        $this->actingAs($admin)
+            ->getJson('/admin/quick-search?q=VIP25&scope=messages')
+            ->assertOk()
+            ->assertJsonCount(0, 'coupons')
+            ->assertJsonCount(1, 'messages')
+            ->assertJsonPath('messages.0.name', 'Zara Khan');
     }
 }

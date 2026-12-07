@@ -226,4 +226,68 @@ class CategoryHierarchyWorkflowTest extends TestCase
         $this->post('/admin/categories', ['name' => 'Batch Sub', 'parent_id' => $root->id, 'save_action' => 'save_and_new', 'is_active' => true, 'show_in_menu' => true])
             ->assertRedirect(route('admin.categories.create', ['parent_id' => $root->id]));
     }
+
+    public function test_menu_ordering_rbac_filters_atomic_save_cache_invalidation_and_redirect(): void
+    {
+        [$root, $child, $leaf] = $this->tree();
+        $leaf->update(['is_active' => true, 'show_in_menu' => false, 'menu_order' => 5]);
+        $sports = Category::create(['name' => 'Sports', 'slug' => 'sports', 'is_active' => true, 'show_in_menu' => true, 'menu_order' => 20]);
+        $root->update(['menu_order' => 10]);
+
+        $viewer = User::factory()->create(['role' => 'staff', 'permissions' => ['menu_ordering.view']]);
+        $this->actingAs($viewer)
+            ->get('/admin/categories/ordering')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Admin/Categories/Ordering')
+                ->where('canEdit', false)
+                ->where('canViewCategories', false)
+                ->where('canEditCategories', false)
+                ->where('canViewProducts', false)
+                ->where('summary.total', 4)
+                ->where('summary.visible', 3)
+                ->where('summary.roots', 2)
+                ->where('summary.hidden_menu', 1));
+
+        $this->post('/admin/categories/ordering', ['order' => [['id' => $sports->id, 'menu_order' => 5]]])->assertForbidden();
+
+        // menu_ordering.edit without categories.view filters cleanly & redirects back to ordering (never 403 /categories)
+        $editor = User::factory()->create(['role' => 'staff', 'permissions' => ['menu_ordering.view', 'menu_ordering.edit']]);
+        $this->actingAs($editor)
+            ->get('/admin/categories/ordering?q=Earbuds&depth=3&visibility=hidden_menu')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('canEdit', true)
+                ->has('categories', 1)
+                ->where('categories.0.id', $leaf->id)
+                ->has('allCategories', 4));
+
+        // Duplicate category IDs fail validation without partial updates
+        $this->postJson('/admin/categories/ordering', [
+            'order' => [
+                ['id' => $sports->id, 'menu_order' => 1],
+                ['id' => $sports->id, 'menu_order' => 2],
+            ],
+        ])->assertUnprocessable()->assertJsonValidationErrors('order.0.id');
+        $this->assertSame(20, (int) $sports->fresh()->menu_order);
+
+        $cache = app(\App\Services\StorefrontPageCache::class);
+        $beforeVersion = $cache->version();
+
+        $this->post('/admin/categories/ordering', [
+            'order' => [
+                ['id' => $sports->id, 'menu_order' => 5],
+                ['id' => $root->id, 'menu_order' => 30],
+            ],
+            'filters' => ['visibility' => 'visible'],
+        ])->assertRedirect(route('admin.categories.ordering', ['visibility' => 'visible']));
+
+        $this->assertGreaterThan($beforeVersion, $cache->version());
+        $this->assertSame(5, (int) $sports->fresh()->menu_order);
+        $this->assertSame(5, (int) $sports->fresh()->position);
+
+        $menu = Category::storefrontMenuTree();
+        $this->assertSame('Sports', $menu[0]['name']);
+        $this->assertSame('Electronics', $menu[1]['name']);
+    }
 }

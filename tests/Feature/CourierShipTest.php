@@ -346,4 +346,90 @@ class CourierShipTest extends TestCase
                 'cod_amount'       => 1500,
             ])->assertStatus(422);
     }
+
+    #[Test]
+    public function sync_status_polls_courier_updates_order_and_enforces_execute_permission(): void
+    {
+        Http::fake([
+            'portal.packzy.com/*' => Http::response([
+                'status' => 200,
+                'delivery_status' => 'delivered',
+            ], 200),
+        ]);
+
+        $order = Order::factory()->shipped()->create([
+            'courier_provider' => 'steadfast',
+            'courier_tracking_code' => 'SF-SYNC-77',
+            'courier_status' => 'in_review',
+        ]);
+
+        // orders.view / orders.edit cannot call sync-courier-status
+        $viewer = User::factory()->create(['role' => 'staff', 'permissions' => ['orders.view', 'orders.edit']]);
+        $this->actingAs($viewer)
+            ->postJson("/admin/orders/{$order->id}/sync-courier-status")
+            ->assertForbidden();
+        $this->assertSame('shipped', $order->fresh()->status);
+
+        // orders.execute can sync and marks delivered
+        $executor = User::factory()->create(['role' => 'staff', 'permissions' => ['orders.view', 'orders.execute']]);
+        $this->actingAs($executor)
+            ->postJson("/admin/orders/{$order->id}/sync-courier-status")
+            ->assertOk()
+            ->assertJson([
+                'success' => true,
+                'courier_status' => 'delivered',
+                'order_status' => 'delivered',
+            ]);
+
+        $this->assertSame('delivered', $order->fresh()->status);
+        $this->assertSame('delivered', $order->fresh()->courier_status);
+    }
+
+    #[Test]
+    public function bulk_sync_updates_eligible_shipped_orders_and_skips_untracked_safely(): void
+    {
+        Http::fake([
+            'portal.packzy.com/*' => Http::response([
+                'status' => 200,
+                'delivery_status' => 'in_transit',
+            ], 200),
+        ]);
+
+        $tracked = Order::factory()->shipped()->create([
+            'courier_provider' => 'steadfast',
+            'courier_tracking_code' => 'SF-BULK-1',
+            'courier_status' => 'in_review',
+        ]);
+        $untracked = Order::factory()->shipped()->create([
+            'courier_provider' => null,
+            'courier_tracking_code' => null,
+        ]);
+
+        $this->actingAsAdmin()
+            ->post('/admin/orders/courier-bulk-sync', ['ids' => [$tracked->id, $untracked->id]])
+            ->assertRedirect()
+            ->assertSessionHas('status', '1 order(s) synced with courier tracking. 1 skipped (missing tracking or unavailable).');
+
+        $this->assertSame('in_transit', $tracked->fresh()->courier_status);
+        $this->assertSame('shipped', $tracked->fresh()->status);
+    }
+
+    #[Test]
+    public function webhook_normalizes_underscored_failure_statuses_to_cancelled(): void
+    {
+        config(['services.courier_webhook_secret' => null]);
+
+        $order = Order::factory()->shipped()->create([
+            'courier_provider' => 'pathao',
+            'courier_tracking_code' => 'PTH-FAIL-1',
+        ]);
+
+        $this->postJson('/webhooks/courier-status', [
+            'tracking_code' => 'PTH-FAIL-1',
+            'status' => 'Pickup_Cancelled',
+        ])->assertOk()->assertJson(['status' => 'updated']);
+
+        $this->assertSame('cancelled', $order->fresh()->status);
+        $this->assertSame('Pickup_Cancelled', $order->fresh()->courier_status);
+    }
 }

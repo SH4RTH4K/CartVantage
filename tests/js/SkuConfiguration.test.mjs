@@ -92,3 +92,73 @@ test('read-only RBAC hides save and execute tabs and history inspect modal loads
         assert.ok(treeJson.includes('MEN-0001'));
     } finally { await app.close(); }
 });
+
+test('prefix multi-token search, duplicate badges, dirty save footer, unmanaged scope, and product links respect capabilities', async () => {
+    const app = await mount(async () => ({
+        ok: true,
+        json: async () => ({
+            run: { id: 7, actor_name: 'Admin', action: 'existing_updated', scope: 'unmanaged:all', changed_count: 1, config_before: config, config_after: config, created_at: '2026-12-01T00:00:00Z' },
+            items: [{ id: 1, product_id: 42, product_name: 'Oxford Shirt', category_name: 'Casual', old_sku: 'OLD-42', new_sku: 'MEN-0001' }],
+            pagination: { current_page: 1, last_page: 1, total: 1 },
+        }),
+    }), {
+        canEdit: true,
+        canExecute: true,
+        canViewProducts: true,
+        categories: [
+            { id: 1, name: 'Men', parent_id: null, products_count: 2 },
+            { id: 2, name: 'Shirts', parent_id: 1, products_count: 5 },
+            { id: 3, name: 'Casual', parent_id: 2, products_count: 1 },
+        ],
+        totals: { products: 8, missing: 2, unmanaged: 3, managed: 5 },
+        history: { data: [{ id: 7, actor_name: 'Admin', action: 'existing_updated', scope: 'unmanaged:all', changed_count: 1, created_at: '2026-12-01T00:00:00Z' }], current_page: 1, last_page: 1, total: 1 },
+    });
+    try {
+        await act(async () => button(app, 'Prefix setup').props.onClick());
+        const searchBox = app.rendered.root.findAllByType('input').find(item => item.props.type === 'search');
+        await act(async () => searchBox.props.onChange({ target: { value: 'men casual' } }));
+        assert.ok(app.rendered.root.findByProps({ 'aria-label': 'Prefix for Men / Shirts / Casual' }));
+        assert.equal(app.rendered.root.findAllByProps({ 'aria-label': 'Prefix for Men / Shirts' }).length, 0);
+
+        // Set duplicate code "MEN" on Men / Shirts -> triggers Duplicate badge + sticky dirty bar
+        await act(async () => searchBox.props.onChange({ target: { value: '' } }));
+        await act(async () => app.rendered.root.findByProps({ 'aria-label': 'Prefix for Men / Shirts' }).props.onChange({ target: { value: 'MEN' } }));
+        const prefixJson = JSON.stringify(app.rendered.toJSON());
+        assert.ok(prefixJson.includes('Duplicate'));
+        assert.ok(prefixJson.includes('Unsaved configuration changes'));
+        assert.ok(app.rendered.root.findAllByType('a').some(a => a.props.href === '/admin/products?category=2&category_scope=direct'));
+
+        await act(async () => button(app, 'Update existing products').props.onClick());
+        const scopeSelect = app.rendered.root.findAllByType('select')[0];
+        assert.ok(scopeSelect.findAllByType('option').some(opt => opt.props.value === 'unmanaged'));
+
+        await act(async () => button(app, 'Change history').props.onClick());
+        assert.ok(app.rendered.root.findByProps({ 'aria-label': 'History date range' }));
+        await act(async () => button(app, 'Inspect').props.onClick());
+        assert.ok(app.rendered.root.findAllByType('a').some(a => a.props.href === '/admin/products/42/edit'));
+    } finally { await app.close(); }
+});
+
+test('execute-only moderator sees View format label and product links remain hidden without products.view', async () => {
+    const app = await mount(async () => ({
+        ok: true,
+        json: async () => ({
+            run: { id: 8, actor_name: 'Executor', action: 'existing_updated', scope: 'missing:all', changed_count: 1, created_at: '2026-12-01T00:00:00Z' },
+            items: [{ id: 1, product_id: 99, product_name: 'Hidden Link Tee', old_sku: null, new_sku: 'MEN-0002' }],
+            pagination: { current_page: 1, last_page: 1, total: 1 },
+        }),
+    }), {
+        canEdit: false,
+        canExecute: true,
+        canViewProducts: false,
+        filters: { tab: 'existing' },
+        history: { data: [{ id: 8, actor_name: 'Executor', action: 'existing_updated', scope: 'missing:all', changed_count: 1, created_at: '2026-12-01T00:00:00Z' }], current_page: 1, last_page: 1, total: 1 },
+    });
+    try {
+        assert.ok(button(app, 'View format →'));
+        assert.equal(button(app, 'Edit format →'), undefined);
+        await act(async () => button(app, 'Change history').props.onClick());
+        await act(async () => button(app, 'Inspect').props.onClick());
+        assert.equal(app.rendered.root.findAllByType('a').some(a => a.props.href?.includes('/admin/products/')), false);
+    } finally { await app.close(); }
+});

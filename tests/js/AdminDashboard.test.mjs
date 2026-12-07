@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import React, { act, useEffect, useState } from 'react';
+import React, { act, useEffect, useMemo, useRef, useState } from 'react';
 import { create } from 'react-test-renderer';
 import { router } from '@inertiajs/react';
 import { transformWithOxc } from 'vite';
@@ -43,7 +43,7 @@ test('AdminLayout gates global quick search and quick POS button by permissions'
   const renderLayout = async (user) => {
     const page = { url: '/admin', props: { auth: { user }, app: { name: 'CartVantage' }, admin_badges: { pending_orders: 2 } } };
     const context = vm.createContext({
-      React, useEffect, useState, URL, router, window: globalThis.window,
+      React, useEffect, useMemo, useRef, useState, URL, router, window: globalThis.window,
       usePage: () => page, Head: () => null, Link: ({ children, ...props }) => React.createElement('a', props, children),
     });
     vm.runInContext(`${segmentSource}\n${customerSource}\n${layoutCode}\nglobalThis.Component = AdminLayout;`, context);
@@ -142,5 +142,85 @@ test('Dashboard hides unpermitted revenue/orders/verify controls and renders ran
     assert.deepEqual(admin.gets[0].data, { range: '30d' });
   } finally {
     await admin.close();
+  }
+});
+
+test('AdminLayout isolates active links, shows SEO/Password routes, collapsed group badges, menu search filter, and compact toggle', async () => {
+  const mountLayout = async (url, user, admin_badges = {}) => {
+    const page = { url, props: { auth: { user }, app: { name: 'CartVantage' }, admin_badges, dropshipping_enabled: false } };
+    const context = vm.createContext({
+      React, useEffect, useMemo, useRef, useState, URL, router, window: globalThis.window,
+      usePage: () => page, Head: () => null, Link: ({ children, ...props }) => React.createElement('a', props, children),
+    });
+    vm.runInContext(`${segmentSource}\n${customerSource}\n${layoutCode}\nglobalThis.Component = AdminLayout;`, context);
+    let renderer;
+    await act(async () => {
+      renderer = create(React.createElement(context.Component, { title: 'Test' }, React.createElement('div', {}, 'Body')));
+    });
+    return { renderer, close: async () => act(async () => renderer.unmount()) };
+  };
+
+  const superAdmin = { id: 1, name: 'Super Admin', email: 'admin@taqi.com', role: 'admin', is_super_admin: true };
+
+  // 1. Active pattern isolation: /admin/categories/ordering must NOT activate /admin/categories
+  const orderingView = await mountLayout('/admin/categories/ordering', superAdmin);
+  try {
+    const activeLinks = orderingView.renderer.root.findAllByProps({ 'aria-current': 'page' }).map(a => a.props.href);
+    assert.deepEqual(activeLinks, ['/admin/categories/ordering']);
+  } finally {
+    await orderingView.close();
+  }
+
+  // 2. Active pattern isolation: /admin/settings/translation must NOT activate /admin/settings
+  const transView = await mountLayout('/admin/settings/translation', superAdmin);
+  try {
+    const activeLinks = transView.renderer.root.findAllByProps({ 'aria-current': 'page' }).map(a => a.props.href);
+    assert.deepEqual(activeLinks, ['/admin/settings/translation']);
+  } finally {
+    await transView.close();
+  }
+
+  // 3. SEO Completion link + parent group badges + menu filter + compact rail toggle
+  const navView = await mountLayout('/admin/admins/password', superAdmin, { pending_reviews: 4, new_messages: 7 });
+  try {
+    const activeLinks = navView.renderer.root.findAllByProps({ 'aria-current': 'page' }).map(a => a.props.href);
+    assert.deepEqual(activeLinks, ['/admin/admins/password']);
+
+    const hrefs = navView.renderer.root.findAllByType('a').map(a => a.props.href);
+    assert.equal(hrefs.includes('/admin/settings/seo-completion'), true);
+    assert.equal(hrefs.includes('/admin/admins/password'), true);
+
+    const jsonText = JSON.stringify(navView.renderer.toJSON());
+    assert.match(jsonText, /"4"/);
+    assert.match(jsonText, /"7"/);
+
+    // Filter sidebar menu by 'seo' -> narrows down to SEO Completion & hides Orders
+    const filterInput = navView.renderer.root.findByProps({ 'aria-label': 'Filter navigation menu' });
+    await act(async () => {
+      filterInput.props.onChange({ target: { value: 'seo' } });
+    });
+    const filteredHrefs = navView.renderer.root.findAllByType('a').map(a => a.props.href);
+    assert.equal(filteredHrefs.includes('/admin/settings/seo-completion'), true);
+    assert.equal(filteredHrefs.includes('/admin/banners'), false);
+
+    // Desktop collapse toggle switches aria-label to Expand sidebar
+    const collapseBtn = navView.renderer.root.findByProps({ 'aria-label': 'Collapse sidebar' });
+    await act(async () => {
+      collapseBtn.props.onClick();
+    });
+    assert.ok(navView.renderer.root.findByProps({ 'aria-label': 'Expand sidebar' }));
+  } finally {
+    await navView.close();
+  }
+
+  // 4. Restricted staff still sees Change Password, never SEO Completion or Quick Search
+  const restricted = await mountLayout('/admin', { id: 9, name: 'Viewer', role: 'staff', permissions: ['dashboard.view'], is_super_admin: false });
+  try {
+    const hrefs = restricted.renderer.root.findAllByType('a').map(a => a.props.href);
+    assert.equal(hrefs.includes('/admin/admins/password'), true);
+    assert.equal(hrefs.includes('/admin/settings/seo-completion'), false);
+    assert.equal(restricted.renderer.root.findAllByProps({ 'aria-label': 'Global quick search' }).length, 0);
+  } finally {
+    await restricted.close();
   }
 });

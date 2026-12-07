@@ -7,7 +7,10 @@ use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductImage;
 use App\Models\User;
+use App\Services\StorefrontPageCache;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
+use Inertia\Testing\AssertableInertia as Assert;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -125,5 +128,160 @@ class BannerTest extends TestCase
                 ->where('bannerUsageFilter', 'middle')
                 ->has('images.data', 1)
                 ->where('images.data.0.id', $middleImage->id));
+    }
+
+    #[Test]
+    public function banner_index_supports_multi_token_search_descendant_category_status_style_sourced_stock_and_sort(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $parent = Category::create(['name' => 'Fashion', 'slug' => 'fashion', 'is_active' => true, 'show_in_menu' => true]);
+        $child = Category::create(['name' => 'Panjabi', 'slug' => 'panjabi', 'parent_id' => $parent->id, 'is_active' => true, 'show_in_menu' => true]);
+        $otherCat = Category::create(['name' => 'Watches', 'slug' => 'watches', 'is_active' => true, 'show_in_menu' => true]);
+
+        $sourcedProduct = Product::create([
+            'name' => '100% Cotton Panjabi',
+            'category_id' => $child->id,
+            'regular_price' => 1950,
+            'stock_quantity' => 0,
+            'sourced_stock_quantity' => 6,
+            'is_published' => true,
+        ]);
+
+        $oosProduct = Product::create([
+            'name' => 'Classic Watch',
+            'category_id' => $otherCat->id,
+            'regular_price' => 2500,
+            'stock_quantity' => 0,
+            'sourced_stock_quantity' => 0,
+            'is_published' => true,
+        ]);
+
+        $betaBanner = Banner::create([
+            'title' => 'Beta Rose Sourced',
+            'placement' => 'hero',
+            'style' => 'rose',
+            'position' => 10,
+            'is_active' => true,
+            'product_id' => $sourcedProduct->id,
+        ]);
+
+        $alphaBanner = Banner::create([
+            'title' => 'Alpha Hidden Deal',
+            'placement' => 'middle',
+            'style' => 'emerald',
+            'position' => 20,
+            'is_active' => false,
+            'product_id' => $oosProduct->id,
+        ]);
+
+        // Multi-token + wildcard '%' escaped search + descendant parent category + combined sourced stock
+        $this->actingAs($admin)
+            ->get('/admin/banners?q='.urlencode('100% Panjabi').'&category='.$parent->id.'&stock_operator=in_stock')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('banners.data', 1)
+                ->where('banners.data.0.id', $betaBanner->id)
+                ->where('summary.total', 2)
+                ->where('summary.active', 1)
+                ->where('summary.hidden', 1)
+                ->where('summary.hero', 1)
+                ->where('summary.middle', 1)
+                ->where('summary.with_product', 2));
+
+        // #id search + style + hidden status filter
+        $this->actingAs($admin)
+            ->get('/admin/banners?q='.urlencode('#'.$alphaBanner->id).'&banner_status=hidden')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('banners.data', 1)
+                ->where('banners.data.0.id', $alphaBanner->id));
+
+        // Style filter + alphabetical title sort
+        $this->actingAs($admin)
+            ->get('/admin/banners?style=rose')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('banners.data', 1)
+                ->where('banners.data.0.id', $betaBanner->id));
+
+        $this->actingAs($admin)
+            ->get('/admin/banners?sort=title_asc')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('banners.data', 2)
+                ->where('banners.data.0.id', $alphaBanner->id)
+                ->where('banners.data.1.id', $betaBanner->id));
+    }
+
+    #[Test]
+    public function banner_rbac_capabilities_storefront_cache_invalidation_and_bulk_image_cleanup(): void
+    {
+        Storage::fake('public');
+        Storage::disk('public')->put('banners/temp-del.jpg', 'img');
+
+        $cache = app(StorefrontPageCache::class);
+        $v0 = $cache->version();
+
+        $banner = Banner::create([
+            'title' => 'Cache Test Banner',
+            'image' => 'banners/temp-del.jpg',
+            'placement' => 'hero',
+            'style' => 'emerald',
+            'position' => 5,
+            'is_active' => true,
+        ]);
+
+        // Banner::booted() invalidated storefront cache on create
+        $v1 = $cache->version();
+        $this->assertGreaterThan($v0, $v1);
+
+        // banners.view only -> read-only caps & mutations blocked
+        $viewer = User::factory()->create(['role' => 'staff', 'permissions' => ['banners.view']]);
+        $this->actingAs($viewer)->get('/admin/banners')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('canAdd', false)
+                ->where('canEdit', false)
+                ->where('canDelete', false)
+                ->where('canViewProducts', false));
+
+        $this->actingAs($viewer)->get('/admin/banners/create')->assertForbidden();
+        $this->actingAs($viewer)->patch('/admin/banners/'.$banner->id.'/toggle', ['is_active' => false])->assertForbidden();
+        $this->actingAs($viewer)->patch('/admin/banners/bulk-status', ['ids' => [$banner->id], 'is_active' => false])->assertForbidden();
+        $this->actingAs($viewer)->delete('/admin/banners/bulk-delete', ['ids' => [$banner->id]])->assertForbidden();
+
+        // banners.edit without delete -> bulkStatus + bulkPosition succeed & invalidate cache; bulkDelete 403
+        $editor = User::factory()->create(['role' => 'staff', 'permissions' => ['banners.view', 'banners.edit']]);
+        $this->actingAs($editor)->get('/admin/banners/'.$banner->id.'/edit')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('canViewBanners', true)
+                ->where('canDelete', false));
+
+        $this->actingAs($editor)->patch('/admin/banners/bulk-status', ['ids' => [$banner->id], 'bulk_action' => 'deactivate'])->assertSessionHasNoErrors();
+        $this->assertFalse((bool) $banner->fresh()->is_active);
+        $v2 = $cache->version();
+        $this->assertGreaterThan($v1, $v2);
+
+        $this->actingAs($editor)->patch('/admin/banners/bulk-position', [
+            'ids' => [$banner->id],
+            'text_position' => 'bottom-right',
+            'image_position' => 'top-center',
+            'image_orientation' => 'square',
+        ])->assertSessionHasNoErrors();
+        $this->assertSame('bottom-right', $banner->fresh()->text_position);
+        $this->assertSame('square', $banner->fresh()->image_orientation);
+        $v3 = $cache->version();
+        $this->assertGreaterThan($v2, $v3);
+
+        $this->actingAs($editor)->delete('/admin/banners/bulk-delete', ['ids' => [$banner->id]])->assertForbidden();
+        Storage::disk('public')->assertExists('banners/temp-del.jpg');
+
+        // banners.delete -> bulkDelete removes DB row, deletes stored image, & invalidates cache
+        $deleter = User::factory()->create(['role' => 'staff', 'permissions' => ['banners.view', 'banners.delete']]);
+        $this->actingAs($deleter)->delete('/admin/banners/bulk-delete', ['ids' => [$banner->id]])->assertSessionHasNoErrors();
+        $this->assertDatabaseMissing('banners', ['id' => $banner->id]);
+        Storage::disk('public')->assertMissing('banners/temp-del.jpg');
+        $this->assertGreaterThan($v3, $cache->version());
     }
 }

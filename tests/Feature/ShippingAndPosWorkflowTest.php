@@ -327,4 +327,100 @@ class ShippingAndPosWorkflowTest extends TestCase
                     && collect($methods)->firstWhere('method', 'bank')['label'] === 'Bank Transfer'
                     && collect($methods)->firstWhere('method', 'other')['label'] === 'Other'));
     }
+
+    public function test_pos_create_search_lookup_fraud_discount_cap_and_capability_guards(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $cat = Category::create(['name' => 'Leather Goods', 'slug' => 'leather-goods', 'is_active' => true]);
+        $supplier = \App\Models\DropshipSupplier::create([
+            'key' => 'artisan-leather',
+            'name' => 'Artisan Leather',
+            'supplier_code' => 'SUP-ART-1',
+        ]);
+        $inStockBag = Product::create([
+            'category_id' => $cat->id,
+            'supplier_id' => $supplier->id,
+            'name' => 'Executive Tote',
+            'sku' => 'TOT-500',
+            'regular_price' => 2200,
+            'stock_quantity' => 8,
+            'is_published' => true,
+        ]);
+        $inStockBag->variants()->create(['type' => 'Color', 'value' => 'Burgundy', 'price_delta' => 0, 'stock' => 4, 'position' => 1]);
+
+        $outOfStock = Product::create([
+            'category_id' => $cat->id,
+            'name' => 'Empty Clutch',
+            'sku' => 'CLT-0',
+            'regular_price' => 900,
+            'stock_quantity' => 0,
+            'allow_backorder' => false,
+            'is_published' => true,
+        ]);
+
+        // Product search matches variant value, category, and supplier + respects in_stock=1
+        $this->actingAs($admin)->getJson('/admin/orders/product-search?q=Burgundy&in_stock=1')
+            ->assertOk()->assertJsonCount(1)->assertJsonPath('0.sku', 'TOT-500');
+        $this->actingAs($admin)->getJson('/admin/orders/product-search?q=SUP-ART-1')
+            ->assertOk()->assertJsonCount(1)->assertJsonPath('0.sku', 'TOT-500');
+        $this->actingAs($admin)->getJson('/admin/orders/product-search?q=Empty&in_stock=1')
+            ->assertOk()->assertJsonCount(0);
+        $this->assertSame(0, (int) $outOfStock->stock_quantity);
+
+        // Customer lookup returns stats, blocked warning & courier summary
+        Order::factory()->create([
+            'customer_name' => 'Tariq Rahman',
+            'customer_phone' => '01755667788',
+            'status' => 'cancelled',
+            'shipping_address' => 'Mirpur 10',
+            'city' => 'Dhaka',
+        ]);
+        \App\Models\BlockedPhone::create(['phone' => '01755667788', 'reason' => 'Repeated cancels']);
+        \App\Models\BdCourierCheck::create([
+            'phone' => '01755667788',
+            'success_ratio' => 25,
+            'risk_level' => 'high',
+            'total_parcels' => 4,
+            'successful_parcels' => 1,
+            'cancelled_parcels' => 3,
+            'response' => ['status' => 'success'],
+            'last_checked_at' => now(),
+        ]);
+
+        $this->actingAs($admin)->getJson('/admin/orders/customer-lookup?q=Tariq')
+            ->assertOk()
+            ->assertJsonPath('found', true)
+            ->assertJsonPath('phone', '01755667788')
+            ->assertJsonPath('is_blocked', true)
+            ->assertJsonPath('orders_count', 1)
+            ->assertJsonPath('cancelled_count', 1)
+            ->assertJsonPath('bdcourier.risk_level', 'high');
+
+        // Order discount cannot exceed product subtotal
+        $this->actingAs($admin)->postJson('/admin/orders', [
+            'customer_name' => 'Buyer',
+            'customer_phone' => '01711000222',
+            'shipping_zone' => 'pickup',
+            'items' => [['product_id' => $inStockBag->id, 'qty' => 1]],
+            'discount_amount' => 3000,
+        ])->assertUnprocessable()->assertJsonValidationErrors('discount_amount');
+
+        // Permission check: orders.add user without invoices.view receives canViewInvoice=false and skips invoice redirect
+        $staff = User::factory()->create();
+        $staff->forceFill(['role' => 'staff', 'permissions' => ['orders.add']])->save();
+
+        $this->actingAs($staff)->get('/admin/orders/create')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('canViewInvoice', false)
+                ->where('canExecute', false));
+
+        $this->actingAs($staff)->post('/admin/orders', [
+            'customer_name' => 'Counter Buyer',
+            'customer_phone' => '01711000333',
+            'shipping_zone' => 'pickup',
+            'after_action' => 'invoice',
+            'items' => [['product_id' => $inStockBag->id, 'qty' => 1]],
+        ])->assertRedirect(route('admin.orders.index'));
+    }
 }

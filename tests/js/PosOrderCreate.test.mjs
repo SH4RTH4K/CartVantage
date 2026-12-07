@@ -89,8 +89,9 @@ async function mountCreatePage(props = {}) {
     useState,
     useEffect,
     useRef,
+    router: { reload() {} },
     useForm: mockUseForm,
-    usePage: () => ({ props: { flash: {} } }),
+    usePage: () => ({ props: { flash: {}, auth: { user: { role: 'admin', is_super_admin: true } } } }),
     Head: () => null,
     Link: ({ children, ...rest }) => React.createElement('a', rest, children),
     AdminLayout: ({ children }) => React.createElement('div', {}, children),
@@ -103,7 +104,8 @@ async function mountCreatePage(props = {}) {
     orderQuantityLimit,
     window: globalThis.window,
     document: { addEventListener() {}, removeEventListener() {} },
-    fetch: async () => ({ json: async () => [] }),
+    URLSearchParams: globalThis.URLSearchParams,
+    fetch: props.fetch || (async () => ({ json: async () => [] })),
     setTimeout: globalThis.setTimeout,
     clearTimeout: globalThis.clearTimeout,
   });
@@ -157,6 +159,83 @@ test('OrderCreate renders Card, Bank, Other, Cash calculator, and Enter-to-add S
     await act(async () => searchInput.props.onChange({ target: { value: 'snk-101' } }));
     await act(async () => searchInput.props.onKeyDown({ key: 'Enter', preventDefault() {} }));
     assert.match(JSON.stringify(app.renderer.toJSON()), /Canvas Sneaker/);
+  } finally {
+    await app.close();
+  }
+});
+
+test('addProductToCart skips sold-out first variant and selects first in-stock variant cleanly', () => {
+  const mixedVariantProduct = {
+    ...productWithVariants,
+    variants: [
+      { id: 1, label: 'Size: S', price_delta: 0, stock: 0 },
+      { id: 2, label: 'Size: L', price_delta: 300, stock: 4 },
+    ],
+  };
+
+  const added = addProductToCart([], mixedVariantProduct);
+  assert.equal(added.error, '');
+  assert.equal(added.items.length, 1);
+  assert.equal(added.items[0].variant, 'Size: L');
+  assert.equal(added.items[0].price, 1300);
+});
+
+test('OrderCreate respects canViewInvoice=false, supports customer lookup overwrite, and renders direct quantity input', async () => {
+  const app = await mountCreatePage({
+    canViewInvoice: false,
+    canExecute: true,
+    bdcourierConfigured: true,
+    fetch: async (target) => {
+      if (String(target).includes('customer-lookup')) {
+        return {
+          json: async () => ({
+            found: true,
+            phone: '01755667788',
+            name: 'Nadia Karim',
+            email: 'nadia@example.test',
+            shipping_address: 'Banani Road 11',
+            city: 'Dhaka',
+            postal_code: '1213',
+            is_blocked: true,
+            orders_count: 3,
+            delivered_count: 1,
+            cancelled_count: 2,
+            bdcourier: { success_ratio: 33, risk_level: 'high' },
+          }),
+        };
+      }
+      return { json: async () => [] };
+    },
+  });
+
+  try {
+    // Invoice options hidden when user lacks invoices.view
+    const afterSelect = app.renderer.root.findByProps({ 'aria-label': 'After Creating Action' });
+    assert.equal(afterSelect.findAllByProps({ value: 'invoice' }).length, 0);
+    assert.equal(afterSelect.findAllByProps({ value: 'stay_invoice' }).length, 0);
+
+    // Apply Walk-in POS preset -> name becomes Walk-in Customer
+    const walkInBtn = app.renderer.root.findAllByType('button').find(b => b.children.join('') === 'Walk-in POS Preset');
+    await act(async () => walkInBtn.props.onClick());
+
+    // Customer Lookup replaces "Walk-in Customer" with returning customer & displays blocked/history warnings
+    const phoneInput = app.renderer.root.findByProps({ placeholder: '01XXXXXXXXX' });
+    await act(async () => phoneInput.props.onChange({ target: { value: '01755667788' } }));
+    const lookupBtn = app.renderer.root.findAllByType('button').find(b => b.children.join('') === 'Lookup');
+    await act(async () => lookupBtn.props.onClick());
+    assert.equal(app.renderer.root.findByProps({ placeholder: 'Customer Name' }).props.value, 'Nadia Karim');
+    const jsonAfterLookup = JSON.stringify(app.renderer.toJSON());
+    assert.ok(jsonAfterLookup.includes('BLOCKED PHONE'));
+    assert.ok(jsonAfterLookup.includes('3 orders (1 delivered, 2 cancelled)'));
+
+    // Direct quantity input works alongside SKU display
+    const searchInput = app.renderer.root.findByProps({ placeholder: 'Scan barcode / enter SKU or search product name...' });
+    await act(async () => searchInput.props.onChange({ target: { value: 'snk-101' } }));
+    await act(async () => searchInput.props.onKeyDown({ key: 'Enter', preventDefault() {} }));
+    const qtyInput = app.renderer.root.findByProps({ 'aria-label': 'Quantity for Canvas Sneaker' });
+    assert.equal(qtyInput.props.value, 1);
+    await act(async () => qtyInput.props.onChange({ target: { value: '3' } }));
+    assert.equal(app.renderer.root.findByProps({ 'aria-label': 'Quantity for Canvas Sneaker' }).props.value, 3);
   } finally {
     await app.close();
   }

@@ -86,4 +86,144 @@ class ReviewModerationWorkflowTest extends TestCase
             ->has('reviews.data', 20)->where('reviews.data.0.id', $lowest->id)->where('reviews.total', 22));
         $this->getJson('/admin/reviews?rating=6')->assertUnprocessable()->assertJsonValidationErrors('rating');
     }
+
+    public function test_review_search_supports_sku_user_phone_escaped_wildcards_date_low_rating_summary_and_cache_invalidation(): void
+    {
+        $category = Category::firstOrCreate(['slug' => 'reviews'], ['name' => 'Reviews']);
+        $cottonProduct = Product::create([
+            'category_id' => $category->id,
+            'name' => 'Premium Panjabi',
+            'sku' => 'SKU-PNJ-99',
+            'regular_price' => 1500,
+        ]);
+        $otherProduct = Product::create([
+            'category_id' => $category->id,
+            'name' => 'Basic Tee',
+            'sku' => 'SKU-TEE-11',
+            'regular_price' => 500,
+        ]);
+        $customer = User::factory()->create([
+            'name' => 'Karim Uddin',
+            'email' => 'karim@example.test',
+            'phone' => '01711223344',
+        ]);
+
+        $lowCotton = $this->review($cottonProduct, [
+            'user_id' => $customer->id,
+            'author_name' => 'Karim Buyer',
+            'author_email' => 'karim@example.test',
+            'title' => '100% original fabric',
+            'body' => 'Fits great but stitch was loose.',
+            'rating' => 2,
+            'is_verified_purchase' => true,
+        ]);
+        $plainCotton = $this->review($cottonProduct, [
+            'title' => '1000 thread count',
+            'body' => 'Smooth finish.',
+            'rating' => 5,
+            'is_verified_purchase' => false,
+        ]);
+        $plainCotton->forceFill(['created_at' => now()->subDays(45), 'updated_at' => now()->subDays(45)])->saveQuietly();
+        $otherLow = $this->review($otherProduct, [
+            'rating' => 1,
+            'title' => 'Too tight',
+            'body' => 'Returned it.',
+            'is_verified_purchase' => false,
+        ]);
+
+        $this->get('/admin/reviews?q='.urlencode('100% SKU-PNJ-99'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('reviews.data', 1)
+                ->where('reviews.data.0.id', $lowCotton->id));
+
+        $this->get('/admin/reviews?q=01711223344')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('reviews.data', 1)
+                ->where('reviews.data.0.id', $lowCotton->id)
+                ->where('reviews.data.0.user_id', $customer->id));
+
+        $this->get('/admin/reviews?q='.urlencode('#'.$otherLow->id))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('reviews.data', 1)
+                ->where('reviews.data.0.id', $otherLow->id));
+
+        $this->get('/admin/reviews?rating=low&date_filter=7d&product_id='.$cottonProduct->id)
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('reviews.data', 1)
+                ->where('reviews.data.0.id', $lowCotton->id)
+                ->where('productFilter.id', $cottonProduct->id)
+                ->where('productFilter.sku', 'SKU-PNJ-99')
+                ->where('reviewSummary.low_rating_count', 1)
+                ->where('reviewSummary.verified_count', 1)
+                ->where('reviewSummary.recent_7d', 1));
+
+        $this->get('/admin/reviews?date_filter=older_30d')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('reviews.data', 1)
+                ->where('reviews.data.0.id', $plainCotton->id));
+
+        $cache = app(\App\Services\StorefrontPageCache::class);
+        $beforeVersion = $cache->version();
+
+        $this->post('/admin/reviews/bulk', [
+            'ids' => [$lowCotton->id, $plainCotton->id, $otherLow->id],
+            'bulk_action' => 'approve',
+        ])->assertSessionHasNoErrors();
+
+        $this->assertGreaterThan($beforeVersion, $cache->version());
+        $this->assertSame('3.50', $cottonProduct->fresh()->rating);
+        $this->assertSame(2, $cottonProduct->fresh()->reviews_count);
+        $this->assertSame('1.00', $otherProduct->fresh()->rating);
+        $this->assertSame(1, $otherProduct->fresh()->reviews_count);
+    }
+
+    public function test_review_index_exposes_granular_capability_flags_and_cross_links(): void
+    {
+        $product = $this->product();
+        $this->review($product);
+
+        $viewOnly = User::factory()->create([
+            'role' => 'support',
+            'permissions' => ['reviews.view'],
+        ]);
+        $this->actingAs($viewOnly)
+            ->get('/admin/reviews')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('canExecute', false)
+                ->where('canDelete', false)
+                ->where('canViewProducts', false)
+                ->where('canViewCustomers', false));
+
+        $moderatorWithProducts = User::factory()->create([
+            'role' => 'support',
+            'permissions' => ['reviews.view', 'reviews.execute', 'products.view'],
+        ]);
+        $this->actingAs($moderatorWithProducts)
+            ->get('/admin/reviews')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('canExecute', true)
+                ->where('canDelete', false)
+                ->where('canViewProducts', true)
+                ->where('canViewCustomers', false));
+
+        $deleterWithCustomers = User::factory()->create([
+            'role' => 'support',
+            'permissions' => ['reviews.view', 'reviews.delete', 'customers.view'],
+        ]);
+        $this->actingAs($deleterWithCustomers)
+            ->get('/admin/reviews')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('canExecute', false)
+                ->where('canDelete', true)
+                ->where('canViewProducts', false)
+                ->where('canViewCustomers', true));
+    }
 }

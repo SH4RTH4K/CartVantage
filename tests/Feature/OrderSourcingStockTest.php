@@ -154,7 +154,27 @@ class OrderSourcingStockTest extends TestCase
 
     public static function receiptPermissions(): array
     {
-        return [[['orders.manage']], [['products.create']], [[]]];
+        return [
+            [['orders.execute']],
+            [['inventory.edit']],
+            [['orders.view', 'inventory.view']],
+            [[]],
+        ];
+    }
+
+    public function test_receiving_succeeds_with_both_orders_execute_and_inventory_edit_permissions(): void
+    {
+        [$product, $order, $item] = $this->pendingItem();
+        $this->actingAs(User::factory()->create([
+            'role' => 'staff',
+            'permissions' => ['orders.view', 'orders.execute', 'inventory.view', 'inventory.edit'],
+        ]));
+
+        $this->post($this->receiptUrl($order, $item), ['quantity' => 1, 'expected_outstanding' => 3, 'reference' => 'PO-99'])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(2, $item->fresh()->sourcing_outstanding);
     }
 
     public function test_receipt_validates_positive_quantity_and_reference_length(): void

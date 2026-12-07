@@ -40,12 +40,14 @@ Laravel Web Middleware Stack (bootstrap/app.php)
 - **Credential Encryption:** `DropshipSupplier` (`api_key`, `secret_key`), `ApplicationUpdateSetting` (`encrypted_secret`), and Meta CAPI access token (`tracking_meta_capi_access_token`) use Laravel `Crypt` / `encrypted` model casts and are hidden from JSON serialization.
 
 ### 2.2 Caching & Media Pipeline
-- **HTML Page Cache (`GuestPageCache` + `StorefrontPageCache`):** Caches anonymous `GET` `text/html` responses for public routes when the session has no dynamic state (cart, flash, auth). Replaces the CSRF meta token with `StorefrontPageCache::CSRF_PLACEHOLDER` before storage and re-hydrates the visitor's token on `HIT`. Invalidated automatically on `Product` and `Category` model save/delete.
-- **Responsive Storefront Images (`StorefrontImageController` + `StorefrontImageService`):**
-  - Serves `/media/{kind}/{id}/{width}` where `kind` in `product|banner|category|logo` and `width` in `160|320|640|960|1280`.
-  - Generates content-hashed optimized variants and redirects with `Cache-Control: public, max-age=31536000, immutable`.
-  - Falls back automatically to sibling product images if a supplier image URL fails.
-- **Image Lifecycle Commands:** `storefront:cleanup-optimized-images` (`04:00`), `storefront:purge-optimized-image-trash` (`04:30`), `storefront:prewarm-images`, and `WarmProductImageVariants` job.
+- **HTML Page Cache (`GuestPageCache` + `StorefrontPageCache`):** Defaults to file-backed `STOREFRONT_PAGE_CACHE_STORE=file` (`config/storefront.php`) to minimize DB lock contention; caches anonymous `GET` `text/html` responses when the session has no dynamic state (cart, flash, auth), replaces CSRF & CSP nonces with placeholders, emits `Server-Timing: page-cache;desc=...;dur=...`, and invalidates automatically on `Product`, `Category`, `Banner`, `Feature`, and `Setting` updates.
+- **Responsive Storefront Images & Lifecycle (`StorefrontImageController`, `StorefrontImageService`, `MediaLifecycleService`, `SupplierImageMirrorService`):**
+  - Emits direct `/uploads/optimized/*.webp` URLs (`attachProductImageUrls()`, `resolvedUrl()`, `logo_url()`) when variants exist; falls back to stateless `/media/{kind}/{id}/{width}` registered outside the `web` middleware stack (`product: 320,640,960`, `banner: 640,960,1280`, `category: 320,640`, `logo: 160,320`).
+  - Uses deterministic `REMOTE_VERSION = 0` (no weekly rotation churn) and guards writes against `minimum_free_bytes`.
+  - `SupplierImageMirrorService` (`DROPSHIPPING_MIRROR_IMAGES=true`) downloads SSRF-validated supplier images as deduplicated compact `<=1280px` quality-`86` WebP masters under `public/uploads/suppliers/` (`product_images.source_url`, `source_hash`); `PublicUploader` normalizes oversized merchant uploads (`<=1920px` Q86 WebP).
+  - `MediaLifecycleService` reference-counts `ProductImage`, `ProductVariant`, `Category`, `Banner`, and `Setting` references before unlinking local media and optimized variants on delete/replace.
+- **Search & Autocomplete (`ShopController` + `StorefrontLayout.jsx`):** `GET /search/suggestions` (`throttle:60,1`, cached 120s per page-cache version) serves header autocomplete; `/shop` accepts `?q=` & `?search=`, tokenizes multi-word queries (`AND`, `!`-escaped `LIKE`), uses a MySQL/MariaDB `FULLTEXT` index (`products_search_fulltext`) with SQLite-safe `CASE` `relevance` ("Best Match") ranking.
+- **Image Lifecycle Commands:** `storefront:prewarm-images --kind=all --limit=250` (`03:45`), `storefront:cleanup-optimized-images` (`04:00`), `storefront:purge-optimized-image-trash` (`04:30`), and `WarmProductImageVariants` job.
 
 ### 2.3 Inventory, Sourcing & Concurrency Control
 - **`InventoryStockService`:**
@@ -72,7 +74,7 @@ Laravel Web Middleware Stack (bootstrap/app.php)
   - `SeoNameTranslationService` supports configurable translation provider keys in `/admin/settings/translation`.
 
 ### 2.5 Backup, Health & In-App Git Deployment
-- **Backups (`DatabaseBackupService`):** Runs `store:backup` daily at `02:00`, creates SQL/media/full archives in private storage, records `system_backups`, and supports restore via `/admin/system-health`.
+- **Backups (`DatabaseBackupService`):** Runs `store:backup` daily at `02:00`, creates SQL/media/full archives in private storage (excluding regenerable `uploads/optimized/` cache files from new archives while guarding free disk space against `minimum_free_bytes`), records `system_backups`, and supports restore via `/admin/system-health`.
 - **Git Deployment (`ApplicationUpdateService`):** Serialized via `application-update.lock`, validates fast-forward state against GitHub remote, preserves untracked `public/uploads/`, runs optional Composer/migration/cache steps, logs deployments in `application_deployments`, and supports commit-pointer rollback.
 
 ---
@@ -84,6 +86,7 @@ Laravel Web Middleware Stack (bootstrap/app.php)
 | Daily `02:00` | `store:backup` | Automated store backup (`bootstrap/app.php`) |
 | Daily `03:00` | `sitemap:rebuild` | Rebuilds XML sitemaps |
 | Daily `03:15` | `DatabaseCacheService::pruneExpired()` | Cleans expired rows from `cache` table |
+| Daily `03:45` | `storefront:prewarm-images --kind=all --limit=250` | Pre-warms missing kind-scoped responsive WebP variants |
 | Daily `04:00` | `storefront:cleanup-optimized-images` | Moves unused optimized images to recovery trash |
 | Daily `04:30` | `storefront:purge-optimized-image-trash` | Permanently purges expired trash |
 | Cron (`0 2 * * *`) | `StartSupplierCatalogSync` | Active suppliers, when `DROPSHIPPING_ENABLED=true` |
@@ -93,7 +96,7 @@ Laravel Web Middleware Stack (bootstrap/app.php)
 ---
 
 ## 4. Environment & Build Configuration
-- **Build (`vite.config.js`):** Inputs `resources/js/app.jsx` and `resources/css/landing.css`; React + Tailwind v4 plugins; `@` alias to `resources/js`; `vendor-react` manual chunk; outputs to `public/build/`.
+- **Build (`vite.config.js` & `public/.htaccess`):** Inputs `resources/js/app.jsx` and `resources/css/landing.css`; React + Tailwind v4 plugins; `@` alias to `resources/js`; `vendor-react` manual chunk; outputs to `public/build/` plus pre-compressed `.br` (Brotli Q11) and `.gz` (Gzip Q9) sidecar files served with `Vary: Accept-Encoding`. Self-hosted latin variable `.woff2` fonts live in `public/fonts/`.
 - **Tests (`phpunit.xml` + `package.json`):**
   - PHPUnit (`php artisan test`): `tests/Unit` and `tests/Feature` using SQLite `:memory:`, array cache/session/mail, and `sync` queue.
   - Component tests (`npm run test:components`): `node --test tests/js/*.test.mjs` using `react-test-renderer`.

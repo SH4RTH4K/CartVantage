@@ -233,6 +233,17 @@ Verify the schedule and worker before enabling supplier sync:
 The dropshipping schedules use database-backed locks, skip overlapping supplier runs, and
 retain terminal sync-run history according to `DROPSHIPPING_RUN_RETENTION_DAYS`.
 
+### Storage lifecycle, image pre-warming & pre-compressed assets
+
+- **Media storage & backups:** Supplier product images are mirrored as deduplicated compact WebP masters (`<=1280px`) under `public/uploads/suppliers/` when `DROPSHIPPING_MIRROR_IMAGES=true`. Daily media and full backups automatically exclude regenerable cache files under `public/uploads/optimized/` and abort safely if free disk space drops below `minimum_free_bytes`.
+- **Kind-scoped image pre-warming:** The scheduler runs `storefront:prewarm-images --kind=all --limit=250` daily at `03:45` (`optimized_images.execute` in Admin UI triggers the same warmup). Run this manually after initial bulk catalog imports on fresh deployments:
+
+```bash
+/opt/cpanel/ea-php83/root/usr/bin/php artisan storefront:prewarm-images --kind=all --limit=250
+```
+
+- **Page cache & pre-compressed static assets:** `STOREFRONT_PAGE_CACHE_STORE` defaults to `file` to avoid database lock contention on anonymous HTML cache hits (`Server-Timing: page-cache`). Vite builds (`npm run build`) emit `.br` and `.gz` sidecar files inside `public/build/assets/` that `public/.htaccess` serves with `Vary: Accept-Encoding` — always upload `public/build/` and `public/fonts/` together without leaving a `public/hot` file.
+
 ### No Terminal or SSH?
 
 Use cPanel's **PHP Script Runner**, if available, or ask the hosting provider to run the commands. You can generate an application key locally with:

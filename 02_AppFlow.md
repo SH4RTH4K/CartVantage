@@ -418,6 +418,26 @@ Admin Left Menu Bar & Shell (AdminLayout)
   - `Setting::putMany()` wraps section writes in `DB::transaction()` with a single cache & `StorefrontPageCache::invalidate()` bump.
 ```
 
+### 5p. Media Storage Lifecycle, Pre-Warming, Search & Storefront Performance Flow
+```
+Storefront Media, Storage Lifecycle & Search Workflow
+   ├─ Source Media Ingestion & Mirroring:
+   │     ├─ Merchant Uploads (`PublicUploader::normalizeOversizedUpload()`): compresses oversized (>200KB or >1920px) non-branding/non-GIF images to <=1920px quality-86 WebP when smaller
+   │     └─ Supplier Imports (`SupplierImageMirrorService` + `WarmProductImageVariants`): downloads SSRF-validated remote supplier images (`DROPSHIPPING_MIRROR_IMAGES=true`), normalizes to compact <=1280px quality-86 SHA-256-deduplicated WebP masters under `public/uploads/suppliers/`, and persists `product_images.source_url` & `source_hash` idempotently
+   ├─ Kind-Scoped Responsive Variants (`StorefrontImageService` + `PrewarmStorefrontImages`):
+   │     ├─ Width ladders: `product` (`320, 640, 960`), `banner` (`640, 960, 1280`), `category` (`320, 640`), `logo` (`160, 320`); deterministic `REMOTE_VERSION = 0` eliminates weekly variant cache churn
+   │     ├─ Direct `/uploads/optimized/*.webp` URLs (`attachProductImageUrls()`, `resolvedUrl()`, `logo_url()`) bypass PHP redirects whenever warmed; stateless `GET /media/{kind}/{id}/{width}` serves fallback generation outside the `web` middleware stack
+   │     └─ Scheduled `storefront:prewarm-images --kind=all --limit=250` (`03:45` daily) + admin `POST /admin/system/optimized-images/prewarm` (`optimized_images.execute`) respect `minimum_free_bytes` disk guard
+   ├─ Reference-Counted Cleanup & Backup Hygiene (`MediaLifecycleService`, `DatabaseBackupService`, `OptimizedImageController`):
+   │     ├─ Single/bulk deletions and image replacements across Products, ProductImages, Banners, Categories, Media, & Settings decrement usage against all model references before removing local source files and optimized variants
+   │     ├─ `media`/`full` backups exclude `uploads/optimized/` regenerable cache files and abort cleanly if free disk space falls below `minimum_free_bytes`
+   │     └─ Storage Admin screens (`/admin/system-health`, `/admin/system/optimized-images`, `/admin/system/recovery-trash`, `/admin/dropshipping/storage-usage`, `/admin/dropshipping/media-cleanup`) expose non-double-counted disk breakdowns, free-disk warnings, `q`/`min_kb`/`min_age_days` filters, and RBAC-gated `Warm Missing Variants` / `Purge all now` (`recovery_trash.delete`) actions
+   └─ Storefront Rendering, Precompression & Search (`GuestPageCache`, `vite.config.js`, `ShopController`, `StorefrontLayout`):
+         ├─ File-backed `GuestPageCache` (`STOREFRONT_PAGE_CACHE_STORE=file`) emits `Server-Timing: page-cache;desc=...;dur=...`; Vite `precompressAssets()` generates `.br`/`.gz` alongside `public/build/` served via `public/.htaccess`
+         ├─ Self-hosted `.woff2` fonts (`public/fonts/`), `InterTight.woff2` + Hero/Product `imagesrcset` `fetchpriority="high"` preloads, `BlurFillImage` single-`<img>` rendering, inactive-template prop pruning, and `React.lazy` splits reduce LCP & bundle cost
+         └─ Header debounced autocomplete (`/search/suggestions`, cached 120s per page-cache version, up to 3 categories & 5 products, no secret/cost fields) + `/shop` `?q=`/`?search=` parity with tokenized `!`-escaped matching, MySQL `FULLTEXT`, & default `relevance` ranking
+```
+
 ---
 
 ## 6. Dropshipping & Catalog Review Workflow
@@ -446,8 +466,8 @@ Requires `DROPSHIPPING_ENABLED=true` and `dropshipping.manage` / granular `drops
 
 ## 8. System Maintenance, Backups & Git Deployment Flow
 
-- **Backups (`/admin/system-health`):** Create/download/restore Database SQL, Media ZIP, or Full backups (`DatabaseBackupService` + `CreateStoreBackup` job + daily `02:00` schedule).
-- **Image Optimization & Recovery (`/admin/system/optimized-images`, `/admin/system/recovery-trash`):** Daily cleanup commands move orphaned optimized variants to trash (`04:00`) and purge expired trash (`04:30`); admins can inspect, restore, or purge batches.
+- **Backups (`/admin/system-health`):** Create/download/restore Database SQL, Media ZIP/TAR, or Full backups (`DatabaseBackupService` + `CreateStoreBackup` job + daily `02:00` schedule); regenerable `public/uploads/optimized/` variants are excluded from media/full archives, and low-disk headroom (`minimum_free_bytes`) is enforced before writing backups or variants.
+- **Image Optimization & Recovery (`/admin/system/optimized-images`, `/admin/system/recovery-trash`):** Daily jobs pre-warm missing variants (`03:45`), move orphaned optimized variants to trash (`04:00`), and purge expired trash (`04:30`); admins can filter cache files, trigger `Warm Missing Variants` (`optimized_images.execute`), inspect non-double-counted disk breakdowns, restore batches, or `Purge all now` (`recovery_trash.delete`).
 - **Git Deployment (`/admin/system/git-repository`):** Admins with `git_repository.*` permissions configure GitHub URL/branch/encrypted PAT, test connection, inspect incoming commits & server-side tracked changes, perform fast-forward deploys (with file lock `application-update.lock`, preserving `public/uploads/`), or rollback to a recorded `previous_commit`.
 
 ---

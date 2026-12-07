@@ -225,3 +225,33 @@ test('Settings enforces read-only RBAC mode, hides unpermitted links, validates 
     await editView.close();
   }
 });
+
+test('Settings Homepage tab gates Flash Sale shortcut via canViewFlashSale and binds homepage_category_sections_limit', async () => {
+  const view = await renderSettings({
+    search: '?tab=homepage',
+    props: {
+      initialTab: 'homepage',
+      canEdit: true,
+      canViewBanners: true,
+      canViewFeatures: false,
+      canViewFlashSale: false,
+      settings: {
+        storefront_template: 'template-2',
+        homepage_category_sections_limit: '8',
+      },
+    },
+  });
+
+  try {
+    const text = collectText(view.renderer.toJSON());
+    assert.match(text, /Max sections \(1–12\)/);
+    const links = view.renderer.root.findAllByType('a').map(a => a.props.href);
+    assert.equal(links.includes('/admin/banners'), true);
+    assert.equal(links.includes('/admin/features'), false);
+    assert.equal(links.includes('/admin/flash-sale'), false);
+    const limitInput = view.renderer.root.findAllByType('input').find(i => i.props.type === 'number' && i.props.max === '12');
+    assert.equal(limitInput.props.value, '8');
+  } finally {
+    await view.close();
+  }
+});

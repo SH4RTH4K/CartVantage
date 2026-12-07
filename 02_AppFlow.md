@@ -66,10 +66,66 @@ All three order entry points (**Cart Checkout** `POST /checkout`, **Quick COD Mo
 ```text
 Shopper types phone/email on /checkout
    └─► Debounced (2.5s) POST /checkout/ping
-          └─► Upserts abandoned_checkouts keyed by session_id
-                ├─ Admin views notifications & list at /admin/abandoned-checkouts
-                ├─ Admin adds notes (PATCH .../note) or marks recovered (PATCH .../recover)
-                └─ Admin converts to live Order (POST .../create-order; requires abandoned_carts.execute + orders.add)
+          └─► Upserts abandoned_checkouts keyed by session_id (`is_recovered = false`)
+                ├─ Auto-Recovery: Submitting `/checkout`, `/quick-order`, or `/lp/{slug}/order` calls `AbandonedCheckout::markRecoveredForOrder()` (`is_recovered = true`)
+                ├─ Admin Index (`/admin/abandoned-checkouts`, `abandoned_carts.view`): KPI strip (`total_abandoned`, `callable_active`, `total_recovered`), search (`q` across contact, address, note & cart items), `phone_status` (`callable` | `invalid` | `missing_phone`), `date_filter`, `sort`, `has_recent_order` detection, responsive mobile/tablet cards + desktop table, `tel:` links & error banners
+                ├─ Recovery Notes & Cleanup (`abandoned_carts.edit` / `abandoned_carts.delete`): `PATCH .../note`, `PATCH .../recover`, `POST .../bulk-recover`, `POST .../bulk-delete`
+                ├─ CSV Export (`abandoned_carts.execute`): `GET /admin/abandoned-checkouts/export` (filtered & injection-safe)
+                └─ Convert to Order (`POST .../create-order`, requires `abandoned_carts.execute` + `orders.add`): Locks row with `lockForUpdate()`, rejects already-recovered or empty carts, resolves catalog prices & reserves stock atomically
+```
+
+### 3b. Admin Manual Order & Counter POS Flow (`/admin/orders/create`)
+
+```text
+Staff (requires `orders.add`) opens /admin/orders/create (optional ?from_order={id} Reorder prefill)
+   │
+   ├─► Product Search & Cart (`GET /admin/orders/product-search?q=...&in_stock=1`)
+   │      ├─ Matches name, SKU (exact match first), variant type/value, category & supplier
+   │      ├─ Press Enter to quick-add exact SKU; `addProductToCart` selects first in-stock variant
+   │      └─ Supports numeric quantity typing, variant switches, custom price, and SKU display
+   │
+   ├─► Customer Lookup (`GET /admin/orders/customer-lookup?q=...`, `orders.add` / `orders.view`)
+   │      ├─ Resolves exact/partial phone, name, or email; replaces `"Walk-in Customer"` cleanly
+   │      └─ Returns `orders_count` / `delivered_count` / `cancelled_count`, `blocked_phones` alert & saved BD Courier ratio (`orders.execute`)
+   │
+   └─► Submit (`POST /admin/orders`) inside `DB::transaction` + `lockForUpdate()`
+          ├─ Validates `discount_amount <= subtotal`; resolves customer `user_id` & variant/local stock via `InventoryStockService`
+          ├─ Keeps `awaiting_sourcing` orders `pending` with flash warning even if `confirmed`/`delivered` selected
+          └─ Respects `invoices.view` before routing/opening invoice on `invoice` or `stay_invoice` (`reloads initialProducts` on `stay`)
+```
+
+### 3c. Admin Customer CRM Flow (`/admin/customers`)
+
+```text
+Staff (`customers.view`) opens /admin/customers (or /admin/customers/profiles/{key})
+   │
+   ├─► Unified Identity & Filtering (`CustomerCrmService`)
+   │      ├─ Unions registered accounts (`users` excluding staff/roles) with guest buyers (`orders` normalized phone/order fallback)
+   │      ├─ Exposes `email_verified`, `email_verified_at_formatted`, `username`, `avg_order_value`, `delivery_rate`, `is_vip` (≥5 delivered), `latest_reorder_id`, and `abandoned_count`/`abandoned_value` (`abandoned_carts.view`); computes `registeredSummary`, `guestSummary`, `repeatSummary`, `noOrdersSummary`, and `inactiveSummary` (`pending_approval`, `unverified`, `deactivated_buyers`, `blocked`, `stale_30d`)
+   │      ├─ Segments: `all`, `registered`, `guest`, `repeat` (≥2 delivered), `no_orders`, `inactive`
+   │      ├─ Upgraded Search & Filters: Multi-token `q` (escaped `%`/`_`/`!`) matching name, `username`, `#id`/`account-{id}`, `phone-{digits}`/`order-{id}`, `orders.order_number`, `orders.coupon_code`, `order_items.product_name`, `products.sku`, `customer_notes.body`, phone/`phone_key` digits, email, address, city & postal code; contextual segment filters (`registered`: `account_status`/`joined`; `guest`: `guest_stage`; `repeat`: `buyer_type`, `repeat_tier`, `min_spent`; `no_orders`: `account_status`, `joined` incl. `older_30d`/`older_90d`, `phone_status`, gated `abandoned=open`; `inactive`: `inactive_reason`, `joined`, `phone_status`, hiding `account_status` & `guest_stage`); `risk` (`open_orders` | `high_cancel` | `blocked`); sort includes `delivered`, `aov`, and `registered_oldest`
+   │      └─ List (`lg:hidden` mobile/tablet cards with AOV/Joined/Since + `hidden lg:block` table) surfaces `VIP (N delivered)`, `Active`/`Pending approval`/`Unverified email`/`No phone`/`No valid phone`, `abandoned cart` pills (`abandoned_carts.view`), `Blocked`, `High cancel`, saved `bdcourier` ratio (`orders.execute`), clickable `tel:` links, inline `Block phone`/`Unblock phone` (`blocked_phones.add`/`delete`), `Repeat last order` (`orders.add`), active filter chips, `POST /admin/customers/bulk` (hiding redundant `Deactivate` on `inactive` + warning on blocked/unverified activation), and expanded `Export CSV` (`Avg order value`, `Delivery rate`, `First order (Dhaka)`, `Open orders`, `Email verified`, `Blocked`, `Joined (Dhaka)`)
+   │
+   ├─► Profile & Order History (`/admin/customers/profiles/{key}` & `/{account_id}/edit`)
+   │      ├─ Resolves latest address/city/postal_code fallback, `@username`, email OTP verification state, Purchase Summary (`avg_order_value`, `delivery_rate`), order-scoped phone warning (`order-{id}`), open `abandoned_checkouts` match count (`abandoned_carts.view`), + status-filtered order history (`sm:hidden` cards + desktop table) with `View order` (`orders.view`), per-order `Reorder` (`orders.add`), & empty-state `Create first order` CTA (`orders.add`)
+   │      ├─ Private staff notes (`CustomerNotes`, `customers.add`), account edit (`customers.edit`), delete (`customers.delete`), inline `Block phone` (`blocked_phones.add`) / `Unblock phone` (`blocked_phones.delete`)
+   │      └─ `+ Repeat Last Order` (`orders.add`) routes to `/admin/orders/create?from_order=...`; `+ New Order` (`orders.add`) routes to `/admin/orders/create?customer_id=...` (registered) or `?customer_phone=...` (`customerPrefill`)
+```
+
+### 3d. Customer Review Submission & Admin Moderation Flow (`/admin/reviews`)
+
+```text
+Storefront Product Page ─► POST `/products/{product}/reviews` (`ReviewController@store`)
+   ├─ Validates `author_name`, `author_email` (optional), `rating` (1–5), `title`, `body`
+   ├─ Checks non-cancelled `OrderItem` rows by `user_id`, `phone`, or `email` ─► sets `is_verified_purchase`
+   └─ Creates pending `ProductReview` (`status = pending`, hidden from public product pages)
+
+Admin Review Queue (`/admin/reviews`, `reviews.view` / `reviews.execute` / `reviews.delete`)
+   ├─ Segment tabs (`Pending`, `Approved`, `Rejected`, `All Reviews`) + `reviewSummary` KPI strip (`Average Rating`, `Verified Purchases`, `Low Ratings (1–2★)`, `Last 7 Days`)
+   ├─ Multi-token `!`-escaped `LIKE` search (`author_name`, `author_email`, `title`, `body`, `product.name`/`sku`, `user.name`/`email`/`phone`, `#id`/numeric ID) + filters (`status`, `rating` 1–5 or `low`, `date_filter` `today`/`7d`/`30d`/`older_30d`, `product_id`, `verified`, `sort`, `per_page`) + active filter chips
+   ├─ Product thumbnail + SKU/name link (`products.view`) & Customer CRM profile link (`customers.view`)
+   └─ Moderation Actions (`reviews.execute` for single/bulk Approve & Reject; `reviews.delete` for single/bulk Delete)
+         └─ `DB::transaction()` deduplicates `Product::recalculateRatingFromReviews()` per affected `product_id` & invalidates `StorefrontPageCache` (clearing stale public product ratings/reviews)
 ```
 
 ---
@@ -80,29 +136,60 @@ Shopper types phone/email on /checkout
 Order Created (status = pending)
    │
    ├─► [Mobile Banking: bkash/nagad/rocket]
-   │      └─ Segment: pending_verification
-   │         ├─ POST /admin/orders/{id}/verify ──► payment_status = verified
-   │         └─ POST /admin/orders/{id}/reject ──► payment_status = rejected (+ optional cancel & restock)
+   │      └─ Queue / Segment: GET /admin/orders?status=pending_verification
+   │         ├─ KPI Strip (`verificationSummary`): Pending review (`total_pending` / `pending_amount` + wallet breakdown), TrxID submitted (`with_trx` / `missing_trx`), Duplicate TrxID (`duplicate_trx`), In fulfilment unpaid (`in_fulfilment` / `over_24h`)
+   │         ├─ Filters & Search (`OrderListService`): `verification` (`has_trx` | `missing_trx` | `duplicate_trx` | `in_fulfilment`), mobile-wallet scoped `method` filter, normalized `payment_sender_number` & `payment_txn_id` search (`q`), plus `Payment Sender` & `Payment Txn ID` CSV export columns
+   │         ├─ Inline Proof & Alerts: Serializes `payment_txn_id`, `payment_sender_number` (`tel:` link), `Duplicate (Nx)` collision badge, `Missing TrxID` badge, and `Unpaid in fulfilment` badge across mobile cards and desktop table; hides bulk `status_*` bypasses
+   │         ├─ POST /admin/orders/{id}/verify ──► payment_status = verified (auto-confirms non-sourcing `pending` orders; blocked on `cancelled`)
+   │         └─ POST /admin/orders/{id}/reject ──► payment_status = rejected + cancelled & restocked (blocked on `delivered`)
    │
    ├─► [Sourcing Required: reserved_stock_quantity < quantity]
-   │      └─ Segment: awaiting_sourcing
+   │      └─ Queue / Segment: GET /admin/orders?status=awaiting_sourcing
+   │         ├─ KPI Strip (`sourcingSummary`): Units to source, Partially allocated, Payment verified, Over 24h SLA
+   │         ├─ Filters (`OrderListService`): `supplier_id` (<id> | unassigned), `allocation` (partial | unallocated), `sla` (over_24h), keyword search (`q` includes SKU, supplier name & supplier code), CSV procurement export (`Awaiting Sourcing`, `Outstanding Units`, `Sourcing Items`)
    │         ├─ Order CANNOT move to confirmed/processing/shipped/delivered or send-to-courier
-   │         └─ Staff submits POST /admin/orders/{id}/items/{item}/receive-stock
+   │         └─ Staff (requires `orders.execute` + `inventory.edit`) submits POST /admin/orders/{id}/items/{item}/receive-stock from queue modal or order detail
    │               └─ InventoryStockService::receiveForOrder() locks order, item & product
    │                  └─ Records stock_in -> stock_out on sourced_stock_quantity & increments reserved_stock_quantity
+   │                     └─ Once outstanding hits 0 across all items: leaves `awaiting_sourcing`, enters Ready-to-Confirm `pending` queue
    │
-   ├─► [Ready for Dispatch]
+   ├─► [Ready for Dispatch: Confirmed / Processing]
+   │      ├─ Queue / Segment: GET /admin/orders?status=confirmed and GET /admin/orders?status=processing
+   │      │    ├─ KPI Strips (`confirmedSummary` / `processingSummary`): Ready for courier (`ready_to_ship`, excluding Store Pickup), Store pickup ready (`pickup_ready`), Courier unassigned, Payment hold, Over 24h SLA
+   │      │    ├─ Filters (`OrderListService`): `dispatch` (ready_to_ship | pickup_ready | payment_hold | assigned), `pack_size` (single | multi), and keyword search (`q` includes `delivery_note` & `postal_code`) + CSV export (`Shipping Address`, `Delivery Note`, `Items Summary`, `Consignment ID`, `Courier Status`)
+   │      │    ├─ Row actions: `Process` (`confirmed -> processing`, `orders.edit`), inline `Ship` (`CourierShipModal`, `orders.execute`), `Mark Shipped` (`orders.edit` fallback or booked parcel), and `Complete Pickup` (`shipping_zone = pickup` -> `delivered`, `orders.edit`)
+   │      │    └─ Multi-item & Safety UX: Expandable `ItemsSummary` up to 8 items inline; `CourierShipModal` defaults prepaid verified `cod_amount = 0`, prefills `delivery_note`, and warns on Store Pickup orders
    │      └─ POST /admin/orders/{id}/send-to-courier (Steadfast | Pathao | RedX)
    │            ├─ Calls CourierManagerService->resolve($provider)->createOrder(...)
    │            └─ Saves tracking_code, consignment_id, courier_status; sets status = shipped
    │
-   └─► [Courier Status Webhook: POST /webhooks/courier-status]
-          ├─ Validates X-Webhook-Token via hash_equals() (mandatory 401 in production if missing/invalid)
-          ├─ Maps courier status -> delivered | cancelled
-          └─ On cancelled/returned: restores reserved stock (idempotent return_in) & releases coupon
+   ├─► [In Transit: Shipped Queue & Courier Reconciliation]
+   │      ├─ Queue / Segment: GET /admin/orders?status=shipped
+   │      │    ├─ KPI Strip (`shippedSummary`): In transit (`total_shipped`), COD in custody (`cod_in_custody`), Untracked / manual (`untracked`), Over 72h SLA (`over_72h`)
+   │      │    ├─ Filters (`OrderListService`): `transit` (`tracked` | `manual` | `cod_due` | `hold`), `sla` (`over_24h` | `over_72h`), and tracking/consignment display (`courier_tracking_code`, `courier_consignment_id`, `courier_status`)
+   │      │    ├─ Single & Bulk Actions: `Sync` (`POST /admin/orders/{id}/sync-courier-status`, `POST /admin/orders/courier-bulk-sync` via `CourierInterface::checkStatus()`, gated on `orders.execute`), `Delivered` (`orders.edit`), and `Return` (`status = cancelled`, restores stock & coupon, gated on `orders.edit`)
+   ├─► [Post-Delivery Settlement & Returns: Delivered Queue]
+   │      ├─ Queue / Segment: GET /admin/orders?status=delivered
+   │      │    ├─ KPI Strip (`deliveredSummary`): Delivered orders (`courier_delivered` / `pickup_delivered`), Settled / Paid (`settled`), Unsettled COD / due (`unsettled`, `unsettled_amount`, `unsettled_cod`), Store pickup (`pickup_delivered`)
+   │      │    ├─ Filter (`OrderListService`): `settlement` (`settled` | `unsettled` | `unsettled_cod` | `courier` | `pickup`) + tab-switch cleanup of inapplicable stage filters
+   │      │    ├─ Row & Bulk Controls: `Settle COD` / `Mark Paid` (`POST /admin/orders/{id}/verify`, `orders.execute`, skips sending pre-delivery "Payment confirmed" email), `Return` (`orders.edit`, cancels & restocks with confirmation), and `PDF` receipt (`invoices.execute`)
+   │      │    └─ Payment-Rejection Guard: `OrderController::reject()` and `bulk('reject')` block cancelling/restocking already-`delivered` orders
+   │      │
+   │      └─ Courier Status Webhook: POST /webhooks/courier-status
+   │            ├─ Validates X-Webhook-Token via hash_equals() (mandatory 401 in production if missing/invalid)
+   │            ├─ Shares `applyCourierStatusUpdate()` normalization (including underscored/hyphenated `pickup_cancelled`, `delivery_failed`, `return`, `delivered`)
+   │            └─ On cancelled/returned: restores reserved stock (idempotent return_in) & releases coupon
+   │
+   └─► [Terminal Closure & Refund Review: Cancelled Queue]
+          └─ Queue / Segment: GET /admin/orders?status=cancelled
+               ├─ KPI Strip (`cancelledSummary`): Cancelled orders (`total_cancelled` / `cancelled_value`), Refund review (`refund_review` / `refund_review_amount` for prepaid verified payments), Courier returned (`courier_return`), Payment rejected (`payment_rejected`)
+               ├─ Filter & Search (`OrderListService`): `closure` (`refund_review` | `courier_return` | `payment_rejected` | `manual`) + extended keyword search (`q` includes `coupon_code` & `courier_status`)
+               ├─ Row & Show Guards: Hides packing/tax invoices and dispatch/verify/reject transitions; shows `Refund Review` indicator when `payment_status = verified`
+               ├─ Reorder Flow (`orders.add`): `GET /admin/orders/create?from_order={id}` pre-fills customer profile, shipping zone, and published/in-stock line items while skipping unavailable/out-of-stock SKUs
+               └─ Terminal Invariant Guards: `Order::saving` blocks reopening any `cancelled` order; `CourierController::sendToCourier()` blocks cancelled dispatch; `OrderController::verify()` / `bulk('verify')` block verifying cancelled orders
 ```
 
-**Order Cancellation Invariant:** If a `sourcing_required` order is `cancelled`, `Order::saving` blocks reopening it so stock allocations cannot drift; staff must create a new order.
+**Order Cancellation Invariant:** Once an order enters `cancelled` (whether sourcing or regular stock), reserved stock and coupon usage are released idempotently and `Order::saving` blocks reopening it so inventory cannot drift; staff must use `Reorder` (`GET /admin/orders/create?from_order={id}`) to create a fresh order.
 
 ---
 
@@ -111,6 +198,212 @@ Order Created (status = pending)
 - **Manual Adjustments (`/admin/inventory`):** Staff select products + operation (`opening`, `stock_in`, `return_in`, `stock_out`, `damaged`, `adjustment`) with `expected_stock` optimistic lock. Optionally checks `protect` to disable automatic supplier stock sync (`field_sync_rules.stock = false`) on dropshipped items.
 - **Resume Supplier Sync:** `POST /admin/inventory/{product}/resume-sync` re-enables `field_sync_rules.stock = true` and logs `sync_resume`.
 - **Audit Trail (`/admin/inventory/history`):** Every adjustment, order reservation, order receipt, and cancellation release writes an immutable row to `inventory_adjustments` with `stock_scope` (`local` | `supplier`), `movement_type`, `reference`, and `actor_name`.
+
+### 5b. SKU Configuration & Bulk Standardization Flow (`/admin/sku-configuration`)
+
+```text
+Admin opens `/admin/sku-configuration` (`sku_configuration.view` | `edit` | `execute`)
+   ├─ KPI Strip (`Total Products`, `Missing SKUs`, `Unmanaged SKUs`, `SKU-Managed`, `Missing Prefixes`, `Next Sequence`)
+   ├─ Tab 1 — `format` (`sku_configuration.edit`): Configure `enabled`, ordered `components`, `static_prefix`/`suffix`, `separator`, `case`, `sequence_start`/`padding`, live Example SKU; `PATCH /admin/sku-configuration` saves config under `lockForUpdate()` for future manual products & dropshipping imports without changing existing SKUs
+   ├─ Tab 2 — `prefixes` (`sku_configuration.edit`): Independent per-level category prefix codes with multi-token search (`cq`), `clevel`, `cstatus` (`missing` | `assigned` | `duplicate` | `unused`), duplicate detection, filter chips, & `products.view`-gated category product links (`/admin/products?category=...`)
+   ├─ Tab 3 — `existing` (`sku_configuration.execute` only): Filter `scope` (`missing` | `unmanaged` | `all`), `source`, `category_id` subtree & multi-token `!`-escaped `q` ─► `POST /preview` (uses saved config unless `sku_configuration.edit` is also held) generates SHA-256 fingerprint + 48-char token ─► `POST /apply` atomically updates products (`Product::booted()` preserves `product_slug_aliases` & invalidates `StorefrontPageCache` + `SitemapService`)
+   └─ Tab 4 — `history` (`sku_configuration.view`): Filter audit runs by multi-token `hq` (run `#id`, actor, scope, config, SKU/product/category), `haction`, `hscope` (`future` | `missing` | `unmanaged` | `all_products` | `filtered`), & `hdate` (`today` | `7d` | `30d` | `older_30d`); `GET /runs/{run}` modal searches items & cross-links to product editor (`products.view`)
+```
+
+### 5c. Supplier Directory, Profile & Ownership Report Flow (`/admin/suppliers`)
+
+```text
+Admin opens `/admin/suppliers` (`suppliers.view`, independent of `DROPSHIPPING_ENABLED`)
+   ├─ KPI Summary (`total`, `active`, `inactive`, `dropshipping`, `connected`, `with_products` / `linked_products`)
+   ├─ Multi-token `!`-escaped `LIKE` Search (`q` across name, code, business, contact, mobile, WhatsApp, email, city/district/division, address, payment_terms, trade_license, BIN, `#id`) + synced `SupplierFilters` (`type`, `status`, `integration`, `products`, `city`, `sort`, `per_page`) + active filter chips + clickable `tel:` / WhatsApp / `products.view`-gated `Catalog` links & `suppliers.edit` bulk Activate/Deactivate
+   ├─ Create / Edit (`/admin/suppliers/create`, `/{supplier}/edit`, `suppliers.add` / `suppliers.edit`):
+   │     ├─ Prefills `?type=` & `?name=`/`?q=` (forwarded from directory empty state); `suppliers.edit` controls initial `is_active` staging (`false` to hold pending verification)
+   │     ├─ Live duplicate check (`GET /admin/suppliers/lookup` multi-token `!`-escaped across `name`, `supplier_code`, `business_name`, `trade_license`, `tax_vat_bin`, normalized phone digits stripping `+88`/`-`/spaces on `mobile`/`whatsapp`) triggered from manual lookup or last-edited signal field (`lastLookupField`) with non-destructive `target="_blank"` `View`/`Edit` links
+   │     └─ Validation & Save: Auto-prefixes bare `website` domains with `https://`, auto-expands collapsed groups with errors, generates unique `SUP-XXXXX` code, logs `SupplierAudit`, supports `save_and_new`, & redirects `suppliers.add`-only staff safely back to `/create`
+   ├─ Supplier Profile (`/admin/suppliers/{supplier}`, `suppliers.view`): Source-type metrics, business record details, Associated Products (`pq` multi-token incl. category + `psource`), Inventory History (`hq` multi-token incl. movement/reference + `products.view` / `stock_history.view` links), & immutable `SupplierAudit` log (no `DELETE`; deactivation via `PATCH /{id}/toggle` preserves history)
+   └─ Ownership Report (`/admin/suppliers/report`, `supplier_reports.view` / `supplier_reports.execute`):
+         ├─ Interactive KPI Strip (`Matching Suppliers`, `Linked Products`, `Out of Stock`, `Dropshipping`, `Stock Units` + `sourced_stock_units`, `Inventory Refs` + `units_in`/`units_out`)
+         ├─ Filters (`SupplierFilters` with quick presets `Last 7d`/`Last 30d`/`This month`, normalized `date_from`/`date_to` bounds, key-safe cleanup preserving `supplier_id=25`/`q=25`, & `out_of_stock_desc` / `units_in_desc` sorts)
+         └─ Canonical Cross-Links & Export: `/admin/products?supplier={id}&stock=out` (`products.view`), `/admin/inventory/history?supplier={id}&date_from=...&date_to=...` (`stock_history.view`, fallback `#inventory-history`), & 14-column formula-safe CSV export (`supplier_reports.execute`)
+```
+
+### 5d. Category Menu Ordering Flow (`/admin/categories/ordering`)
+
+```text
+Admin opens `/admin/categories/ordering` (`menu_ordering.view` / `menu_ordering.edit`)
+   ├─ KPI Strip (`Total Categories`, `Menu Visible`, `Top-Level Roots`, `Hidden in Menus`, `Inactive`) + Live Storefront Navbar Preview (`allCategories` sorted by draft priority)
+   ├─ Search & Filter Bar: Multi-token `q` (`name`, `slug`, `label`, `#id`), `root_id` branch, `depth` (`1`/`2`/`3`), & `visibility` (`visible` | `hidden_menu` | `inactive`) + removable filter chips (`preserveState` retains unsaved edits)
+   ├─ Priority Reordering (`menu_ordering.edit`): Direct numeric `menu_order`, sibling `↑`/`↓` swap controls (auto-spacing equal priorities `10, 20, 30…`), `Auto-space`, `Discard`, & `<768px` responsive cards / sticky dirty-save bar (`categories.view`/`categories.edit`/`products.view`-gated cross-links)
+   └─ `POST /admin/categories/ordering` (`menu_ordering.edit`): Validated (`distinct` IDs, `min:1`) inside `DB::transaction()`, updates `menu_order` + `position`, invalidates `StorefrontPageCache` & `SitemapService`, and redirects back to `/admin/categories/ordering` preserving filters
+```
+
+---
+
+### 5e. Storefront Banners & Sliders Flow (`/admin/banners`)
+
+```text
+Admin opens `/admin/banners` (`banners.view`)
+   ├─ KPI Summary Strip (`Total`, `Active`, `Hidden`, `Hero Slides`, `Hero Side`, `Middle Banners`, `Linked Products`) — clickable presets filter the table
+   ├─ Upgraded Multi-Token Search & Filter Bar (`Filters (N)` toggle drawer on mobile):
+   │     ├─ `q`: `!`-escaped multi-token `LIKE` across title, badge, subtitle, link, style, `#id`, image path, `ProductImage.alt`, `product.name`/`sku`/`brand`, & `product.category.name`
+   │     ├─ `banner_status` (`all` | `active` | `hidden`), `banner_usage` (`hero` | `hero_side` | `middle`), `style`, `category` (descendant-aware via `selfAndDescendantIds()`), `stock_operator` (`in_stock`/`out_of_stock`/`gt`/`gte`/`eq`/`lte`/`lt` using `stock_quantity + sourced_stock_quantity`), & `sort` (`placement_position` | `newest` | `position_asc` | `title_asc`)
+   │     └─ Removable filter chips (`Clear filters`) + responsive `<768px` mobile cards (`md:hidden`) and desktop table (`md:block`)
+   ├─ RBAC Capability Gating (`canAdd`, `canEdit`, `canDelete`, `canViewProducts` on index; `canViewBanners`, `canDelete` on Create/Edit Form):
+   │     ├─ `banners.add` -> `Add Banner` (`/admin/banners/create`), `banners.edit` -> bulk status/position, inline status toggle, & `Edit`, `banners.delete` -> `Delete` & `Bulk Delete`, `products.view` -> linked product `/admin/products/{id}/edit` navigation
+   │     └─ `Banner::booted()` + `bulkStatus()`/`bulkPosition()`/`bulkDelete()` invalidate `StorefrontPageCache`; `bulkDelete()` deletes stored `uploads/` files inside `DB::transaction()`
+```
+
+---
+
+### 5f. Landing Pages Builder & Management Flow (`/admin/landing-pages`)
+
+```text
+Admin opens `/admin/landing-pages` (`landing_pages.view`)
+   ├─ KPI Summary Strip (`Total Pages`, `Published`, `Drafts`, `Needs Attention` for unpublished or zero-stock linked products) — clickable presets filter rows
+   ├─ Multi-Token Search & Filter Bar (`Filters (N)` mobile drawer + removable chips):
+   │     ├─ `q`: `!`-escaped multi-token `LIKE` across `title`, `slug`, `design`, `#id`, `product.name`, and `product.sku`
+   │     ├─ `status` (`all` | `published` | `draft`), `design` (`campaign`, `chilora`, `nuraya`, `product`), `product_status` (`published` | `unpublished` | `in_stock` | `out_of_stock` using `stock_quantity + sourced_stock_quantity`), `sort` (`newest` | `updated` | `title_asc` | `oldest`), & `per_page` (`20` | `48` | `100`)
+   │     └─ `<768px` responsive card list (`md:hidden`) and desktop table (`hidden md:block`) with linked product health alerts & `products.view`-gated product links
+   ├─ Create Design Chooser (`GET /admin/landing-pages/create` read-only -> `POST /admin/landing-pages` `landing_pages.add` or `PATCH .../toggle` `landing_pages.edit`):
+   │     └─ Selecting a visible design creates a Draft (`is_active = false`) via POST (respecting `BlockMutationsInTestingMode`) & redirects to section editor (`/admin/landing-pages/{id}/edit`)
+   ├─ Section Editor & Setup (`landing_pages.edit`):
+   │     ├─ Individual `SectionEditor` cards save via `PUT/POST .../sections/{section}` (`landing_pages.edit`); right-column `Page Setup` (`md:sticky md:top-24`) updates title, slug, linked product (`Unpublished`/`0 stock` alert banner), SEO meta & publish state
+   │     ├─ Draft preview links use `LandingPage::publicUrl()` (`?preview=1` when draft); `GET /lp/{slug}` enforces `landing_pages.view` permission for inactive draft preview
+   │     └─ `Duplicate as Draft` (`landing_pages.add`) clones content & isolated `uploads/landing/{id}/` assets inside `DB::transaction()`
+   └─ Status & Cleanup Controls: Inline `Published`/`Draft` toggle (`landing_pages.edit`), `PATCH .../bulk-status` (`landing_pages.edit`), `DELETE .../bulk-delete` & `DELETE .../landing-pages/{id}` (`landing_pages.delete`) clean up `uploads/landing/{id}` media inside `DB::transaction()`
+```
+
+---
+
+### 5g. Flash Sale Merchandising & Timer Flow (`/admin/flash-sale`)
+
+```text
+Admin opens `/admin/flash-sale` (`flash_sale.view`)
+   ├─ KPI Summary Strip (`Flash Sale Items` + dynamic `homepageLimit`/`homepageFlashSaleOrder`, `Published & Live`, `Needs Attention` for unpublished or 0-stock items, & clickable `Available Pool` filter reset)
+   ├─ Countdown Timer (`PUT /admin/flash-sale/ends-at` `flash_sale.edit`, invalidated via `Setting::put` -> `StorefrontPageCache`) & `settings.view`-gated `Homepage Settings` cross-link
+   ├─ Curated Flash Sale List (`flashProducts` ordered by `flash_sale_position`):
+   │     ├─ `<1024px` mobile/tablet cards (`lg:hidden`) & desktop table (`hidden lg:block`) showing health pills (`Unpublished`, `Out of stock`, `Sourced`) & `products.view`-gated `/admin/products/{id}/edit` links
+   │     └─ RBAC-gated `↑`/`↓` manual reorder (`flash_sale.edit`), single `Remove` + `Remove selected` (`flash_sale.delete` with `window.showConfirm`), all inside `DB::transaction()` + `StorefrontPageCache::invalidate()`
+   └─ Available Catalog Search & Filter Drawer (`Filters (N)` mobile/tablet toggle + removable filter chips):
+         ├─ `q`: `!`-escaped multi-token `LIKE` across product `name`, `sku`, `brand`, `#id`, `category.name`, `images.alt`, & `supplierProduct`/`supplier` fields
+         ├─ Descendant-aware `category` (`selfAndDescendantIds()` + `CategoryHierarchyService` paths), combined stock `(stock_quantity + sourced_stock_quantity)` + variant stock, `product_status`, `image_type`, `banner_usage`, `price_adjustment`, & `sort` (`newest` | `discount_desc` | `price_asc` | `price_desc` | `stock_desc` | `name_asc`)
+         └─ RBAC-gated `+ Add` / `Add selected` (`flash_sale.add` inside `DB::transaction()` + `StorefrontPageCache::invalidate()`)
+```
+
+---
+
+### 5h. Popup Notification & Notice Flow (`/admin/popup-notification`)
+
+```text
+Admin opens `/admin/popup-notification` (`popup.view`)
+   ├─ RBAC Capability Gating (`canEdit` -> `popup.edit`): Read-only mode disables toggle/inputs/upload controls & hides Save bar
+   ├─ Multi-Viewport Form & Live Preview: `<1024px` (`lg:hidden`) switches between `Configure Popup` & `Live Preview` tabs (`Desktop`/`Mobile` frame + `"Don't show again"` fidelity, empty-content warning, quick link presets `/`, `/shop`, `/shop?flash_sale=1`, & `0–3600s` delay preset + custom input)
+   ├─ `POST /admin/popup-notification` (`popup.edit`):
+   │     ├─ Validates safe CTA URLs (`#^(?:https?://[^\s]+|/[^\s]*)$#i`), prevents enabling blank popups, uploads image via `PublicUploader::storeFromRequest()` (`popups`, cPanel base64 fallback + `finfo` MIME validation), deletes superseded/removed upload files cleanly, & bumps `popup_version` when `reset_views` is checked inside `DB::transaction()`
+   │     └─ Single source of truth: legacy `popup_*` overwrite path removed from `SettingController::updateSection('homepage')` (`Settings.jsx`)
+   └─ Storefront Delivery (`HandleInertiaRequests` shared `popup` prop -> `VisitorPopupModal.jsx`):
+         └─ Skips empty content, validates safe destination links, delays display, and tracks dismissal per `cartvantage_popup_seen_v{version}` (`once_per_session` | `every_24h` | `always`, with v1 fallback for legacy `shopzy_popup_seen*`)
+```
+
+---
+
+### 5i. Features & Badges Flow (`/admin/features`)
+
+```text
+Admin opens `/admin/features` (`features.view`)
+   ├─ KPI Summary Strip (`Total Features`, `Active`, `Hidden`, `Live on Store` `X / 5` cap matching `HandleInertiaRequests`)
+   ├─ Multi-Token Search & Filter Bar (`Filters (N)` mobile drawer + removable chips):
+   │     ├─ `q`: `!`-escaped multi-token `LIKE` across `title`, `subtitle`, `icon`, & `#id`
+   │     ├─ `status` (`all` | `active` | `hidden`), `icon_type` (`all` | `path` | `svg` | `emoji` | `none`), `sort` (`position_asc` | `newest` | `title_asc`)
+   │     └─ `<768px` mobile cards (`md:hidden`) & desktop table (`hidden md:block`) marking top-5 `Live on store` vs `Standby (>5 active)`
+   ├─ RBAC Capability Gating (`canAdd`, `canEdit`, `canDelete` on index; `canDelete`, `canViewFeatures` on Form):
+   │     ├─ Inline toggle (`PATCH /admin/features/{feature}/toggle` `features.edit`), bulk `activate`/`deactivate`/`delete` (`distinct`/`max:200` in `DB::transaction()`), & single `Delete` (`features.delete`)
+   │     └─ `Feature::booted()` & `bulk()` invalidate `StorefrontPageCache` cleanly; `FeatureController::sanitizeSvg()` & UI SVG sanitizer strip `<script>`, `foreignObject`, `on*=` attributes, and `javascript:` URIs
+```
+
+---
+
+### 5j. Quick Order & CTA Buttons Flow (`/admin/product-button`)
+
+```text
+Admin opens `/admin/product-button` (`product_cta.view`)
+   ├─ RBAC Capability Gating (`canEdit` -> `product_cta.edit`, `canViewSettings` -> `settings.view`): Read-only mode hides `Save All Changes` / `Reset Defaults` & disables switches, color pickers, & inputs
+   ├─ Global COD Alert & Storefront Parity: Warns when `pay_cod_enabled` is disabled in Store Settings; `HandleInertiaRequests` & `Product.jsx` prioritize `product_page_whatsapp_number` over global `whatsapp_number`
+   ├─ Multi-Viewport UI & Section Navigation: `<1024px` (`lg:hidden`) switches between `Customize Buttons` & `Live Preview` (`lg:sticky lg:top-20` on desktop), plus quick section filter pills (`All Sections`, `COD Button`, `WhatsApp`, `Call Order`, `Add & Buy`, `Product Card`)
+   └─ `PUT /admin/product-button` (`product_cta.edit`): Validates strict `#RGB`/`#RRGGBB` hex colors & phone digits inside `DB::transaction()`, normalizes booleans with `$request->boolean()`, syncs `product_card_options_text = product_card_buy_text`, invalidates `StorefrontPageCache` via `Setting::put()`, & surfaces inline field validation errors
+```
+
+---
+
+### 5k. Contact Form Fields Builder Flow (`/admin/contact-fields`)
+
+```text
+Admin opens `/admin/contact-fields` (`contact_fields.view`)
+   ├─ Cross-Module Actions & KPI Strip: `Preview Form` (`/contact`), `Contact Inbox` (`/admin/messages` gated on `messages.view`), & clickable KPI cards (`Total Fields`, `Active`, `Required`, `Custom Fields`)
+   ├─ Multi-Token Search & Filter Bar (`Filters (N)` mobile drawer + removable chips):
+   │     ├─ `q`: `!`-escaped multi-token `LIKE` across `label`, `contact_form_fields.key`, `type`, `placeholder`, `help_text`, & `#id`
+   │     ├─ `status` (`all` | `active` | `hidden`), `type` (`text`/`email`/`tel`/`textarea`/`select`/`checkbox`/`file`), `required` (`all` | `required` | `optional`), `origin` (`all` | `system` | `custom`), & `sort` (`position_asc` | `newest` | `label_asc`)
+   │     └─ `<768px` mobile cards (`md:hidden`) & desktop table (`hidden md:block`) + inline error banner (`errors.contact_field`, `errors.testing_mode`)
+   ├─ RBAC Capability Gating (`canAdd`, `canEdit`, `canDelete`, `canViewMessages` on index; `canDelete`, `canViewFields` on Form):
+   │     ├─ `toggle()` & `bulk()` (`activate`/`deactivate`/`delete` inside `DB::transaction()`) lock core inbox fields (`name`, `email`, `message`) active/required & protect `is_system` fields from deletion
+   │     └─ `store()` / `update()` enforce non-empty `options_text` for `select` dropdowns, enforce image-only `accept` rules for `file` fields, & lock `is_active = true` / `is_required = true` on core keys even on direct `update()` requests
+
+### 5l. Coupons & Discounts Flow (`/admin/coupons`)
+```
+Admin Coupons (/admin/coupons)
+   ├─ Search, Filter & Sort Query (`q`, `state`, `type`, `sort`, `per_page`):
+   │     ├─ `q`: `!`-escaped multi-token case-insensitive match on `code`, `description`, & `#id`
+   │     ├─ `state`: `live` | `scheduled` | `expired` | `exhausted` | `inactive` (derived via `Coupon::effectiveStatus()`)
+   │     ├─ `type`: `percentage` | `fixed`
+   │     └─ `sort`: `newest` | `most_used` | `expiring_soon` | `code_asc` | `value_desc` & `per_page`: `15` | `30` | `60`
+   ├─ KPI Summary Strip (`total`, `live`, `scheduled`, `expired_or_exhausted`, `inactive`, `total_redemptions`)
+   ├─ Responsive Screens:
+   │     ├─ Desktop (`>=1024px`, `hidden lg:block`): 7-column data table (`Code & Title`, `Discount`, `Min / Cap`, `Usage`, `Validity Window`, `Status`, `Actions`)
+   │     └─ Mobile/Tablet (`<1024px`, `lg:hidden`): card list + collapsible `Filters (N)` drawer & active filter chips
+   ├─ Code Normalization & Lifecycle Safety (`CouponController::store()`, `update()`, `toggle()`, `bulk()`):
+   │     ├─ Normalizes `code` (`strtoupper(trim(...))`) before `Rule::unique('coupons', 'code')` & enforces `regex:/^[A-Z0-9_-]+$/` (rejects whitespace/duplicate casing cleanly as validation errors)
+   │     ├─ Clears `max_discount` to `null` when `type !== 'percentage'` & passes app-timezone `starts_at_input` / `expires_at_input` for lossless datetime editing
+   │     └─ `toggle()` (`PATCH /admin/coupons/{coupon}/toggle`, `coupons.edit`) & `bulk()` (`activate`/`deactivate`/`delete` in `DB::transaction()`, `'distinct'`, `'max:200'`)
+   └─ RBAC Capability Gating (`canAdd`, `canEdit`, `canDelete`, `canViewOrders` on index; `canDelete`, `canViewCoupons` on Form):
+         ├─ Gates `/admin/orders?q={code}` redemption drill-down links on `canViewOrders` (`orders.view`)
+         └─ Hides creation, bulk selection, inline toggle, edit, and delete controls cleanly (`Read-only view` mode) while enforcing server-side `AdminPermissions` checks
+
+### 5m. Contact Messages Inbox Flow (`/admin/messages`)
+```
+Admin Contact Messages (/admin/messages)
+   ├─ Search, Filter & Sort Query (`status`, `q`, `attachment`, `period`, `sort`, `per_page`):
+   │     ├─ `status`: `new` | `read` | `archived` | `all` (with status & attachment KPI counts)
+   │     ├─ `q`: `!`-escaped multi-token case-insensitive match on `name`, `email`, `phone`, `subject`, `ip_address`, `#id`, & `contact_message_values.value`
+   │     ├─ `attachment`: `all` | `with_files` | `without_files`; `period`: `all` | `today` | `7d` | `30d`
+   │     └─ `sort`: `newest` | `oldest` | `unread_first` | `name_asc` & `per_page`: `20` | `40` | `60`
+   ├─ Responsive Screens:
+   │     ├─ Desktop (`>=1024px`, `hidden lg:block`): table (`Sender`, `Contact`, `Subject & Preview`, `Status`, `Date`, `Actions`) using `display_subject`, `message_preview`, & attachment counts
+   │     └─ Mobile/Tablet (`<1024px`, `lg:hidden`): card list + scrollable status tabs + `Filters (N)` drawer & active filter chips
+   ├─ Message Detail & Triage (`/admin/messages/{contact_message}`):
+   │     ├─ Opening `show()` auto-marks `new` messages as `read` when user has `messages.edit`
+   │     ├─ Renders extracted `message_body`, labeled `Submitted Fields` (`field_label` + `display_value` `'Yes'`/`'No'`), inline image previews & safe file URLs, `read_at`, and `ip_address`
+   │     └─ Full bidirectional lifecycle: `markRead()` (`new -> read`), `markUnread()` (`-> new`), `archive()` (`-> archived`), `unarchive()` (`archived -> read`), transactional `bulk()` (`new`/`read`/`archive`/`unarchive`/`delete`, `'distinct'`, `'max:200'`), & upload cleanup after DB commit
+   └─ RBAC Capability Gating (`canEdit`, `canDelete`, `canManageFields`, `canViewMessages`, `canViewOrders`, `canViewCustomers`):
+         ├─ Gates `Form Fields` link (`/admin/contact-fields`) on `contact_fields.view`, `Find Orders` on `orders.view`, & `View Customer` on `customers.view`
+         └─ Hides checkboxes, bulk toolbar, status mutation buttons, & delete controls cleanly (`Read-only view` mode) while enforcing server-side `AdminPermissions` checks
+
+### 5n. Admin Navigation, Sidebar Menu & Global Quick Search Flow (`AdminLayout.jsx`)
+```
+Admin Left Menu Bar & Shell (AdminLayout)
+   ├─ RBAC & Feature Visibility:
+   │     ├─ Evaluates `hasPerm(item.perm)` & `featureEnabled(item.feature)` (`roles.*` Super Admin only)
+   │     ├─ Exposes `SEO Completion` (`/admin/settings/seo-completion`, `seo_completion.view`) & self-service `Change Password` (`/admin/admins/password`, all authenticated admin/staff)
+   │     └─ Isolates active URL regexes so `/admin/categories/ordering`, `/admin/settings/translation`, `/admin/settings/seo-completion`, & `/admin/admins/password` never double-highlight sibling links
+   ├─ Sidebar Menu Filter & Collapsed Group Alerts:
+   │     ├─ Live `Search menu…` filter (`menuQuery`) matches group labels, item labels, paths & keywords, auto-expanding matched groups (`Escape` clears)
+   │     └─ Shows permission-gated collapsed parent header badges: `Orders` (`pending_orders`), `Customer CRM` (`pending_reviews`), & `Marketing & Comms` (`new_messages`) + `md+` topbar pills
+   ├─ Multi-Screen Shell Controls:
+   │     ├─ Desktop (`>=1024px`): persisted compact rail toggle (`w-60` <-> `w-16`, `admin-sidebar-collapsed`) with tooltip titles & expand-on-group-tap
+   │     └─ Mobile/Tablet (`<1024px`): slide-over `w-60` drawer closing via `Escape`, close button, link tap, or backdrop
+   └─ Global Quick Search (`/admin/quick-search`, `DashboardController::quickSearch()`):
+         ├─ Gated on `orders.view | products.view | customers.view | coupons.view | messages.view` with `/` or `Ctrl/Cmd+K` focus, `AbortController`, & request-sequence race protection
+         └─ Searches Orders, Products, Customers, Coupons (`coupons.view`), Contact Messages (`messages.view`), `?scope=` filter, & permitted client-side `Pages` shortcuts
+```
 
 ---
 

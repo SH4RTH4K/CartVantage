@@ -15,6 +15,7 @@ export default function CheckoutPage({
   const [couponForm, setCouponForm] = useState({ code: '' });
   const [selectedKeys, setSelectedKeys] = useState([]);
   const [pendingRemoveKeys, setPendingRemoveKeys] = useState([]);
+  const [isManagingItems, setIsManagingItems] = useState(false);
 
   const form = useForm({
     customer_name: user?.name || '',
@@ -151,7 +152,7 @@ export default function CheckoutPage({
   };
 
   return (
-    <StorefrontLayout>
+    <StorefrontLayout hideMobileBottomNav>
       <Head title="Checkout" />
 
       {/* Checkout Assurance Bar */}
@@ -433,20 +434,38 @@ export default function CheckoutPage({
               <div className="rounded-2xl bg-white p-6 sm:p-8 border border-gray-100 shadow-sm sticky top-8">
                 <div className="flex items-center justify-between gap-3">
                   <h2 className="text-xl font-extrabold text-gray-900">Your order</h2>
-                  <label className="flex items-center gap-2 text-xs font-semibold text-gray-500 cursor-pointer">
-                    <input type="checkbox" checked={allSelected} onChange={toggleAll} className="h-4 w-4 rounded border-gray-300 accent-orange-500" />
-                    Select all
-                  </label>
+                  {itemsList.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsManagingItems(prev => {
+                          if (prev) setSelectedKeys([]);
+                          return !prev;
+                        });
+                      }}
+                      className="text-xs font-semibold text-gray-500 hover:text-[#c83e0b] transition-colors"
+                    >
+                      {isManagingItems ? 'Done' : 'Edit items'}
+                    </button>
+                  )}
                 </div>
-                {selectedKeys.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => removeItems(selectedKeys)}
-                    className="mt-3 inline-flex items-center gap-1.5 text-xs font-bold text-red-600 hover:text-red-700"
-                  >
-                    <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2L17 7M9 7V4h6v3" /></svg>
-                    Remove selected ({selectedKeys.length})
-                  </button>
+                {isManagingItems && (
+                  <div className="mt-3 flex items-center justify-between gap-2 rounded-xl bg-gray-50 px-3 py-2">
+                    <label htmlFor="checkout-select-all" className="flex items-center gap-2 text-xs font-semibold text-gray-600 cursor-pointer">
+                      <input id="checkout-select-all" type="checkbox" checked={allSelected} onChange={toggleAll} className="h-4 w-4 rounded border-gray-300 accent-orange-500" />
+                      Select all
+                    </label>
+                    {selectedKeys.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => removeItems(selectedKeys)}
+                        className="inline-flex items-center gap-1.5 text-xs font-bold text-red-600 hover:text-red-700"
+                      >
+                        <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2L17 7M9 7V4h6v3" /></svg>
+                        Remove selected ({selectedKeys.length})
+                      </button>
+                    )}
+                  </div>
                 )}
                 {pendingRemoveKeys.length > 0 && (
                   <div
@@ -478,15 +497,24 @@ export default function CheckoutPage({
                 <div className="mt-6 space-y-5">
                   {itemsList.map(item => (
                     <div key={item.key} className="flex gap-3 items-center">
-                      <input
-                        type="checkbox"
-                        checked={selectedKeys.includes(item.key)}
-                        onChange={() => toggleItem(item.key)}
-                        className="h-4 w-4 shrink-0 rounded border-gray-300 accent-orange-500"
-                        aria-label={`Select ${item.name}`}
-                      />
+                      {isManagingItems && (
+                        <input
+                          type="checkbox"
+                          checked={selectedKeys.includes(item.key)}
+                          onChange={() => toggleItem(item.key)}
+                          className="h-4 w-4 shrink-0 rounded border-gray-300 accent-orange-500"
+                          aria-label={`Select ${item.name} to remove`}
+                        />
+                      )}
                       <div className="relative shrink-0">
-                        <img src={imageUrl(item.image, item.name)} className="h-16 w-16 rounded-xl object-contain border border-gray-100 bg-gray-50 p-1" alt={item.name} />
+                        <img
+                          src={item.image_url || (item.image_id ? `/media/product/${item.image_id}/320` : imageUrl(item.image, item.name))}
+                          width="64"
+                          height="64"
+                          decoding="async"
+                          className="h-16 w-16 rounded-xl object-contain border border-gray-100 bg-gray-50 p-1"
+                          alt={item.name}
+                        />
                         <span className="absolute -top-2 -right-2 grid h-6 w-6 place-items-center rounded-full bg-gray-900 text-white text-xs font-black shadow-md shadow-gray-900/20">
                           {item.qty}
                         </span>

@@ -170,14 +170,14 @@ export default function ProductCard({ product, highlightDiscount = true, priorit
           {product.category?.name || 'Category'}
         </span>
         
-        <div className="flex flex-col sm:flex-row min-w-0 sm:items-start sm:justify-between gap-1.5 sm:gap-3 mb-3 sm:mb-4">
-          <div className="min-w-0 flex-1">
+        <div className="flex flex-col min-w-0 gap-1.5 mb-3 sm:mb-4">
+          <div className="min-w-0">
             <Link
               href={`/product/${product.url_key || product.slug || product.id}`}
               prefetch="hover"
               cacheFor="10s"
               onPointerEnter={preloadProductPage}
-              className="storefront-product-title block text-[13px] sm:text-[14px] hover:opacity-80 font-bold transition-colors leading-tight line-clamp-2 sm:pr-2"
+              className="storefront-product-title block text-[13px] sm:text-[14px] hover:opacity-80 font-bold transition-colors leading-tight line-clamp-2"
               style={{ color: cardText }}
             >
               {productLinkLabel}
@@ -186,17 +186,19 @@ export default function ProductCard({ product, highlightDiscount = true, priorit
             <ProductAvailability product={product} className="mt-1" />
           </div>
           
-          <div className="flex flex-row sm:flex-col items-baseline sm:items-end flex-wrap gap-x-2 gap-y-0.5 shrink-0 leading-tight mt-0.5">
-            <span className="storefront-product-price whitespace-nowrap font-bold text-gray-900 text-[13px] sm:text-[14px]">
-              {money(product.sale_price || product.regular_price)}
-            </span>
-            {product.sale_price && product.regular_price > product.sale_price && (
-              <span className="storefront-product-compare-price whitespace-nowrap text-[10px] sm:text-[11px] text-gray-500 line-through sm:mt-1">
-                {money(product.regular_price)}
+          <div className="flex flex-row items-baseline justify-between flex-wrap gap-x-2 gap-y-1 leading-tight mt-0.5">
+            <div className="flex items-baseline gap-1.5 flex-wrap">
+              <span className="storefront-product-price whitespace-nowrap font-bold text-gray-900 text-[13px] sm:text-[14px]">
+                {money(product.sale_price || product.regular_price)}
               </span>
-            )}
+              {product.sale_price && product.regular_price > product.sale_price && (
+                <span className="storefront-product-compare-price whitespace-nowrap text-[10px] sm:text-[11px] text-gray-500 line-through">
+                  {money(product.regular_price)}
+                </span>
+              )}
+            </div>
             {highlightDiscount && discount > 0 && (
-              <span className="rounded-full bg-orange-50 px-2 py-0.5 text-[9px] sm:text-[10px] font-extrabold text-[#c2410c] ring-1 ring-orange-200 sm:mt-1">
+              <span className="rounded-full bg-orange-50 px-2 py-0.5 text-[9px] sm:text-[10px] font-extrabold text-[#c2410c] ring-1 ring-orange-200">
                 Save {money(discountAmount)} ({discount}%)
               </span>
             )}

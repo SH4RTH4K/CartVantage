@@ -39,12 +39,12 @@ class HandleInertiaRequests extends Middleware
         $isAdmin = $request->is('admin*');
         $cartService = app(\App\Services\CartService::class);
         $productCardBuyText = setting('product_card_buy_text', setting('default_cta_text', 'Order Now'));
-        $productCardOptionsText = setting('product_card_options_text', $productCardBuyText);
+        $productCardOptionsText = setting('product_card_options_text', '') ?: 'Choose Options';
         if ($productCardBuyText === 'অর্ডার করুন') {
             $productCardBuyText = 'Order Now';
         }
         if ($productCardOptionsText === 'অর্ডার করুন') {
-            $productCardOptionsText = 'Order Now';
+            $productCardOptionsText = 'Choose Options';
         }
 
         $activeTemplate = TemplateConfig::resolveActiveTemplate($request);
@@ -193,6 +193,7 @@ class HandleInertiaRequests extends Middleware
                     'product_card_buy_text'        => $productCardBuyText,
                     'product_card_options_text'    => $productCardOptionsText,
                     'product_cta_action'           => setting('product_cta_action', 'checkout'),
+                    'meta_pixel_consent_active'    => ! $isAdmin && (bool) tracking_meta_pixel_id() && tracking_meta_pixel_consent_required(),
                     
                     // Product Page Action Buttons
                     'product_page_add_cart_text'       => setting('product_page_add_cart_text', 'ADD TO CART'),

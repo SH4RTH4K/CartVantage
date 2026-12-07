@@ -58,6 +58,11 @@
     banner.querySelector('[data-consent-accept]')?.addEventListener('click', () => applyChoice('granted'));
     banner.querySelector('[data-consent-reject]')?.addEventListener('click', () => applyChoice('denied'));
     preferences.addEventListener('click', openPreferences);
+    document.addEventListener('click', (event) => {
+      if (event.target?.closest?.('[data-consent-open]')) {
+        openPreferences();
+      }
+    });
   };
 
   if (document.readyState === 'loading') {

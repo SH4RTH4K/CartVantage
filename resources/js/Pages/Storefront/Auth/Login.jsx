@@ -47,8 +47,10 @@ export default function LoginPage() {
 
           <form onSubmit={submit} className="space-y-5">
             <div>
-              <label className="block text-xs font-bold text-gray-700 mb-1.5 uppercase tracking-wide">Email Address</label>
+              <label htmlFor="login-email" className="block text-xs font-bold text-gray-700 mb-1.5 uppercase tracking-wide">Email Address</label>
               <input
+                id="login-email"
+                name="email"
                 type="text"
                 inputMode="email"
                 required
@@ -63,19 +65,18 @@ export default function LoginPage() {
                 placeholder="you@example.com"
               />
               {errors.email && <p className="mt-1.5 text-xs font-bold text-red-500">{errors.email}</p>}
-              <p className="mt-1.5 text-xs text-gray-400">
-                Administrator? Use the <Link href="/admin/login" className="font-bold text-[#f15a24] hover:text-[#d94a1a]">Admin Login</Link> with username <code className="font-semibold">admin</code>.
-              </p>
             </div>
 
             <div>
               <div className="flex justify-between items-center mb-1.5">
-                <label className="block text-xs font-bold text-gray-700 uppercase tracking-wide">Password</label>
-                <Link href="/forgot-password" className="text-xs font-bold text-[#f15a24] hover:text-[#d94a1a]">
+                <label htmlFor="login-password" className="block text-xs font-bold text-gray-700 uppercase tracking-wide">Password</label>
+                <Link href="/forgot-password" className="inline-block py-1 text-xs font-bold text-[#c83e0b] hover:text-[#a83207]">
                   Forgot Password?
                 </Link>
               </div>
               <input
+                id="login-password"
+                name="password"
                 type="password"
                 required
                 value={data.password}
@@ -115,7 +116,7 @@ export default function LoginPage() {
           <div className="mt-8 text-center border-t border-gray-100 pt-6">
             <p className="text-sm font-medium text-gray-500">
               Don't have an account?{' '}
-              <Link href="/register" className="font-bold text-[#f15a24] hover:text-[#d94a1a]">
+              <Link href="/register" className="inline-block py-1 font-bold text-[#c83e0b] hover:text-[#a83207]">
                 Sign up
               </Link>
             </p>

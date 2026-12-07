@@ -83,7 +83,7 @@ function readSearchQueryFromLocation() {
   }
 }
 
-export default function StorefrontLayout({ children, title, description, activeCategory = null }) {
+export default function StorefrontLayout({ children, title, description, activeCategory = null, hideMobileBottomNav = false }) {
   const { props, url } = usePage();
   const { auth, app, flash, cartCount = 0, categories = [], storefrontFeatures = [], hasFlashSale = false, promoText = '', promoLink = '', popup } = props;
   const hasPromoText = typeof promoText === 'string' && promoText.trim() !== '';
@@ -580,7 +580,7 @@ export default function StorefrontLayout({ children, title, description, activeC
 
             <a href="/" className={`flex items-center gap-2.5 shrink-0 md:mr-2 flex-1 md:flex-none justify-center md:justify-start ${isTemplateOne ? 'template-1-logo-block' : ''}`} aria-label={app?.name || 'Home'}>
               {app?.logo_url
-                ? <img src={app.logo_url} alt="" width="320" height="320" decoding="async" className="w-auto max-w-[140px] max-h-11 md:max-h-14 lg:max-w-[180px] lg:max-h-[var(--logo-h)] object-contain" style={{ '--logo-h': `${headerLogoHeight}px` }} />
+                ? <img src={app.logo_url} alt="" width="320" height="320" decoding="async" className="w-auto max-w-[140px] max-h-11 md:max-h-14 lg:max-h-16 xl:max-w-[180px] xl:max-h-[var(--logo-h)] object-contain" style={{ '--logo-h': `${headerLogoHeight}px` }} />
                 : null
               }
               <div className="hidden sm:flex w-40 min-w-0 flex-col items-start text-left leading-tight">
@@ -944,11 +944,16 @@ export default function StorefrontLayout({ children, title, description, activeC
               ) : (
                 <p className="text-sm">{developerCredit.label} {developerCredit.name}</p>
               ))}
+              {chatSettings.meta_pixel_consent_active && (
+                <button type="button" data-consent-open className="text-xs underline underline-offset-2 text-gray-300 hover:text-white cursor-pointer">
+                  Cookie settings
+                </button>
+              )}
             </div>
           </div>
         </footer>
       ) : (
-      <footer className="template-2-footer mb-[60px] md:mb-0">
+      <footer className={`template-2-footer ${hideMobileBottomNav ? '' : 'mb-[60px] md:mb-0'}`}>
         {footerBenefits.length > 0 && <div className="template-2-footer-services">
           <div className="template-2-footer-shell template-2-footer-services-grid">
             {footerBenefits.map((service, index) => {
@@ -1067,7 +1072,12 @@ export default function StorefrontLayout({ children, title, description, activeC
                 {paymentMethods.map(method => <span key={method.label} className={`template-2-payment-${method.tone}`}>{method.label}</span>)}
               </div>}
             </div>
-            <div className="template-2-footer-developer">
+            <div className="template-2-footer-developer flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+              {chatSettings.meta_pixel_consent_active && (
+                <button type="button" data-consent-open className="text-xs font-medium text-slate-600 underline underline-offset-2 hover:text-[#c83e0b] cursor-pointer">
+                  Cookie settings
+                </button>
+              )}
               {showDeveloperCredit && (developerCredit.url ? <a href={developerCredit.url} target="_blank" rel="noopener noreferrer">{developerCredit.label} {developerCredit.name}</a> : <p>{developerCredit.label} {developerCredit.name}</p>)}
             </div>
           </div>
@@ -1076,6 +1086,7 @@ export default function StorefrontLayout({ children, title, description, activeC
       )}
 
       {/* Sticky Bottom Mobile Menu */}
+      {!hideMobileBottomNav && (
       <div className="md:hidden fixed bottom-0 left-0 right-0 bg-[#c83e0b] text-white flex justify-around items-center h-[60px] z-[45] shadow-[0_-4px_10px_rgba(0,0,0,0.1)] pb-safe">
         <a href="/" className="flex flex-col items-center justify-center w-full h-full text-white/90 hover:text-white hover:bg-black/10 transition-colors">
           <svg className="h-5 w-5 mb-1" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>
@@ -1101,6 +1112,7 @@ export default function StorefrontLayout({ children, title, description, activeC
           <span className="text-[9px] font-bold tracking-wide">Account</span>
         </a>
       </div>
+      )}
 
       {/* Cart Drawer (lazy-loaded on first open) */}
       {cartOpen && (

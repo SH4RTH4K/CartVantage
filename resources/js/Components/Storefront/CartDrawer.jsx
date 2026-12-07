@@ -94,7 +94,14 @@ export default function CartDrawer({ isOpen, onClose }) {
               {cartItems.map((item) => (
                 <li key={item.key} className={`pt-4 first:pt-0 flex gap-3.5 items-start ${processingKey === item.key ? 'opacity-50 pointer-events-none' : ''}`}>
                   <Link href={`/product/${item.slug}`} onClick={onClose} className="w-16 h-16 sm:w-20 sm:h-20 shrink-0 bg-gray-50 rounded-xl border border-gray-100 overflow-hidden block">
-                    <img src={imageUrl(item.image, item.name)} alt={item.name} className="w-full h-full object-contain p-1" />
+                    <img
+                      src={item.image_url || (item.image_id ? `/media/product/${item.image_id}/320` : imageUrl(item.image, item.name))}
+                      alt={item.name}
+                      width="80"
+                      height="80"
+                      decoding="async"
+                      className="w-full h-full object-contain p-1"
+                    />
                   </Link>
                   
                   <div className="flex-1 min-w-0">

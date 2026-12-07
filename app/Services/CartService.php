@@ -94,7 +94,9 @@ class CartService
             ->get()
             ->keyBy('id');
 
-        return $this->cachedItems = collect($lines)->map(function ($line, $key) use ($products) {
+        $images = app(StorefrontImageService::class);
+
+        return $this->cachedItems = collect($lines)->map(function ($line, $key) use ($products, $images) {
             $product = $products->get($line['product_id']);
             if (! $product || ! $product->is_published) {
                 return null;
@@ -102,6 +104,10 @@ class CartService
 
             $variant = $line['variant'] ?? null;
             $price = $product->unitPriceForVariant(is_string($variant) ? $variant : null);
+            $primaryImage = $product->primaryImage();
+            $imageUrl = $primaryImage
+                ? $images->resolvedUrl('product', (int) $primaryImage->id, $primaryImage->path, 320, $product->name)
+                : image_url(null, $product->name);
 
             return (object) [
                 'key'        => $key,
@@ -109,10 +115,9 @@ class CartService
                 'product_id' => $product->id,
                 'name'       => $product->name,
                 'slug'       => $product->url_key,
-                // Keep the original reference in the cart payload.  The Inertia
-                // storefront resolves it when rendering; passing imageUrl() here
-                // made externally hosted images go through the image proxy twice.
-                'image'      => $product->primaryImage()?->path,
+                'image'      => $primaryImage?->path,
+                'image_id'   => $primaryImage?->id,
+                'image_url'  => $imageUrl,
                 'variant'    => $variant,
                 'price'      => $price,
                 'unit_price' => $price,

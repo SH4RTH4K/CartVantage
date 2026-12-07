@@ -50,8 +50,10 @@ export default function TrackPage({ order }) {
           <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 md:p-8 max-w-lg mx-auto">
             <form onSubmit={submit} className="space-y-5">
               <div>
-                <label className="block text-sm font-semibold text-gray-700 mb-1">Order Number</label>
+                <label htmlFor="track-order-number" className="block text-sm font-semibold text-gray-700 mb-1">Order Number</label>
                 <input
+                  id="track-order-number"
+                  name="order_number"
                   type="text"
                   value={data.order_number}
                   onChange={e => setData('order_number', e.target.value)}
@@ -62,8 +64,10 @@ export default function TrackPage({ order }) {
                 {errors.order_number && <p className="mt-1 text-sm text-red-500">{errors.order_number}</p>}
               </div>
               <div>
-                <label className="block text-sm font-semibold text-gray-700 mb-1">Phone Number</label>
+                <label htmlFor="track-phone" className="block text-sm font-semibold text-gray-700 mb-1">Phone Number</label>
                 <input
+                  id="track-phone"
+                  name="phone"
                   type="text"
                   value={data.phone}
                   onChange={e => setData('phone', e.target.value)}

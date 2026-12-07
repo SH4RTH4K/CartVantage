@@ -260,7 +260,10 @@ export default function CodOrderModal({ open, onClose, product, qty = 1, variant
   };
 
   const img = (() => {
-    const p = product?.images?.find(i => i.is_primary)?.path || product?.images?.[0]?.path;
+    const primary = product?.images?.find(i => i.is_primary) || product?.images?.[0];
+    if (primary?.urls?.[320]) return primary.urls[320];
+    if (primary?.id) return `/media/product/${primary.id}/320`;
+    const p = primary?.path;
     return imgFn ? imgFn(p, product?.name) : (p ? `/storage/${p}` : `https://ui-avatars.com/api/?name=${encodeURIComponent(product?.name || 'P')}&background=f15a24&color=fff`);
   })();
 
@@ -333,7 +336,7 @@ export default function CodOrderModal({ open, onClose, product, qty = 1, variant
             <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3 bg-gray-50/90 border-b border-gray-100 shrink-0">
               <div className="flex items-center gap-3 min-w-0 flex-1">
                 <div className="w-12 h-12 rounded-xl overflow-hidden border border-gray-200 shrink-0 bg-white shadow-2xs">
-                  <img src={img} alt={product?.name} className="w-full h-full object-cover" />
+                  <img src={img} alt={product?.name} width="48" height="48" decoding="async" className="w-full h-full object-cover" />
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-bold text-gray-900 line-clamp-1">{product?.name}</p>

@@ -171,10 +171,11 @@ function ProductRailSkeleton({ count = 8 }) {
 
 function HeroDots({ banners, activeIndex, onSelect, controlsId, activeColorClass = 'bg-[#717fe0]' }) {
   if (!banners || banners.length < 2) return null;
+  const isDense = banners.length > 6;
 
   return (
     <div
-      className="hero-dots absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-0.5 rounded-full bg-black/30 px-2 py-1 shadow-sm backdrop-blur-[2px]"
+      className="hero-dots absolute bottom-3 left-1/2 z-20 flex max-w-[calc(100%-24px)] -translate-x-1/2 items-center gap-0.5 overflow-x-auto no-scrollbar rounded-full bg-black/35 px-2 py-1 shadow-sm backdrop-blur-[2px]"
       role="group"
       aria-label={`Hero slider: ${banners.length} slides`}
     >
@@ -189,11 +190,11 @@ function HeroDots({ banners, activeIndex, onSelect, controlsId, activeColorClass
             aria-label={`Show slide ${index + 1} of ${banners.length}${banner.title ? `: ${banner.title}` : ''}`}
             aria-controls={controlsId}
             aria-current={isActive ? 'true' : undefined}
-            className="grid h-7 w-7 place-items-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            className={`grid shrink-0 place-items-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-white ${isDense ? 'h-5 w-5 sm:h-6 sm:w-6' : 'h-7 w-7'}`}
           >
             <span
               aria-hidden="true"
-              className={`block h-2.5 w-2.5 rounded-full border border-white shadow transition-all ${isActive ? `scale-125 ${activeColorClass}` : 'bg-white/80 hover:bg-white'}`}
+              className={`block rounded-full border border-white shadow transition-all ${isDense ? 'h-2 w-2' : 'h-2.5 w-2.5'} ${isActive ? `scale-125 ${activeColorClass}` : 'bg-white/80 hover:bg-white'}`}
             />
           </button>
         );
@@ -581,7 +582,9 @@ export default function HomePage({
               Limited Offer
             </div>
             <h2 className="text-2xl font-extrabold tracking-tight text-gray-900 sm:text-3xl">{flashSaleTitle}</h2>
-            <p className="mt-1 text-sm text-gray-500">Grab these deals before the timer runs out.</p>
+            <p className="mt-1 text-sm text-gray-500">
+              {flashRemaining ? 'Grab these deals before the timer runs out.' : 'Limited-time featured deals across our catalog.'}
+            </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {flashRemaining && (
@@ -1047,7 +1050,7 @@ export default function HomePage({
                        {hasHeroCopy && (
                          <div className={`template-two-hero-copy relative z-10 mt-5 mb-16 ${isProductShowcase ? 'template-two-hero-product-promo max-w-sm' : 'max-w-md'} p-5 sm:mt-8 sm:mb-20 sm:p-7 ${heroCopyEdgeSpacing(copyPosition, templateTwoHeroTextPosition)} ${isTemplateOne ? 'text-[#222] drop-shadow-none' : isTemplateTwo ? 'rounded-xl border border-white/15 text-white shadow-lg backdrop-blur-sm' : 'text-white drop-shadow-md hidden'}`} style={isTemplateTwo ? { backgroundColor: isProductShowcase ? 'rgba(255, 255, 255, 0.94)' : hexToRgba(templateTwoHeroTextBackgroundColor, templateTwoHeroTextBackgroundOpacity) } : undefined}>
                             {banner.subtitle && <p className="text-xl md:text-2xl mb-3 font-light">{banner.subtitle}</p>}
-                            {banner.title && <h2 className={`text-4xl md:text-6xl mb-8 ${isProductShowcase ? 'template-two-hero-product-title' : ''}`}>{banner.title}</h2>}
+                            {banner.title && <h2 className={`text-2xl sm:text-4xl lg:text-5xl mb-6 line-clamp-2 sm:line-clamp-3 ${isProductShowcase ? 'template-two-hero-product-title' : ''}`}>{banner.title}</h2>}
                             {isTemplateTwo && banner.product && productPrice > 0 && (
                               <div className="template-two-hero-product-pricing mb-5 flex flex-wrap items-center gap-x-3 gap-y-1" aria-label={hasProductDiscount ? `Sale price ${money(salePrice)}, regular price ${money(regularPrice)}, ${discountPercent}% off` : `Price ${money(productPrice)}`}>
                                 <span className="text-2xl font-extrabold text-[#f2541c] sm:text-3xl">{money(productPrice)}</span>
@@ -1077,10 +1080,10 @@ export default function HomePage({
               {/* Arrow Controls */}
               {heroCount > 1 && (
                 <>
-                  <button type="button" onClick={() => moveHeroSlide(-1)} aria-label="Previous banner" title="Previous banner" aria-controls="hero-slider" className="absolute left-2.5 sm:left-4 top-[30%] sm:top-1/2 z-20 flex h-8 w-8 sm:h-9 sm:w-9 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white/90 bg-[#c83e0b] text-white shadow-[0_6px_18px_rgba(0,0,0,0.3)] transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white md:h-11 md:w-11">
+                  <button type="button" onClick={() => moveHeroSlide(-1)} aria-label="Previous banner" title="Previous banner" aria-controls="hero-slider" className="absolute left-2 sm:left-4 top-[26%] sm:top-1/2 z-20 flex h-7 w-7 sm:h-9 sm:w-9 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white/80 bg-[#c83e0b]/90 text-white shadow-[0_6px_18px_rgba(0,0,0,0.3)] transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white md:h-11 md:w-11">
                     <svg className="w-4 h-4 md:w-5 md:h-5" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7"/></svg>
                   </button>
-                  <button type="button" onClick={() => moveHeroSlide(1)} aria-label="Next banner" title="Next banner" aria-controls="hero-slider" className="absolute right-2.5 sm:right-4 top-[30%] sm:top-1/2 z-20 flex h-8 w-8 sm:h-9 sm:w-9 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white/90 bg-[#c83e0b] text-white shadow-[0_6px_18px_rgba(0,0,0,0.3)] transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white md:h-11 md:w-11">
+                  <button type="button" onClick={() => moveHeroSlide(1)} aria-label="Next banner" title="Next banner" aria-controls="hero-slider" className="absolute right-2 sm:right-4 top-[26%] sm:top-1/2 z-20 flex h-7 w-7 sm:h-9 sm:w-9 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white/80 bg-[#c83e0b]/90 text-white shadow-[0_6px_18px_rgba(0,0,0,0.3)] transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white md:h-11 md:w-11">
                     <svg className="w-4 h-4 md:w-5 md:h-5" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7"/></svg>
                   </button>
                   

@@ -23,16 +23,12 @@
   #taqi-pixel-consent button[data-consent-accept] { border-color: #c83e0b; background: #c83e0b; color: #fff; }
   #taqi-pixel-consent button[data-consent-accept]:hover { background: #a83207; }
   #taqi-pixel-consent-preferences { position: fixed; z-index: 40; left: 14px; right: auto; bottom: 14px; min-height: 36px; padding: 6px 11px; font-size: 12px; box-shadow: 0 4px 16px rgba(15, 23, 42, .12); }
-  @media (min-width: 1024px) {
-    /* On desktop, dock Cookie settings to the bottom-right next to the Chat FAB so it never overlaps the left Shop Filter Sidebar actions. */
-    #taqi-pixel-consent-preferences { left: auto; right: 92px; bottom: 20px; }
-  }
-  @media (max-width: 768px) {
+  body:has([data-consent-open]) #taqi-pixel-consent-preferences { display: none !important; }
+  @media (max-width: 767px) {
     #taqi-pixel-consent { inset: auto 0 0; width: 100%; padding: 18px 16px calc(18px + env(safe-area-inset-bottom)); border-radius: 18px 18px 0 0; }
     #taqi-pixel-consent .taqi-consent-actions { flex-direction: column; }
     #taqi-pixel-consent .taqi-consent-actions button { width: 100%; }
-    /* Keep Cookie settings on the bottom-left above the 60px mobile bottom bar so it never collides with right-hand Chat FAB or drawers. */
-    #taqi-pixel-consent-preferences { left: 12px; right: auto; bottom: calc(60px + env(safe-area-inset-bottom, 0px) + 10px); }
+    #taqi-pixel-consent-preferences { left: 12px; right: auto; bottom: 14px; }
   }
 </style>
 

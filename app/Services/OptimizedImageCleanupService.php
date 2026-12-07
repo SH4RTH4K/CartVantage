@@ -65,14 +65,34 @@ class OptimizedImageCleanupService
         ];
     }
 
-    /** @param list<string> $filenames */
+    /**
+     * Remove orphaned optimized `.webp` files either to 30-day recovery trash (default)
+     * or permanently from disk when `$skipTrash` is true. Current referenced variants
+     * are always skipped and left intact.
+     *
+     * @param  list<string>  $filenames
+     * @return array{quarantined:list<string>,deleted:list<string>,skipped:list<string>,bytes:int,formatted:string}
+     */
     public function quarantine(array $filenames): array
+    {
+        return $this->delete($filenames, false);
+    }
+
+    /**
+     * @param  list<string>  $filenames
+     * @return array{quarantined:list<string>,deleted:list<string>,skipped:list<string>,bytes:int,formatted:string}
+     */
+    public function delete(array $filenames, bool $skipTrash = false): array
     {
         $scan = $this->scan();
         $orphans = collect($scan['files'])->keyBy('filename');
         $quarantined = [];
+        $deleted = [];
         $skipped = [];
-        $batchDirectory = storage_path('app/private/'.self::TRASH_DIRECTORY.'/'.now()->format('Ymd_His').'-'.Str::lower(Str::random(8)));
+        $freedBytes = 0;
+        $batchDirectory = $skipTrash
+            ? null
+            : storage_path('app/private/'.self::TRASH_DIRECTORY.'/'.now()->format('Ymd_His').'-'.Str::lower(Str::random(8)));
 
         foreach (array_values(array_unique($filenames)) as $filename) {
             if (! is_string($filename) || ! preg_match('/^[a-f0-9]{64}\.webp$/i', $filename) || ! $orphans->has($filename)) {
@@ -81,30 +101,44 @@ class OptimizedImageCleanupService
             }
 
             $path = public_path('uploads/optimized/'.$filename);
-            $destination = $batchDirectory.'/'.$filename;
-            if (is_file($path)) {
-                File::ensureDirectoryExists($batchDirectory, 0700);
-                if (@rename($path, $destination)) {
-                    $quarantined[] = $filename;
+            if (! is_file($path)) {
+                $skipped[] = $filename;
+                continue;
+            }
+
+            $fileBytes = max(0, (int) (@filesize($path) ?: 0));
+
+            if ($skipTrash) {
+                if (@unlink($path)) {
+                    $deleted[] = $filename;
+                    $freedBytes += $fileBytes;
                 } else {
                     $skipped[] = $filename;
                 }
+                continue;
+            }
+
+            File::ensureDirectoryExists($batchDirectory, 0700);
+            $destination = $batchDirectory.'/'.$filename;
+            if (@rename($path, $destination)) {
+                $quarantined[] = $filename;
+                $freedBytes += $fileBytes;
             } else {
                 $skipped[] = $filename;
             }
         }
 
-        if ($quarantined === [] && is_dir($batchDirectory)) {
+        if ($batchDirectory !== null && $quarantined === [] && is_dir($batchDirectory)) {
             File::deleteDirectory($batchDirectory);
         }
 
-        return ['quarantined' => $quarantined, 'skipped' => $skipped];
-    }
-
-    /** @param list<string> $filenames */
-    public function delete(array $filenames): array
-    {
-        return $this->quarantine($filenames);
+        return [
+            'quarantined' => $quarantined,
+            'deleted' => $deleted,
+            'skipped' => $skipped,
+            'bytes' => $freedBytes,
+            'formatted' => $this->formatBytes($freedBytes),
+        ];
     }
 
     /**
@@ -135,31 +169,51 @@ class OptimizedImageCleanupService
         ];
     }
 
-    /** @return array{purged:int, bytes:int, formatted:string} */
-    public function purgeTrash(?int $retentionDays = null, bool $purgeAll = false): array
+    /** @return array{purged:int, remaining:int, bytes:int, formatted:string} */
+    public function purgeTrash(?int $retentionDays = null, bool $purgeAll = false, int $maxBatches = 0): array
     {
         $retentionDays = max(1, $retentionDays ?? (int) config('optimized-images.trash_retention_days', 30));
         $root = storage_path('app/private/'.self::TRASH_DIRECTORY);
         $cutoff = now()->subDays($retentionDays)->timestamp;
         $purged = 0;
+        $remaining = 0;
         $bytes = 0;
 
         if (! is_dir($root)) {
-            return ['purged' => 0, 'bytes' => 0, 'formatted' => $this->formatBytes(0)];
+            return ['purged' => 0, 'remaining' => 0, 'bytes' => 0, 'formatted' => $this->formatBytes(0)];
         }
 
-        foreach (File::directories($root) as $directory) {
+        if (function_exists('ignore_user_abort')) {
+            @ignore_user_abort(true);
+        }
+
+        $directories = File::directories($root);
+
+        foreach ($directories as $directory) {
             $modified = @filemtime($directory);
             if (! $purgeAll && ($modified === false || $modified > $cutoff)) {
                 continue;
             }
 
-            $bytes += $this->directoryBytes($directory);
-            File::deleteDirectory($directory);
+            if ($maxBatches > 0 && $purged >= $maxBatches) {
+                $remaining++;
+                continue;
+            }
+
+            $bytes += $this->fastDeleteDirectoryWithBytes($directory);
             $purged++;
         }
 
-        return ['purged' => $purged, 'bytes' => $bytes, 'formatted' => $this->formatBytes($bytes)];
+        if (! $purgeAll) {
+            $remaining = count(File::directories($root));
+        }
+
+        return [
+            'purged' => $purged,
+            'remaining' => $remaining,
+            'bytes' => $bytes,
+            'formatted' => $this->formatBytes($bytes),
+        ];
     }
 
     /** @return array<int,array<string,mixed>> */
@@ -173,34 +227,49 @@ class OptimizedImageCleanupService
             return [];
         }
 
-        foreach (File::directories($root) as $directory) {
+        $directories = File::directories($root);
+        $previewCap = count($directories) > 3 ? 25 : 100;
+
+        foreach ($directories as $directory) {
             $batch = basename($directory);
             $createdTimestamp = @filemtime($directory);
             if ($createdTimestamp === false) {
                 continue;
             }
 
-            $files = [];
-            foreach (File::files($directory) as $file) {
-                $filename = $file->getFilename();
-                if (strtolower($file->getExtension()) !== 'webp' || ! preg_match('/^[a-f0-9]{64}\.webp$/i', $filename)) {
+            $fileCount = 0;
+            $totalBytes = 0;
+            $sampleFiles = [];
+
+            foreach (new \FilesystemIterator($directory, \FilesystemIterator::SKIP_DOTS) as $entry) {
+                if (! $entry->isFile()) {
                     continue;
                 }
 
-                $size = max(0, (int) $file->getSize());
-                $files[] = [
-                    'filename' => $filename,
-                    'formatted' => $this->formatBytes($size),
-                    'bytes' => $size,
-                    'preview_url' => route('admin.optimized-images.trash.preview', [$batch, $filename]),
-                ];
+                $filename = $entry->getFilename();
+                if (! str_ends_with(strtolower($filename), '.webp') || ! preg_match('/^[a-f0-9]{64}\.webp$/i', $filename)) {
+                    continue;
+                }
+
+                $size = max(0, (int) $entry->getSize());
+                $fileCount++;
+                $totalBytes += $size;
+
+                if (count($sampleFiles) < $previewCap) {
+                    $sampleFiles[] = [
+                        'filename' => $filename,
+                        'formatted' => $this->formatBytes($size),
+                        'bytes' => $size,
+                        'preview_url' => route('admin.optimized-images.trash.preview', [$batch, $filename]),
+                    ];
+                }
             }
 
-            if ($files === []) {
+            if ($fileCount === 0) {
                 continue;
             }
 
-            usort($files, fn (array $left, array $right): int => $right['bytes'] <=> $left['bytes']);
+            usort($sampleFiles, fn (array $left, array $right): int => $right['bytes'] <=> $left['bytes']);
             $expiresTimestamp = $createdTimestamp + ($retentionDays * 86400);
             $batches[] = [
                 'id' => $batch,
@@ -208,10 +277,11 @@ class OptimizedImageCleanupService
                 'expires_at' => date(DATE_ATOM, $expiresTimestamp),
                 'age_days' => max(0, (int) floor((time() - $createdTimestamp) / 86400)),
                 'expired' => time() >= $expiresTimestamp,
-                'files' => $files,
-                'file_count' => count($files),
-                'bytes' => array_sum(array_column($files, 'bytes')),
-                'formatted' => $this->formatBytes(array_sum(array_column($files, 'bytes'))),
+                'files' => $sampleFiles,
+                'truncated_files' => max(0, $fileCount - count($sampleFiles)),
+                'file_count' => $fileCount,
+                'bytes' => $totalBytes,
+                'formatted' => $this->formatBytes($totalBytes),
             ];
         }
 
@@ -287,12 +357,30 @@ class OptimizedImageCleanupService
         return number_format($amount, $index === 0 ? 0 : 1).' '.$units[$index];
     }
 
-    private function directoryBytes(string $directory): int
+    /** Single-pass delete that sums file sizes while unlinking to avoid double stat overhead on large batches. */
+    private function fastDeleteDirectoryWithBytes(string $directory): int
     {
-        $bytes = 0;
-        foreach (File::allFiles($directory) as $file) {
-            $bytes += max(0, (int) $file->getSize());
+        if (! is_dir($directory)) {
+            return 0;
         }
+
+        $bytes = 0;
+        $iterator = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($directory, \FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::CHILD_FIRST
+        );
+
+        foreach ($iterator as $item) {
+            if ($item->isDir()) {
+                @rmdir($item->getPathname());
+                continue;
+            }
+
+            $bytes += max(0, (int) $item->getSize());
+            @unlink($item->getPathname());
+        }
+
+        @rmdir($directory);
 
         return $bytes;
     }

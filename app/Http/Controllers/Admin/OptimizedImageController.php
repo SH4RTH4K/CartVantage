@@ -44,6 +44,7 @@ class OptimizedImageController extends Controller
             ],
             'capabilities' => [
                 'can_delete' => (bool) $user?->hasPermission('optimized_images.delete'),
+                'can_skip_trash' => (bool) ($user?->hasPermission('optimized_images.delete') && $user?->hasPermission('recovery_trash.delete')),
                 'can_execute' => (bool) $user?->hasPermission('optimized_images.execute'),
                 'can_view_trash' => (bool) $user?->hasPermission('recovery_trash.view'),
             ],
@@ -78,10 +79,22 @@ class OptimizedImageController extends Controller
         $data = $request->validate([
             'filenames' => ['required', 'array', 'min:1', 'max:1000'],
             'filenames.*' => ['required', 'string', 'regex:/^[a-f0-9]{64}\.webp$/i'],
+            'skip_trash' => ['sometimes', 'boolean'],
         ]);
-        $result = $cleanup->delete($data['filenames']);
 
-        return back()->with('status', count($result['quarantined']).' orphaned optimized image(s) moved to recovery trash for '.config('optimized-images.trash_retention_days', 30).' days.'.(count($result['skipped']) ? ' Some files were skipped because they are no longer orphaned.' : ''));
+        $skipTrash = (bool) ($data['skip_trash'] ?? false);
+        abort_if($skipTrash && ! $request->user()?->hasPermission('recovery_trash.delete'), 403);
+
+        $result = $cleanup->delete($data['filenames'], $skipTrash);
+        $skippedSuffix = count($result['skipped'])
+            ? ' Some files were skipped because they are no longer orphaned.'
+            : '';
+
+        if ($skipTrash) {
+            return back()->with('status', count($result['deleted']).' orphaned optimized image(s) permanently deleted (skipped recovery trash, freed '.$result['formatted'].').'.$skippedSuffix);
+        }
+
+        return back()->with('status', count($result['quarantined']).' orphaned optimized image(s) moved to recovery trash for '.config('optimized-images.trash_retention_days', 30).' days.'.$skippedSuffix);
     }
 
     public function trash(Request $request, OptimizedImageCleanupService $cleanup)
@@ -130,10 +143,26 @@ class OptimizedImageController extends Controller
         return back()->with('status', 'Permanently removed '.$result['purged'].' expired recovery batch(es) and freed '.$result['formatted'].'.');
     }
 
-    public function purgeAllTrash(OptimizedImageCleanupService $cleanup)
+    public function purgeAllTrash(Request $request, OptimizedImageCleanupService $cleanup)
     {
-        $result = $cleanup->purgeTrash(null, true);
+        $data = $request->validate([
+            'batch_limit' => ['nullable', 'integer', 'min:1', 'max:25'],
+        ]);
 
-        return back()->with('status', 'Permanently cleared '.$result['purged'].' recovery trash batch(es) and freed '.$result['formatted'].'.');
+        $batchLimit = $request->expectsJson()
+            ? (int) ($data['batch_limit'] ?? 5)
+            : (int) ($data['batch_limit'] ?? 0);
+
+        $result = $cleanup->purgeTrash(null, true, $batchLimit);
+        $message = 'Permanently cleared '.$result['purged'].' recovery trash batch(es) and freed '.$result['formatted'].'.';
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                ...$result,
+                'message' => $message,
+            ]);
+        }
+
+        return back()->with('status', $message);
     }
 }

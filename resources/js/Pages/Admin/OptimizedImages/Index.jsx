@@ -12,11 +12,12 @@ export default function OptimizedImagesIndex({
   pagination = {},
   cache_summary = {},
   filters = {},
-  capabilities = { can_delete: true, can_execute: true, can_view_trash: true },
+  capabilities = { can_delete: true, can_skip_trash: true, can_execute: true, can_view_trash: true },
 }) {
   const [selected, setSelected] = useState([]);
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState(null);
+  const [deleteDialog, setDeleteDialog] = useState(null);
   const [searchText, setSearchText] = useState(filters.q || '');
   const [minKb, setMinKb] = useState(String(filters.min_kb || ''));
   const [minAgeDays, setMinAgeDays] = useState(String(filters.min_age_days || ''));
@@ -28,6 +29,7 @@ export default function OptimizedImagesIndex({
   const pageNumbers = getPageNumbers(currentPage, lastPage);
 
   const canDelete = capabilities?.can_delete ?? true;
+  const canSkipTrash = Boolean(canDelete && (capabilities?.can_skip_trash ?? false));
   const canExecute = capabilities?.can_execute ?? true;
   const canViewTrash = capabilities?.can_view_trash ?? true;
 
@@ -37,19 +39,26 @@ export default function OptimizedImagesIndex({
 
   const toggleAll = event => setSelected(event.target.checked ? orphanedFiles.map(file => file.filename) : []);
 
-  const deleteFiles = filenames => {
-    if (!canDelete) return;
+  const submitDelete = (filenames, skipTrash = false) => {
+    if (!canDelete || !filenames.length) return;
+    const useSkipTrash = Boolean(skipTrash && canSkipTrash);
     setBusy(true);
-    router.post('/admin/system/optimized-images/delete', { filenames }, {
+    router.post('/admin/system/optimized-images/delete', { filenames, skip_trash: useSkipTrash }, {
       preserveScroll: true,
       onFinish: () => setBusy(false),
-      onSuccess: () => setSelected([]),
+      onSuccess: () => {
+        setDeleteDialog(null);
+        setSelected(current => current.filter(item => !filenames.includes(item)));
+      },
     });
   };
 
-  const deleteSelected = () => {
-    if (!canDelete || !selected.length || !window.confirm(`Move ${selected.length} orphaned optimized image(s) to recovery trash? They can be recovered for ${trash_retention_days} days before permanent removal.`)) return;
-    deleteFiles(selected);
+  const openDeleteModal = (filenames, skipTrash = false) => {
+    if (!canDelete || !filenames.length) return;
+    setDeleteDialog({
+      filenames,
+      skipTrash: Boolean(skipTrash && canSkipTrash),
+    });
   };
 
   const runPrewarm = () => {
@@ -145,17 +154,102 @@ export default function OptimizedImagesIndex({
         </form>
 
         <section className="overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm">
-          <div className="flex flex-col justify-between gap-3 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center">
+          <div className="flex flex-col justify-between gap-3 border-b border-slate-100 px-5 py-4 lg:flex-row lg:items-center">
             <div>
               <h3 className="font-bold text-slate-900">Orphaned files</h3>
               <p className="mt-1 text-xs text-slate-500">Only orphaned files are shown and eligible for deletion. Current referenced variants stay protected. Directory: <code>{directory}</code>.</p>
             </div>
             {canDelete && (
-              <button type="button" onClick={deleteSelected} disabled={!selected.length || busy} className="rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-40">Move to recovery trash ({selected.length})</button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => openDeleteModal(selected, false)}
+                  disabled={!selected.length || busy}
+                  className="rounded-xl bg-amber-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  Move to recovery trash ({selected.length})
+                </button>
+                {canSkipTrash && (
+                  <button
+                    type="button"
+                    onClick={() => openDeleteModal(selected, true)}
+                    disabled={!selected.length || busy}
+                    className="rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    Skip trash &amp; delete ({selected.length})
+                  </button>
+                )}
+              </div>
             )}
           </div>
 
-          <div className="overflow-x-auto">
+          {/* Mobile & small tablet card view */}
+          <div className="md:hidden divide-y divide-slate-100">
+            {canDelete && orphanedFiles.length > 0 && (
+              <div className="flex items-center justify-between bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-600">
+                <label className="inline-flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    aria-label="Select all orphaned files mobile"
+                    checked={orphanedFiles.length > 0 && selected.length === orphanedFiles.length}
+                    onChange={toggleAll}
+                  />
+                  <span>Select all on page ({orphanedFiles.length})</span>
+                </label>
+                <span>{selected.length} selected</span>
+              </div>
+            )}
+            {orphanedFiles.map((file, index) => (
+              <div key={`m-${file.filename}`} className="p-4 space-y-3">
+                <div className="flex items-start gap-3">
+                  {canDelete && (
+                    <input
+                      type="checkbox"
+                      checked={selected.includes(file.filename)}
+                      onChange={() => toggle(file.filename)}
+                      aria-label={`Select ${file.filename}`}
+                      className="mt-1"
+                    />
+                  )}
+                  <button type="button" onClick={() => setPreview(file)} className="flex flex-1 min-w-0 items-center gap-3 text-left">
+                    <img src={`/uploads/optimized/${file.filename}`} alt="" loading="lazy" decoding="async" className="h-12 w-12 shrink-0 rounded-lg border border-slate-200 bg-slate-50 object-contain p-0.5" />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[11px] font-semibold text-slate-400">#{((currentPage - 1) * perPage) + index + 1} · {file.formatted} · {file.age_days}d</p>
+                      <p className="truncate font-mono text-xs text-slate-700">{file.filename}</p>
+                      <p className="mt-0.5 text-[11px] text-slate-400">{file.modified_at}</p>
+                    </div>
+                  </button>
+                </div>
+                {canDelete && (
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => openDeleteModal([file.filename], false)}
+                      disabled={busy}
+                      className="flex-1 rounded-lg bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-50"
+                    >
+                      Move to trash
+                    </button>
+                    {canSkipTrash && (
+                      <button
+                        type="button"
+                        onClick={() => openDeleteModal([file.filename], true)}
+                        disabled={busy}
+                        className="flex-1 rounded-lg bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
+                      >
+                        Skip trash
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            ))}
+            {!orphanedFiles.length && (
+              <div className="px-4 py-10 text-center text-sm text-emerald-600">No orphaned optimized images match the current filter.</div>
+            )}
+          </div>
+
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full min-w-[900px] text-left text-sm">
               <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                 <tr>
@@ -184,7 +278,30 @@ export default function OptimizedImagesIndex({
                     <td className="px-5 py-3 text-slate-600">{file.formatted}</td>
                     <td className="px-5 py-3 text-slate-600">{file.age_days} day{file.age_days === 1 ? '' : 's'}</td>
                     <td className="px-5 py-3 text-xs text-slate-500">{file.modified_at}</td>
-                    <td className="px-5 py-3 text-right">{canDelete && <button type="button" onClick={() => { if (window.confirm(`Move this orphaned optimized image to recovery trash? It can be recovered for ${trash_retention_days} days before permanent removal.`)) deleteFiles([file.filename]); }} disabled={busy} className="rounded-lg bg-red-50 px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50">Move to trash</button>}</td>
+                    <td className="px-5 py-3 text-right">
+                      {canDelete && (
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openDeleteModal([file.filename], false)}
+                            disabled={busy}
+                            className="rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-50"
+                          >
+                            Move to trash
+                          </button>
+                          {canSkipTrash && (
+                            <button
+                              type="button"
+                              onClick={() => openDeleteModal([file.filename], true)}
+                              disabled={busy}
+                              className="rounded-lg bg-red-50 px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
+                            >
+                              Skip trash
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </td>
                   </tr>
                 ))}
                 {!orphanedFiles.length && <tr><td colSpan="8" className="px-5 py-12 text-center text-sm text-emerald-600">No orphaned optimized images match the current filter.</td></tr>}
@@ -204,6 +321,71 @@ export default function OptimizedImagesIndex({
           </div>
         </section>
       </div>
+
+      {deleteDialog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4" role="dialog" aria-modal="true" aria-label="Delete orphaned images" onClick={() => !busy && setDeleteDialog(null)}>
+          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl space-y-4" onClick={event => event.stopPropagation()}>
+            <div>
+              <p className="text-xs font-bold uppercase tracking-widest text-orange-500">Choose Removal Method</p>
+              <h3 className="mt-1 text-lg font-bold text-slate-900">
+                Delete {deleteDialog.filenames.length} orphaned image{deleteDialog.filenames.length === 1 ? '' : 's'}?
+              </h3>
+              <p className="mt-1 text-xs text-slate-500">Referenced storefront variants remain protected and are never touched.</p>
+            </div>
+
+            <div className="space-y-2.5">
+              <label className={`flex items-start gap-3 rounded-xl border p-3.5 cursor-pointer transition ${!deleteDialog.skipTrash ? 'border-amber-500 bg-amber-50/70' : 'border-slate-200 hover:bg-slate-50'}`}>
+                <input
+                  type="radio"
+                  name="delete_mode"
+                  checked={!deleteDialog.skipTrash}
+                  onChange={() => setDeleteDialog(current => ({ ...current, skipTrash: false }))}
+                  className="mt-0.5 text-amber-600 focus:ring-amber-500"
+                />
+                <div className="text-sm">
+                  <span className="block font-semibold text-slate-900">Move to Recovery Trash ({trash_retention_days} days)</span>
+                  <span className="block text-xs text-slate-600 mt-0.5">Safe option: files stay recoverable in private trash before permanent expiry.</span>
+                </div>
+              </label>
+
+              {canSkipTrash && (
+                <label className={`flex items-start gap-3 rounded-xl border p-3.5 cursor-pointer transition ${deleteDialog.skipTrash ? 'border-red-500 bg-red-50/70' : 'border-slate-200 hover:bg-slate-50'}`}>
+                  <input
+                    type="radio"
+                    name="delete_mode"
+                    checked={Boolean(deleteDialog.skipTrash)}
+                    onChange={() => setDeleteDialog(current => ({ ...current, skipTrash: true }))}
+                    className="mt-0.5 text-red-600 focus:ring-red-500"
+                  />
+                  <div className="text-sm">
+                    <span className="block font-semibold text-red-900">Skip Recovery Trash (Delete permanently)</span>
+                    <span className="block text-xs text-red-700 mt-0.5">Immediate disk recovery: unlinks file(s) permanently right away without recovery backup.</span>
+                  </div>
+                </label>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setDeleteDialog(null)}
+                className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => submitDelete(deleteDialog.filenames, deleteDialog.skipTrash)}
+                className={`rounded-xl px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 ${deleteDialog.skipTrash ? 'bg-red-600 hover:bg-red-700' : 'bg-amber-600 hover:bg-amber-700'}`}
+              >
+                {deleteDialog.skipTrash ? 'Delete permanently (Skip trash)' : 'Move to recovery trash'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {preview && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4" role="dialog" aria-modal="true" aria-label="Image preview" onClick={() => setPreview(null)}>

@@ -2,56 +2,145 @@
 
 namespace App\Console\Commands;
 
+use App\Models\Banner;
+use App\Models\Category;
 use App\Models\ProductImage;
+use App\Services\Dropshipping\SupplierImageMirrorService;
 use App\Services\StorefrontImageService;
 use Illuminate\Console\Command;
 
 class PrewarmStorefrontImages extends Command
 {
     protected $signature = 'storefront:prewarm-images
+        {--kind=all : Target kind: all, product, banner, category, or logo}
         {--product= : Only warm images belonging to this product ID}
-        {--limit= : Maximum number of product images to warm}
-        {--width= : Warm one width instead of the default 320 and 960 variants}';
+        {--limit= : Maximum number of source records per kind to warm}
+        {--width= : Warm one specific width instead of kind-scoped defaults}
+        {--chunk=100 : Batch size when iterating large product image sets}
+        {--no-mirror : Skip compact WebP mirroring for remote supplier product images}';
 
-    protected $description = 'Generate cached storefront image variants before customers request them';
+    protected $description = 'Mirror supplier images cleanly and generate cached storefront WebP variants before visitors request them';
 
-    public function handle(StorefrontImageService $images): int
+    public function handle(StorefrontImageService $images, SupplierImageMirrorService $mirror): int
     {
-        $widths = $this->option('width') === null
-            ? [320, 960]
-            : [(int) $this->option('width')];
-        $widths = array_values(array_filter($widths, fn (int $width): bool => in_array($width, [160, 320, 640, 960, 1280], true)));
+        $kindOption = strtolower(trim((string) ($this->option('kind') ?: 'all')));
+        $validKinds = ['all', 'product', 'banner', 'category', 'logo'];
+        if (! in_array($kindOption, $validKinds, true)) {
+            $this->error('Kind must be one of: all, product, banner, category, logo.');
 
-        if ($widths === []) {
+            return self::FAILURE;
+        }
+
+        $overrideWidth = $this->option('width') !== null ? (int) $this->option('width') : null;
+        if ($overrideWidth !== null && ! in_array($overrideWidth, StorefrontImageService::WIDTHS, true)) {
             $this->error('Width must be one of: 160, 320, 640, 960, 1280.');
 
             return self::FAILURE;
         }
 
-        $query = ProductImage::query()
-            ->whereHas('product', fn ($products) => $products->published())
-            ->when($this->option('product'), fn ($imagesQuery, $productId) => $imagesQuery->where('product_id', (int) $productId))
-            ->orderBy('id');
+        if (! $images->hasSufficientDiskSpace()) {
+            $this->warn('Aborting image prewarm: free disk space is below the configured safety threshold.');
+
+            return self::FAILURE;
+        }
+
         $limit = $this->option('limit') !== null ? max(1, (int) $this->option('limit')) : null;
+        $chunkSize = max(10, min(500, (int) ($this->option('chunk') ?: 100)));
+        $shouldMirror = ! $this->option('no-mirror');
         $warmed = 0;
+        $mirrored = 0;
         $failed = 0;
 
-        $query->when($limit, fn ($imagesQuery) => $imagesQuery->limit($limit))
-            ->get()
-            ->each(function (ProductImage $image) use ($images, $widths, &$warmed, &$failed): void {
-                foreach ($widths as $width) {
-                    try {
-                        $images->optimized((string) $image->path, $width);
-                        $warmed++;
-                    } catch (\Throwable $exception) {
-                        $failed++;
-                        $this->warn("Image {$image->getKey()} ({$width}px): {$exception->getMessage()}");
-                    }
-                }
-            });
+        $kinds = $kindOption === 'all' ? ['banner', 'category', 'logo', 'product'] : [$kindOption];
 
-        $this->info("Warmed {$warmed} image variants; {$failed} failed.");
+        if (in_array('banner', $kinds, true)) {
+            $widths = $overrideWidth ? [$overrideWidth] : $images->widthsForKind('banner');
+            Banner::active()
+                ->whereNotNull('image')
+                ->where('image', '!=', '')
+                ->when($limit, fn ($q) => $q->limit($limit))
+                ->orderBy('id')
+                ->get()
+                ->each(function (Banner $banner) use ($images, $widths, &$warmed, &$failed): void {
+                    $this->warmSource($images, (string) $banner->image, $widths, "Banner {$banner->id}", $warmed, $failed);
+                });
+        }
+
+        if (in_array('category', $kinds, true)) {
+            $widths = $overrideWidth ? [$overrideWidth] : $images->widthsForKind('category');
+            Category::query()
+                ->where('is_active', true)
+                ->whereNotNull('image')
+                ->where('image', '!=', '')
+                ->when($limit, fn ($q) => $q->limit($limit))
+                ->orderBy('id')
+                ->get()
+                ->each(function (Category $category) use ($images, $widths, &$warmed, &$failed): void {
+                    $this->warmSource($images, (string) $category->image, $widths, "Category {$category->id}", $warmed, $failed);
+                });
+        }
+
+        if (in_array('logo', $kinds, true)) {
+            $logo = trim((string) setting('logo', ''));
+            if ($logo !== '') {
+                $widths = $overrideWidth ? [$overrideWidth] : $images->widthsForKind('logo');
+                $this->warmSource($images, $logo, $widths, 'Site logo', $warmed, $failed);
+            }
+        }
+
+        if (in_array('product', $kinds, true)) {
+            $widths = $overrideWidth ? [$overrideWidth] : $images->widthsForKind('product');
+            $query = ProductImage::query()
+                ->whereHas('product', fn ($products) => $products->published())
+                ->when($this->option('product'), fn ($imagesQuery, $productId) => $imagesQuery->where('product_id', (int) $productId))
+                ->orderBy('id');
+
+            $processed = 0;
+            $query->chunkById($chunkSize, function ($batch) use ($images, $mirror, $widths, $shouldMirror, $limit, &$processed, &$warmed, &$mirrored, &$failed) {
+                foreach ($batch as $image) {
+                    if ($limit !== null && $processed >= $limit) {
+                        return false;
+                    }
+                    if (! $images->hasSufficientDiskSpace()) {
+                        $this->warn('Stopping product prewarm early: free disk space dropped below safety threshold.');
+
+                        return false;
+                    }
+
+                    $processed++;
+                    if ($shouldMirror) {
+                        try {
+                            if ($mirror->mirror($image)) {
+                                $mirrored++;
+                            }
+                        } catch (\Throwable $exception) {
+                            $this->warn("Mirror image {$image->getKey()}: {$exception->getMessage()}");
+                        }
+                    }
+
+                    $this->warmSource($images, (string) $image->path, $widths, "Image {$image->getKey()}", $warmed, $failed);
+                }
+
+                return true;
+            });
+        }
+
+        $this->info("Prewarmed {$warmed} variants (mirrored {$mirrored} supplier masters); {$failed} failed.");
 
         return self::SUCCESS;
+    }
+
+    /** @param list<int> $widths */
+    private function warmSource(StorefrontImageService $images, string $source, array $widths, string $label, int &$warmed, int &$failed): void
+    {
+        foreach ($widths as $width) {
+            try {
+                $images->optimized($source, $width);
+                $warmed++;
+            } catch (\Throwable $exception) {
+                $failed++;
+                $this->warn("{$label} ({$width}px): {$exception->getMessage()}");
+            }
+        }
     }
 }

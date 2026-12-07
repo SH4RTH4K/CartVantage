@@ -318,7 +318,7 @@ class DatabaseBackupService
     }
 
     /** @param PharData $archive */
-    private function addMediaFiles($archive): void
+    private function addMediaFiles($archive, bool $includeOptimized = false): void
     {
         foreach (self::MEDIA_DIRECTORIES as $directory) {
             $root = public_path($directory);
@@ -336,6 +336,12 @@ class DatabaseBackupService
                 }
 
                 $relative = str_replace('\\', '/', substr($file->getPathname(), strlen(public_path()) + 1));
+                // Optimized WebP variants are a rebuildable cache (restorable via storefront:prewarm-images).
+                // Excluding them prevents backups from multiplying multi-GB cache archives across retention days.
+                if (! $includeOptimized && ($relative === 'uploads/optimized' || str_starts_with($relative, 'uploads/optimized/'))) {
+                    continue;
+                }
+
                 $archive->addFile($file->getPathname(), 'media/'.$relative);
             }
         }
@@ -567,6 +573,14 @@ class DatabaseBackupService
         $directory = dirname($this->backupPath('placeholder'));
         if (! is_dir($directory) && ! mkdir($directory, 0755, true) && ! is_dir($directory)) {
             throw new RuntimeException('Unable to create the private backup directory.');
+        }
+
+        $minimumFree = max(0, (int) config('system-health.minimum_free_bytes', 0));
+        if ($minimumFree > 0) {
+            $free = @disk_free_space($directory);
+            if (is_numeric($free) && (float) $free < (float) $minimumFree) {
+                throw new RuntimeException('Insufficient free disk space to safely create a backup.');
+            }
         }
     }
 

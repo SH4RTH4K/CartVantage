@@ -50,7 +50,7 @@ class AdminPermissions
         'media' => ['Media Manager', ['view', 'add', 'delete', 'execute']],
         'system_health' => ['System Health', ['view', 'execute']],
         'backups' => ['Database / Media / Full Backups', ['view', 'add', 'delete', 'execute']],
-        'optimized_images' => ['Optimized Images', ['view', 'delete']],
+        'optimized_images' => ['Optimized Images', ['view', 'delete', 'execute']],
         'recovery_trash' => ['Recovery Trash', ['view', 'delete', 'execute']],
         'git_repository' => ['Git Repository / Deploy / Rollback', ['view', 'edit', 'execute']],
         'fraud_guard' => ['Fraud Guard / Modules / Limits / Courier', ['view', 'edit', 'execute']],
@@ -148,7 +148,7 @@ class AdminPermissions
         'ReviewController' => ['approve' => 'reviews.execute', 'reject' => 'reviews.execute'],
         'MediaController' => ['createBanners' => 'media.execute'],
         'FakeOrderGuardController' => ['index' => 'fraud_guard.view', 'checkPhone' => 'fraud_guard.execute', 'testConnection' => 'fraud_guard.execute', 'planInfo' => 'fraud_guard.view'],
-        'OptimizedImageController' => ['index' => 'optimized_images.view', 'delete' => 'optimized_images.delete', 'trash' => 'recovery_trash.view', 'previewTrash' => 'recovery_trash.view', 'restoreTrash' => 'recovery_trash.execute', 'purgeTrash' => 'recovery_trash.delete'],
+        'OptimizedImageController' => ['index' => 'optimized_images.view', 'delete' => 'optimized_images.delete', 'prewarm' => 'optimized_images.execute', 'trash' => 'recovery_trash.view', 'previewTrash' => 'recovery_trash.view', 'restoreTrash' => 'recovery_trash.execute', 'purgeTrash' => 'recovery_trash.delete', 'purgeAllTrash' => 'recovery_trash.delete'],
         'SystemHealthController' => [
             'index' => 'system_health.view', 'createBackup' => 'backups.add', 'createMediaBackup' => 'backups.add', 'createFullBackup' => 'backups.add', 'processNextBackup' => 'backups.add',
             'download' => 'backups.view', 'destroy' => 'backups.delete', 'restoreDatabase' => 'backups.execute',

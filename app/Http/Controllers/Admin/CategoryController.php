@@ -310,9 +310,10 @@ class CategoryController extends Controller
     public function destroy(Category $category)
     {
         $this->ensureEmpty([$category->id]);
-        app(StorefrontImageService::class)->forgetOptimizedVariants((string) $category->image);
-        $this->deleteStoredImage($category->image);
+        $image = $category->image;
+        $categoryId = $category->id;
         $category->delete();
+        app(\App\Services\MediaLifecycleService::class)->release($image, ['category_ids' => [$categoryId]]);
 
         return redirect()->route('admin.categories.index')->with('status', 'Category deleted.');
     }
@@ -347,9 +348,10 @@ class CategoryController extends Controller
         $this->ensureEmpty($ids);
         $categories = Category::whereIn('id', $ids)->get();
         foreach ($categories as $category) {
-            app(StorefrontImageService::class)->forgetOptimizedVariants((string) $category->image);
-            $this->deleteStoredImage($category->image);
+            $image = $category->image;
+            $categoryId = $category->id;
             $category->delete();
+            app(\App\Services\MediaLifecycleService::class)->release($image, ['category_ids' => [$categoryId]]);
         }
 
         return back()->with('status', "{$count} {$noun} deleted.");
@@ -389,8 +391,7 @@ class CategoryController extends Controller
         }
 
         if ($category?->image) {
-            app(StorefrontImageService::class)->forgetOptimizedVariants($category->image);
-            $this->deleteStoredImage($category->image);
+            app(\App\Services\MediaLifecycleService::class)->release($category->image, ['category_ids' => [$category->id]]);
         }
         $data['image'] = $path;
     }

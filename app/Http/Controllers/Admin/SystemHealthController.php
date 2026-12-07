@@ -265,8 +265,24 @@ class SystemHealthController extends Controller
 
             $project = $this->scanDirectory($root);
             $breakdown = [];
+
+            $uploadsSourcePath = base_path('public/uploads');
+            if (is_dir($uploadsSourcePath)) {
+                $usage = $this->scanDirectory($uploadsSourcePath, ['optimized', 'suppliers']);
+                $breakdown[] = [
+                    'label' => 'Uploads (Source Media)',
+                    'path' => 'public/uploads',
+                    'bytes' => $usage[0],
+                    'formatted' => $this->formatBytes((float) $usage[0]),
+                    'files' => $usage[1],
+                ];
+            }
+
             foreach ([
-                'public/uploads' => 'Uploads',
+                'public/uploads/suppliers' => 'Supplier Image Masters',
+                'public/uploads/optimized' => 'Optimized Image Cache',
+                'storage/app/private/optimized-image-trash' => 'Image Recovery Trash',
+                'storage/app/private/backups' => 'System Backups',
                 'public/build' => 'Build assets',
                 'storage/app' => 'Private storage',
                 'storage/logs' => 'Logs',
@@ -278,7 +294,8 @@ class SystemHealthController extends Controller
                     continue;
                 }
 
-                $usage = is_dir($path) ? $this->scanDirectory($path) : [filesize($path) ?: 0, 1, 0];
+                $excluded = $relative === 'storage/app' ? ['backups', 'optimized-image-trash'] : [];
+                $usage = is_dir($path) ? $this->scanDirectory($path, $excluded) : [filesize($path) ?: 0, 1, 0];
                 $breakdown[] = [
                     'label' => $label,
                     'path' => $relative,
@@ -288,20 +305,39 @@ class SystemHealthController extends Controller
                 ];
             }
 
+            $freeRaw = @disk_free_space($root);
+            $totalRaw = @disk_total_space($root);
+            $freeBytes = is_numeric($freeRaw) ? (int) $freeRaw : null;
+            $totalBytes = is_numeric($totalRaw) ? (int) $totalRaw : null;
+            $minimumFree = max(0, (int) config('system-health.minimum_free_bytes', 0));
+            $lowSpaceWarning = $freeBytes !== null && $minimumFree > 0 && $freeBytes < $minimumFree;
+
             return [
-                'ok' => true,
-                'message' => 'Project files use '.$this->formatBytes((float) $project[0]).' across '.number_format($project[1]).' files',
+                'ok' => ! $lowSpaceWarning,
+                'message' => 'Project files use '.$this->formatBytes((float) $project[0]).' across '.number_format($project[1]).' files'
+                    .($freeBytes !== null ? ' · Free disk: '.$this->formatBytes((float) $freeBytes) : ''),
+                'free_bytes' => $freeBytes,
+                'free_formatted' => $freeBytes !== null ? $this->formatBytes((float) $freeBytes) : null,
+                'total_bytes' => $totalBytes,
+                'total_formatted' => $totalBytes !== null ? $this->formatBytes((float) $totalBytes) : null,
+                'minimum_free_bytes' => $minimumFree,
+                'minimum_free_formatted' => $this->formatBytes((float) $minimumFree),
+                'low_space_warning' => $lowSpaceWarning,
                 'breakdown' => $breakdown,
             ];
         });
     }
 
-    /** @return array{0:int,1:int,2:int} [bytes, files, directories] */
-    private function scanDirectory(string $path): array
+    /**
+     * @param  list<string>  $excludeDirectories
+     * @return array{0:int,1:int,2:int} [bytes, files, directories]
+     */
+    private function scanDirectory(string $path, array $excludeDirectories = []): array
     {
         $bytes = 0;
         $files = 0;
         $directories = 0;
+        $excluded = array_flip($excludeDirectories);
 
         try {
             $iterator = new \FilesystemIterator($path, \FilesystemIterator::SKIP_DOTS);
@@ -310,8 +346,11 @@ class SystemHealthController extends Controller
                     continue;
                 }
                 if ($item->isDir()) {
+                    if (isset($excluded[$item->getFilename()])) {
+                        continue;
+                    }
                     $directories++;
-                    [$childBytes, $childFiles, $childDirectories] = $this->scanDirectory($item->getPathname());
+                    [$childBytes, $childFiles, $childDirectories] = $this->scanDirectory($item->getPathname(), $excludeDirectories);
                     $bytes += $childBytes;
                     $files += $childFiles;
                     $directories += $childDirectories;

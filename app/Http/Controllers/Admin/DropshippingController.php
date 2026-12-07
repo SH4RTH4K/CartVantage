@@ -513,33 +513,89 @@ class DropshippingController extends Controller
             $query->where('path', 'like', 'http://%')
                 ->orWhere('path', 'like', 'https://%');
         });
+        $mirroredImages = (clone $linkedImages)->where('path', 'like', 'uploads/suppliers/%');
+        $merchantLinkedImages = (clone $linkedImages)
+            ->where('path', 'not like', 'http://%')
+            ->where('path', 'not like', 'https://%')
+            ->where('path', 'not like', 'uploads/suppliers/%');
+        $suppliersStats = $this->directoryDiskStats('public/uploads/suppliers');
 
         return Inertia::render('Admin/Dropshipping/MediaCleanup', [
             'audit' => [
                 'supplier_products' => DropshipSupplierProduct::query()->whereHas('productLink')->count(),
                 'supplier_image_references' => $linkedImages->count(),
                 'external_image_references' => $externalImages->count(),
-                'local_image_references' => (clone $linkedImages)
-                    ->where(function ($query) {
-                        $query->where('path', 'not like', 'http://%')
-                            ->where('path', 'not like', 'https://%');
-                    })
-                    ->count(),
+                'mirrored_image_references' => $mirroredImages->count(),
+                'local_image_references' => $merchantLinkedImages->count(),
                 'unlinked_image_references' => ProductImage::query()
                     ->whereDoesntHave('product.supplierLinks')
                     ->count(),
+                'mirror_enabled' => (bool) config('dropshipping.mirror_images', true),
+                'supplier_masters_files' => $suppliersStats['files'],
+                'supplier_masters_formatted' => $suppliersStats['formatted'],
             ],
         ]);
     }
 
     public function storageUsage()
     {
+        $supplierMasters = $this->directoryDiskStats('public/uploads/suppliers');
+        $optimizedCache = $this->directoryDiskStats('public/uploads/optimized');
+        $totalSourceUploads = $this->directoryDiskStats('public/uploads', ['optimized', 'suppliers']);
+
         return Inertia::render('Admin/Dropshipping/StorageUsage', [
             'suppliers' => DropshipSupplier::query()->withIntegration()->withCount(['products', 'categories'])->get(['id', 'name', 'key']),
             'products' => DropshipSupplierProduct::query()->count(),
             'variants' => DropshipSupplierVariant::query()->count(),
             'categories' => DropshipSupplierCategory::query()->count(),
+            'disk' => [
+                'mirror_enabled' => (bool) config('dropshipping.mirror_images', true),
+                'supplier_masters_files' => $supplierMasters['files'],
+                'supplier_masters_formatted' => $supplierMasters['formatted'],
+                'optimized_cache_files' => $optimizedCache['files'],
+                'optimized_cache_formatted' => $optimizedCache['formatted'],
+                'merchant_uploads_files' => $totalSourceUploads['files'],
+                'merchant_uploads_formatted' => $totalSourceUploads['formatted'],
+            ],
         ]);
+    }
+
+    /** @return array{bytes:int, files:int, formatted:string} */
+    private function directoryDiskStats(string $relative, array $excludeDirs = []): array
+    {
+        $path = base_path($relative);
+        $bytes = 0;
+        $files = 0;
+        $excluded = array_flip($excludeDirs);
+
+        if (is_dir($path)) {
+            $iterator = new \RecursiveIteratorIterator(
+                new \RecursiveCallbackFilterIterator(
+                    new \RecursiveDirectoryIterator($path, \FilesystemIterator::SKIP_DOTS),
+                    fn ($current): bool => ! ($current->isDir() && isset($excluded[$current->getFilename()])),
+                ),
+            );
+            foreach ($iterator as $item) {
+                if ($item->isFile() && ! $item->isLink()) {
+                    $files++;
+                    $bytes += max(0, (int) $item->getSize());
+                }
+            }
+        }
+
+        $value = (float) $bytes;
+        $units = ['B', 'KB', 'MB', 'GB', 'TB'];
+        $idx = 0;
+        while ($value >= 1024 && $idx < count($units) - 1) {
+            $value /= 1024;
+            $idx++;
+        }
+
+        return [
+            'bytes' => $bytes,
+            'files' => $files,
+            'formatted' => number_format($value, $idx === 0 ? 0 : 1).' '.$units[$idx],
+        ];
     }
 
     public function databaseMigration()

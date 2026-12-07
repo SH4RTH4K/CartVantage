@@ -11,6 +11,7 @@ use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductImage;
 use App\Services\CategoryHierarchyService;
+use App\Services\MediaLifecycleService;
 use App\Services\StorefrontPageCache;
 use App\Support\PublicUploader;
 use Illuminate\Http\Request;
@@ -268,7 +269,7 @@ class BannerController extends Controller
         });
 
         foreach ($banners as $banner) {
-            $this->deleteStoredImage($banner->image);
+            app(MediaLifecycleService::class)->release($banner->image, ['banner_ids' => [$banner->id]]);
         }
         app(StorefrontPageCache::class)->invalidate();
 
@@ -277,8 +278,10 @@ class BannerController extends Controller
 
     public function destroy(Banner $banner)
     {
-        $this->deleteStoredImage($banner->image);
+        $image = $banner->image;
+        $bannerId = $banner->id;
         $banner->delete();
+        app(MediaLifecycleService::class)->release($image, ['banner_ids' => [$bannerId]]);
 
         return redirect()->route('admin.banners.index')->with('status', 'Banner deleted.');
     }
@@ -314,15 +317,18 @@ class BannerController extends Controller
 
         if ($request->boolean('remove_image')) {
             if ($banner?->image) {
-                $this->deleteStoredImage($banner->image);
+                app(MediaLifecycleService::class)->release($banner->image, ['banner_ids' => [$banner->id]]);
             }
             $data['image'] = null;
         } elseif ($path = PublicUploader::storeFromRequest($request, 'image_file', 'banners', 'jpg')) {
             if ($banner?->image) {
-                $this->deleteStoredImage($banner->image);
+                app(MediaLifecycleService::class)->release($banner->image, ['banner_ids' => [$banner->id]]);
             }
             $data['image'] = $path;
         } elseif ($request->filled('image_url')) {
+            if ($banner?->image && $banner->image !== $request->input('image_url')) {
+                app(MediaLifecycleService::class)->release($banner->image, ['banner_ids' => [$banner->id]]);
+            }
             $data['image'] = $request->input('image_url');
         }
     }

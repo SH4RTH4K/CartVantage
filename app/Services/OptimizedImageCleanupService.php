@@ -107,8 +107,36 @@ class OptimizedImageCleanupService
         return $this->quarantine($filenames);
     }
 
+    /**
+     * Count total WebP files and bytes currently cached under `public/uploads/optimized`.
+     *
+     * @return array{total_files:int, total_bytes:int, total_formatted:string}
+     */
+    public function cacheSummary(): array
+    {
+        $directory = public_path('uploads/optimized');
+        $files = 0;
+        $bytes = 0;
+
+        if (is_dir($directory)) {
+            foreach (new \FilesystemIterator($directory, \FilesystemIterator::SKIP_DOTS) as $file) {
+                if (! $file->isFile() || strtolower($file->getExtension()) !== 'webp') {
+                    continue;
+                }
+                $files++;
+                $bytes += max(0, (int) $file->getSize());
+            }
+        }
+
+        return [
+            'total_files' => $files,
+            'total_bytes' => $bytes,
+            'total_formatted' => $this->formatBytes($bytes),
+        ];
+    }
+
     /** @return array{purged:int, bytes:int, formatted:string} */
-    public function purgeTrash(?int $retentionDays = null): array
+    public function purgeTrash(?int $retentionDays = null, bool $purgeAll = false): array
     {
         $retentionDays = max(1, $retentionDays ?? (int) config('optimized-images.trash_retention_days', 30));
         $root = storage_path('app/private/'.self::TRASH_DIRECTORY);
@@ -122,7 +150,7 @@ class OptimizedImageCleanupService
 
         foreach (File::directories($root) as $directory) {
             $modified = @filemtime($directory);
-            if ($modified === false || $modified > $cutoff) {
+            if (! $purgeAll && ($modified === false || $modified > $cutoff)) {
                 continue;
             }
 

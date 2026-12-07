@@ -13,6 +13,10 @@ return [
     */
     'enabled' => (bool) env('DROPSHIPPING_ENABLED', false),
 
+    // Mirror remote supplier product images locally once as compact <=1280px WebP masters
+    // (~85 KB avg instead of ~1.07 MB raw origins) with SHA-256 deduplication.
+    'mirror_images' => (bool) env('DROPSHIPPING_MIRROR_IMAGES', true),
+
     'schedule' => [
         'catalog_cron' => env('DROPSHIPPING_CATALOG_CRON', '0 2 * * *'),
         'price_stock_cron' => env('DROPSHIPPING_PRICE_STOCK_CRON', '0 * * * *'),

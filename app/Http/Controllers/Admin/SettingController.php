@@ -656,16 +656,20 @@ class SettingController extends Controller
     private function handleImage(Request $request, string $fileField, string $settingKey, string $removeField): void
     {
         if ($request->boolean($removeField)) {
-            $this->deleteStored(Setting::get($settingKey));
+            $old = Setting::get($settingKey);
             Setting::put($settingKey, '');
+            app(\App\Services\MediaLifecycleService::class)->release($old, ['setting_keys' => [$settingKey]]);
 
             return;
         }
 
         $path = PublicUploader::storeFromRequest($request, $fileField, 'branding', 'png');
         if ($path) {
-            $this->deleteStored(Setting::get($settingKey));
+            $old = Setting::get($settingKey);
             Setting::put($settingKey, $path);
+            if ($old !== $path) {
+                app(\App\Services\MediaLifecycleService::class)->release($old, ['setting_keys' => [$settingKey]]);
+            }
         }
     }
 

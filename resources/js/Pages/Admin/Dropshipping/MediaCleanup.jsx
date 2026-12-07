@@ -1,3 +1,4 @@
+import { Link } from '@inertiajs/react';
 import DropshippingSubpage from './Subpage';
 
 function Stat({ label, value, note, tone = 'slate' }) {
@@ -19,40 +20,46 @@ export default function MediaCleanup({ audit = {} }) {
   const supplierProducts = Number(audit.supplier_products || 0);
   const supplierImages = Number(audit.supplier_image_references || 0);
   const externalImages = Number(audit.external_image_references || 0);
+  const mirroredImages = Number(audit.mirrored_image_references || 0);
   const localImages = Number(audit.local_image_references || 0);
   const unlinkedImages = Number(audit.unlinked_image_references || 0);
 
-  return <DropshippingSubpage title="Media Cleanup" description="Review integration-owned media before cleanup. Merchant-uploaded images are never removed by this module.">
-    <div className="rounded-2xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800">
-      <strong className="block mb-1">Media audit completed</strong>
-      This report separates supplier URL references from local uploaded files. No file is deleted automatically, so merchant-owned media stays protected.
+  return <DropshippingSubpage title="Media Cleanup" description="Review integration-owned supplier masters and external URLs before cleanup. Merchant-uploaded images stay reference-protected.">
+    <div className="rounded-2xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div>
+        <strong className="block mb-1">Media audit completed</strong>
+        Compact WebP supplier masters live cleanly in <code>uploads/suppliers/</code> ({Number(audit.supplier_masters_files || 0).toLocaleString()} files · {audit.supplier_masters_formatted || '0 B'}). Reference-counted lifecycle checks protect shared files when deleting products.
+      </div>
+      <Link href="/admin/system/optimized-images" className="shrink-0 rounded-xl bg-white px-3.5 py-2 text-xs font-semibold text-blue-900 border border-blue-200 hover:bg-blue-100/50">
+        Open Optimized Cleanup
+      </Link>
     </div>
 
     <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
       <Stat label="Imported products" value={supplierProducts} note="Products linked to a supplier" tone="slate" />
-      <Stat label="Supplier image references" value={supplierImages} note="Images attached to imported products" tone="blue" />
-      <Stat label="External image URLs" value={externalImages} note="Loaded from supplier sources" tone="emerald" />
-      <Stat label="Local image references" value={localImages} note="Files that need ownership review" tone={localImages ? 'amber' : 'emerald'} />
+      <Stat label="Supplier image refs" value={supplierImages} note="Total images on imported items" tone="blue" />
+      <Stat label="Mirrored WebP masters" value={mirroredImages} note="Deduplicated in uploads/suppliers/" tone="emerald" />
+      <Stat label="Pending external URLs" value={externalImages} note={audit.mirror_enabled ? 'Awaiting prewarm/mirror queue' : 'External mirroring disabled'} tone={externalImages ? 'amber' : 'emerald'} />
     </div>
 
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-      <section className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
-        <h2 className="font-bold text-gray-900">Current result</h2>
+      <section className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-3">
+        <h2 className="font-bold text-gray-900">Ownership breakdown</h2>
         {localImages === 0 ? (
-          <p className="mt-3 text-sm text-emerald-700 bg-emerald-50 rounded-xl p-3">There are no local supplier image files to clean. Current imported product images are external URLs.</p>
+          <p className="text-sm text-emerald-700 bg-emerald-50 rounded-xl p-3">Zero unverified merchant local files are attached to dropship-linked products.</p>
         ) : (
-          <p className="mt-3 text-sm text-amber-800 bg-amber-50 rounded-xl p-3">{localImages.toLocaleString()} local image references require review before any cleanup can be enabled.</p>
+          <p className="text-sm text-amber-800 bg-amber-50 rounded-xl p-3">{localImages.toLocaleString()} custom local image references on imported products (kept protected from supplier cleanup).</p>
         )}
-        {unlinkedImages > 0 && <p className="mt-3 text-sm text-gray-500">{unlinkedImages.toLocaleString()} product image references belong to non-dropshipping products and are excluded from cleanup.</p>}
+        {unlinkedImages > 0 && <p className="text-sm text-gray-500">{unlinkedImages.toLocaleString()} product image references belong to non-dropshipping products and are excluded from supplier cleanup.</p>}
       </section>
 
       <section className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
-        <h2 className="font-bold text-gray-900">Standard cleanup process</h2>
+        <h2 className="font-bold text-gray-900">Standard cleanup lifecycle</h2>
         <ol className="mt-3 space-y-3 text-sm text-gray-600">
-          <li><strong className="text-gray-900">1. Audit:</strong> identify the product, supplier, image owner, and source type.</li>
-          <li><strong className="text-gray-900">2. Review:</strong> confirm the product is no longer linked or the image is no longer used.</li>
-          <li><strong className="text-gray-900">3. Remove:</strong> delete only verified integration-owned local files, never merchant uploads.</li>
-          <li><strong className="text-gray-900">4. Verify:</strong> reload product pages and confirm no broken image references remain.</li>
+          <li><strong className="text-gray-900">1. Compact Mirror:</strong> external URLs mirror once as &lt;=1280px SHA-256 WebP masters.</li>
+          <li><strong className="text-gray-900">2. Ref-Safe Release:</strong> product deletion unlinks local files and WebP variants only when zero references remain.</li>
+          <li><strong className="text-gray-900">3. Orphan Sweep:</strong> unused WebP cache variants move to private 30-day recovery trash.</li>
+          <li><strong className="text-gray-900">4. Lean Backups:</strong> daily archives back up source masters cleanly without duplicating rebuildable cache.</li>
         </ol>
       </section>
     </div>

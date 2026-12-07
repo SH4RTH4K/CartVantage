@@ -15,6 +15,7 @@ use App\Models\ProductVariant;
 use App\Models\SupplierAudit;
 use App\Services\CategoryHierarchyService;
 use App\Services\InventoryStockService;
+use App\Services\MediaLifecycleService;
 use App\Services\ProductCatalogService;
 use App\Services\ProductPricingService;
 use App\Services\SitemapService;
@@ -311,7 +312,13 @@ class ProductController extends Controller
 
     public function destroy(Request $request, Product $product)
     {
+        $paths = $product->images()->pluck('path')
+            ->merge($product->variants()->pluck('image_path'))
+            ->filter()
+            ->all();
+        $productId = $product->id;
         $product->delete();
+        app(MediaLifecycleService::class)->releaseMany($paths, ['product_ids' => [$productId]]);
 
         return redirect(ProductCatalogService::returnUrl($request->input('return_to')))->with('status', 'Product deleted.');
     }
@@ -363,7 +370,12 @@ class ProductController extends Controller
         }
 
         abort_unless($data['bulk_action'] === 'delete', 422);
+        $paths = ProductImage::query()->whereIn('product_id', $ids)->pluck('path')
+            ->merge(ProductVariant::query()->whereIn('product_id', $ids)->pluck('image_path'))
+            ->filter()
+            ->all();
         Product::whereIn('id', $ids)->delete();
+        app(MediaLifecycleService::class)->releaseMany($paths, ['product_ids' => $ids]);
         app(SitemapService::class)->invalidate();
         app(StorefrontPageCache::class)->invalidate();
 
@@ -374,8 +386,10 @@ class ProductController extends Controller
     {
         abort_unless($image->product_id === $product->id, 404);
         $wasPrimary = $image->is_primary;
-        $this->deletePublicUpload($image->path);
+        $path = $image->path;
+        $imageId = $image->id;
         $image->delete();
+        app(MediaLifecycleService::class)->release($path, ['product_image_ids' => [$imageId]]);
 
         if ($wasPrimary) {
             $product->images()->orderBy('position')->first()?->update(['is_primary' => true]);

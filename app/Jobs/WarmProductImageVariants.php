@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\ProductImage;
+use App\Services\Dropshipping\SupplierImageMirrorService;
 use App\Services\StorefrontImageService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -19,19 +20,28 @@ class WarmProductImageVariants implements ShouldQueue
 
     public function __construct(public readonly int $productImageId) {}
 
-    public function handle(StorefrontImageService $images): void
+    public function handle(StorefrontImageService $images, SupplierImageMirrorService $mirror): void
     {
         $image = ProductImage::find($this->productImageId);
         if ($image === null || trim((string) $image->path) === '') {
             return;
         }
 
-        foreach ([320, 960] as $width) {
+        if (! $images->hasSufficientDiskSpace()) {
+            return;
+        }
+
+        try {
+            $mirror->mirror($image);
+        } catch (\Throwable) {
+            // Keep original supplier URL if mirroring fails temporarily.
+        }
+
+        foreach ($images->widthsForKind('product') as $width) {
             try {
                 $images->optimized((string) $image->path, $width);
             } catch (\Throwable) {
-                // Supplier URLs can be temporarily unavailable. The storefront
-                // endpoint will retain its existing fallback behavior.
+                // Storefront fallback will serve the direct/fallback URL safely.
             }
         }
     }

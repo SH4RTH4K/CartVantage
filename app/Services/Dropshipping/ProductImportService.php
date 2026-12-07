@@ -20,6 +20,7 @@ class ProductImportService
         private readonly SupplierDescriptionFormatter $descriptionFormatter,
         private readonly SupplierAssociationService $associations,
         private readonly SupplierProductImageResolver $imageResolver,
+        private readonly SupplierImageMirrorService $imageMirror,
     ) {}
 
     public function import(DropshipSupplierProduct $supplierProduct): ProductImportResult
@@ -157,10 +158,33 @@ class ProductImportService
 
         $images = $this->imageResolver->resolve($payload);
         foreach ($images as $position => $image) {
-            ProductImage::query()->firstOrCreate(
-                ['product_id' => $product->getKey(), 'path' => $image],
-                ['alt' => $product->name, 'is_primary' => $position === 0, 'position' => $position],
-            );
+            $existingLocal = $this->imageMirror->findExistingLocalPathForUrl($image);
+            $sourceHash = hash('sha256', trim($image));
+            $alreadyExists = ProductImage::query()
+                ->where('product_id', $product->getKey())
+                ->where(function ($query) use ($image, $existingLocal, $sourceHash): void {
+                    $query->where('path', $image)
+                        ->orWhere('source_url', $image)
+                        ->orWhere('source_hash', $sourceHash);
+                    if ($existingLocal !== null) {
+                        $query->orWhere('path', $existingLocal);
+                    }
+                })
+                ->exists();
+
+            if ($alreadyExists) {
+                continue;
+            }
+
+            ProductImage::query()->create([
+                'product_id' => $product->getKey(),
+                'path' => $existingLocal ?: $image,
+                'source_url' => (str_starts_with($image, 'http://') || str_starts_with($image, 'https://')) ? $image : null,
+                'source_hash' => (str_starts_with($image, 'http://') || str_starts_with($image, 'https://')) ? $sourceHash : null,
+                'alt' => $product->name,
+                'is_primary' => $position === 0 && ! $product->images()->where('is_primary', true)->exists(),
+                'position' => $position,
+            ]);
         }
     }
 }

@@ -1,5 +1,5 @@
 import AdminLayout from '@/Layouts/AdminLayout';
-import { Head, router } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import { useEffect, useRef, useState } from 'react';
 
 const checks = [
@@ -126,19 +126,34 @@ export default function SystemHealth({ health = {}, migrations = {}, databaseCac
           <p className="text-xs text-slate-400">Retention: {backupRetentionDays} days</p>
         </div>
 
+        {health?.disk?.low_space_warning && (
+          <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <span>
+              <strong>Low free disk space:</strong> {health.disk.free_formatted} available (recommended minimum {health.disk.minimum_free_formatted}). Clear expired recovery trash or old backups before generating new archives.
+            </span>
+            <Link href="/admin/system/optimized-images" className="shrink-0 font-semibold underline">Manage Optimized Images →</Link>
+          </div>
+        )}
+
         <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {checks.map(([key, label, description]) => {
             const item = health[key] || { ok: false, message: 'Unavailable' };
             return (
               <div key={key} className="flex items-start gap-3 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
                 <StatusIcon ok={item.ok} />
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <h3 className="font-semibold text-slate-900">{label}</h3>
                   <p className="mt-1 break-words text-sm text-slate-500">{item.message}</p>
                   <p className="mt-1 text-[11px] text-slate-400">{description}</p>
                   {key === 'disk' && item.breakdown?.length > 0 && (
                     <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-500">
-                      {item.breakdown.map(folder => <span key={folder.path}>{folder.label}: {folder.formatted}</span>)}
+                      {item.breakdown.map(folder => <span key={folder.path}>{folder.label}: {folder.formatted} ({Number(folder.files || 0).toLocaleString()} files)</span>)}
+                    </div>
+                  )}
+                  {key === 'disk' && (
+                    <div className="mt-2 flex flex-wrap gap-3 text-[11px] font-semibold text-orange-600">
+                      <Link href="/admin/system/optimized-images" className="hover:underline">Optimized Cache Cleanup</Link>
+                      <Link href="/admin/system/recovery-trash" className="hover:underline">Recovery Trash</Link>
                     </div>
                   )}
                 </div>

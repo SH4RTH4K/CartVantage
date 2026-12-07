@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Banner;
 use App\Models\Category;
 use App\Models\ProductImage;
+use App\Services\MediaLifecycleService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -150,14 +151,10 @@ class MediaController extends Controller
             return back()->withErrors(['image' => 'This media image is being used by a banner. Replace or delete the banner first.']);
         }
 
-        // Delete the file from storage if it's a local path
-        if (! str_starts_with((string) $image->path, 'http')) {
-            $fullPath = public_path($image->path);
-            if (is_file($fullPath)) {
-                unlink($fullPath);
-            }
-        }
+        $path = $image->path;
+        $imageId = $image->id;
         $image->delete();
+        app(MediaLifecycleService::class)->release($path, ['product_image_ids' => [$imageId]]);
 
         return back()->with('status', 'Image deleted.');
     }

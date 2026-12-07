@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Services\StorefrontImageService;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Str;
@@ -81,6 +82,20 @@ class PublicUploader
         $filename = Str::uuid()->toString() . '.' . $ext;
         $dest = $dir . DIRECTORY_SEPARATOR . $filename;
 
+        if (! $isBranding && ! str_starts_with($folder, 'contact')) {
+            $raw = @file_get_contents($file->getRealPath());
+            if (is_string($raw) && $raw !== '') {
+                [$normalizedBytes, $normalizedExt] = self::normalizeOversizedUpload($raw, $ext);
+                if ($normalizedBytes !== $raw || $normalizedExt !== $ext) {
+                    $filename = Str::uuid()->toString() . '.' . $normalizedExt;
+                    $dest = $dir . DIRECTORY_SEPARATOR . $filename;
+                    if (@file_put_contents($dest, $normalizedBytes) !== false) {
+                        return 'uploads/' . $folder . '/' . $filename;
+                    }
+                }
+            }
+        }
+
         try {
             $file->move($dir, $filename);
         } catch (\Throwable $e) {
@@ -126,6 +141,10 @@ class PublicUploader
             throw ValidationException::withMessages([
                 $inputKey ?: 'file' => 'File type .' . $ext . ' is not allowed. Allowed: jpg, jpeg, png, gif, webp, avif.',
             ]);
+        }
+
+        if (! $isBranding && ! str_starts_with($folder, 'contact')) {
+            [$binary, $ext] = self::normalizeOversizedUpload($binary, $ext);
         }
 
         $filename = Str::uuid()->toString() . '.' . $ext;
@@ -355,6 +374,40 @@ class PublicUploader
         if (is_file($full)) {
             @unlink($full);
         }
+    }
+
+    /**
+     * Compress and cap oversized non-branding raster uploads (>200 KB or >1920px) into compact WebP
+     * while preserving small uploads, contact attachments, and animated GIFs untouched.
+     *
+     * @return array{0:string,1:string}
+     */
+    private static function normalizeOversizedUpload(string $binary, string $ext): array
+    {
+        if ($ext === 'gif' || ! function_exists('imagewebp')) {
+            return [$binary, $ext];
+        }
+
+        $info = @getimagesizefromstring($binary);
+        if (! $info || ($info[2] ?? null) === IMAGETYPE_GIF) {
+            return [$binary, $ext];
+        }
+
+        $maxDimension = max((int) ($info[0] ?? 0), (int) ($info[1] ?? 0));
+        if (strlen($binary) <= 200 * 1024 && $maxDimension <= 1920) {
+            return [$binary, $ext];
+        }
+
+        try {
+            $webp = app(StorefrontImageService::class)->encodeResizedWebp($binary, 1920, 86, true);
+            if ($webp !== '' && strlen($webp) < strlen($binary)) {
+                return [$webp, 'webp'];
+            }
+        } catch (\Throwable) {
+            // Keep validated original bytes if GD cannot decode edge image formats cleanly.
+        }
+
+        return [$binary, $ext];
     }
 
     private static function ensureDirectory(string $dir): void

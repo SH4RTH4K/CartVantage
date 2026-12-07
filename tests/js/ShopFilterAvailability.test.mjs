@@ -155,3 +155,82 @@ test('StorefrontLayout exposes ResizeObserver --storefront-sticky-h and category
   assert.doesNotMatch(shopSrc, /text-gray-600[^>]*font-bold text-\[#c83e0b\]/);
   assert.match(consentBlade, /right:\s*92px/);
 });
+
+test('Shop.jsx hides Categories on leaf category pages without search and scopes to direct Subcategories on parent categories', async () => {
+  const code = await compileShopComponent();
+  const baseContext = (urlPath, activeCategory) => vm.createContext({
+    React,
+    Fragment,
+    useEffect,
+    useRef,
+    useState,
+    URLSearchParams,
+    FormData: class { forEach() {} },
+    window: { location: { pathname: urlPath, search: '' }, addEventListener() {}, removeEventListener() {} },
+    Head: () => null,
+    Link: ({ href, children, ...props }) => React.createElement('a', { href, ...props }, children),
+    router: { get() {} },
+    usePage: () => ({ url: urlPath }),
+    StorefrontLayout: ({ children }) => React.createElement('div', null, children),
+    ProductCard: ({ product }) => React.createElement('div', null, product.name),
+    CategoryLink: ({ href, children, ...props }) => React.createElement('a', { href, ...props }, children),
+    CategoryTrail: () => null,
+  });
+
+  const filterCategories = [
+    {
+      id: 1,
+      name: "Men's Fashion",
+      slug: 'mens-fashion',
+      products_count: 66,
+      children: [
+        { id: 5, name: 'Katua', slug: 'katua', products_count: 19, children: [] },
+        { id: 6, name: 'Punjabi', slug: 'punjabi', products_count: 47, children: [] },
+        { id: 7, name: 'Empty Sub', slug: 'empty-sub', products_count: 0, children: [] },
+      ],
+    },
+    { id: 2, name: "Women's Fashion", slug: 'womens-fashion', products_count: 10, children: [] },
+  ];
+
+  // 1) Leaf category (/category/katua) without q -> hides Categories/Subcategories block completely
+  const leafCtx = baseContext('/category/katua', { id: 5, name: 'Katua', slug: 'katua' });
+  vm.runInContext(`${code}\nglobalThis.Component = ShopPage;`, leafCtx);
+  let leafRenderer;
+  await act(async () => {
+    leafRenderer = create(React.createElement(leafCtx.Component, {
+      products: { data: [], total: 19, next_page_url: null },
+      activeCategory: { id: 5, name: 'Katua', slug: 'katua' },
+      categoryPath: [{ id: 1, name: "Men's Fashion", slug: 'mens-fashion' }, { id: 5, name: 'Katua', slug: 'katua' }],
+      filterCategories,
+      allProductsCount: 76,
+      app: { settings: { storefront_template: 'template-2' } },
+      seo: {},
+    }));
+  });
+  const leafSidebarText = collectText(leafRenderer.root.findByType('aside')).trim();
+  assert.doesNotMatch(leafSidebarText, /Categories|Subcategories|Women's Fashion/);
+  assert.match(leafSidebarText, /^Filters\s+Price Range/);
+  await act(async () => leafRenderer.unmount());
+
+  // 2) Parent category (/category/mens-fashion) without q -> shows direct non-empty subcategories only
+  const parentCtx = baseContext('/category/mens-fashion', { id: 1, name: "Men's Fashion", slug: 'mens-fashion' });
+  vm.runInContext(`${code}\nglobalThis.Component = ShopPage;`, parentCtx);
+  let parentRenderer;
+  await act(async () => {
+    parentRenderer = create(React.createElement(parentCtx.Component, {
+      products: { data: [], total: 66, next_page_url: null },
+      activeCategory: { id: 1, name: "Men's Fashion", slug: 'mens-fashion' },
+      categoryPath: [{ id: 1, name: "Men's Fashion", slug: 'mens-fashion' }],
+      filterCategories,
+      allProductsCount: 76,
+      app: { settings: { storefront_template: 'template-2' } },
+      seo: {},
+    }));
+  });
+  const parentSidebarText = collectText(parentRenderer.root.findByType('aside')).trim();
+  assert.match(parentSidebarText, /Subcategories/);
+  assert.match(parentSidebarText, /Katua/);
+  assert.match(parentSidebarText, /Punjabi/);
+  assert.doesNotMatch(parentSidebarText, /Empty Sub|Women's Fashion/);
+  await act(async () => parentRenderer.unmount());
+});

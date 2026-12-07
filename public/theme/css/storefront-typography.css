@@ -42,11 +42,11 @@
 .storefront-theme-root .storefront-product-page h2,
 .storefront-theme-root .storefront-product-page h3 {
   font-family: var(--theme-section-font, inherit) !important;
-  color: var(--theme-section-color, inherit) !important;
-  font-size: var(--theme-section-size, inherit) !important;
-  font-weight: var(--theme-section-weight, inherit) !important;
-  font-style: var(--theme-section-style, normal) !important;
-  text-transform: var(--theme-section-transform, none) !important;
+  color: var(--theme-section-color, inherit);
+  font-size: clamp(17px, 2.2vw, var(--theme-section-size, 28px));
+  font-weight: var(--theme-section-weight, inherit);
+  font-style: var(--theme-section-style, normal);
+  text-transform: var(--theme-section-transform, none);
 }
 
 .storefront-theme-root .storefront-product-card,
@@ -66,17 +66,23 @@
   display: inline !important;
 }
 
-.storefront-theme-root .storefront-main-area button,
-.storefront-theme-root .storefront-main-area [type="submit"],
 .storefront-theme-root .storefront-main-area .storefront-product-button,
+.storefront-theme-root .storefront-main-area .storefront-cta-btn,
+.storefront-theme-root .storefront-main-area .template-1-primary-button,
+.storefront-theme-root .storefront-main-area .template-1-dark-button,
 .storefront-theme-root .template-1-footer button,
 .storefront-theme-root .template-1-footer [type="submit"] {
   font-family: var(--theme-button-font, inherit) !important;
-  color: var(--theme-button-color, inherit) !important;
-  font-size: var(--theme-button-size, inherit) !important;
-  font-weight: var(--theme-button-weight, inherit) !important;
-  font-style: var(--theme-button-style, normal) !important;
-  text-transform: var(--theme-button-transform, none) !important;
+  color: var(--theme-button-color, inherit);
+  font-size: var(--theme-button-size, inherit);
+  font-weight: var(--theme-button-weight, inherit);
+  font-style: var(--theme-button-style, normal);
+  text-transform: var(--theme-button-transform, none);
+}
+
+.storefront-theme-root .storefront-main-area button,
+.storefront-theme-root .storefront-main-area [type="submit"] {
+  font-family: var(--theme-button-font, inherit);
 }
 
 .storefront-theme-root .template-1-hero-content a,

@@ -16,6 +16,7 @@ class TemplateConfig
     public const FONTS = [
         'CozaPoppins, Arial, sans-serif',
         'CozaPlayfair, Georgia, serif',
+        'InterTight, ui-sans-serif, system-ui, sans-serif',
         'Mulish, ui-sans-serif, system-ui, sans-serif',
         'Outfit, Mulish, ui-sans-serif, system-ui, sans-serif',
         'Arial, sans-serif',
@@ -45,13 +46,13 @@ class TemplateConfig
             'footer'  => ['font' => 'CozaPoppins, Arial, sans-serif', 'color' => '#b2b2b2', 'size' => '13px', 'weight' => '400', 'style' => 'normal', 'transform' => 'none'],
         ],
         'template-2' => [
-            'body'    => ['font' => 'CozaPoppins, Arial, sans-serif', 'color' => '#666666', 'size' => '14px', 'weight' => '400', 'style' => 'normal', 'transform' => 'none'],
-            'header'  => ['font' => 'CozaPoppins, Arial, sans-serif', 'color' => '#333333', 'size' => '14px', 'weight' => '700', 'style' => 'normal', 'transform' => 'none'],
-            'hero'    => ['font' => 'CozaPoppins, Arial, sans-serif', 'color' => '#333333', 'size' => '16px', 'weight' => '400', 'style' => 'normal', 'transform' => 'none'],
-            'section' => ['font' => 'CozaPoppins, Arial, sans-serif', 'color' => '#222222', 'size' => '30px', 'weight' => '700', 'style' => 'normal', 'transform' => 'none'],
-            'product' => ['font' => 'CozaPoppins, Arial, sans-serif', 'color' => '#333333', 'size' => '14px', 'weight' => '400', 'style' => 'normal', 'transform' => 'none'],
-            'button'  => ['font' => 'CozaPoppins, Arial, sans-serif', 'color' => '#ffffff', 'size' => '14px', 'weight' => '700', 'style' => 'normal', 'transform' => 'uppercase'],
-            'footer'  => ['font' => 'CozaPoppins, Arial, sans-serif', 'color' => '#b2b2b2', 'size' => '13px', 'weight' => '400', 'style' => 'normal', 'transform' => 'none'],
+            'body'    => ['font' => 'Mulish, ui-sans-serif, system-ui, sans-serif', 'color' => '#334155', 'size' => '14px', 'weight' => '400', 'style' => 'normal', 'transform' => 'none'],
+            'header'  => ['font' => 'Outfit, Mulish, ui-sans-serif, system-ui, sans-serif', 'color' => '#0f172a', 'size' => '14px', 'weight' => '700', 'style' => 'normal', 'transform' => 'none'],
+            'hero'    => ['font' => 'Outfit, Mulish, ui-sans-serif, system-ui, sans-serif', 'color' => '#ffffff', 'size' => '36px', 'weight' => '800', 'style' => 'normal', 'transform' => 'none'],
+            'section' => ['font' => 'Outfit, Mulish, ui-sans-serif, system-ui, sans-serif', 'color' => '#0f172a', 'size' => '24px', 'weight' => '800', 'style' => 'normal', 'transform' => 'none'],
+            'product' => ['font' => 'Mulish, ui-sans-serif, system-ui, sans-serif', 'color' => '#0f172a', 'size' => '14px', 'weight' => '600', 'style' => 'normal', 'transform' => 'none'],
+            'button'  => ['font' => 'Outfit, Mulish, ui-sans-serif, system-ui, sans-serif', 'color' => '#ffffff', 'size' => '13px', 'weight' => '700', 'style' => 'normal', 'transform' => 'none'],
+            'footer'  => ['font' => 'Mulish, ui-sans-serif, system-ui, sans-serif', 'color' => '#475569', 'size' => '13px', 'weight' => '400', 'style' => 'normal', 'transform' => 'none'],
         ],
     ];
 
@@ -157,7 +158,7 @@ class TemplateConfig
 
     public static function sanitizeFooterConfig(mixed $value): string
     {
-        if ($value === null || trim((string) $value) === '') {
+        if ($value === null || (! is_array($value) && trim((string) $value) === '')) {
             return '';
         }
 
@@ -194,6 +195,27 @@ class TemplateConfig
             }
         }
 
+        foreach (['services', 'stats'] as $listKey) {
+            if (! isset($decoded[$listKey]) || ! is_array($decoded[$listKey])) {
+                continue;
+            }
+            foreach ($decoded[$listKey] as $index => $item) {
+                if (! is_array($item)) {
+                    continue;
+                }
+                $decoded[$listKey][$index] = [
+                    'title' => strip_tags(trim((string) ($item['title'] ?? ''))),
+                    'text'  => strip_tags(trim((string) ($item['text'] ?? ''))),
+                ];
+            }
+        }
+
+        if (isset($decoded['payment_labels']) && is_array($decoded['payment_labels'])) {
+            foreach ($decoded['payment_labels'] as $labelKey => $labelVal) {
+                $decoded['payment_labels'][$labelKey] = strip_tags(trim((string) $labelVal));
+            }
+        }
+
         foreach (['contact_title', 'contact_empty_text', 'stats_title', 'newsletter_title', 'newsletter_text', 'newsletter_placeholder', 'newsletter_button'] as $textKey) {
             if (array_key_exists($textKey, $decoded)) {
                 $decoded[$textKey] = strip_tags(trim((string) $decoded[$textKey]));
@@ -207,12 +229,12 @@ class TemplateConfig
     public static function coverageMatrix(): array
     {
         return [
-            ['surface' => 'Header, Navbar & Footer (`StorefrontLayout`)', 'level' => 'Full', 'notes' => 'Dedicated layout, navigation mode, newsletter/footer builder & typography CSS variables per template.'],
-            ['surface' => 'Homepage (`Home`)', 'level' => 'Full', 'notes' => 'Dedicated hero, category grids, product overview tabs (initial max 12 / batch up to 48) & Category Product Sections.'],
-            ['surface' => 'Shop Catalog (`Shop`)', 'level' => 'Full', 'notes' => 'Template-specific grid columns, pagination (`products_per_page`), filters & styling.'],
+            ['surface' => 'Header, Navbar & Footer (`StorefrontLayout`)', 'level' => 'Full', 'notes' => 'Dedicated layout, navigation mode, newsletter/footer builder, dynamic search placeholder & typography CSS variables per template.'],
+            ['surface' => 'Homepage (`Home`)', 'level' => 'Full', 'notes' => 'Dedicated hero + side promo, Features trust bar, middle banners, category carousel, Flash Sale & configurable Category Product Sections.'],
+            ['surface' => 'Shop Catalog (`Shop`)', 'level' => 'Full', 'notes' => 'Template-specific grid columns, pagination (`products_per_page` & `?per_page=`), filter chips, mobile filter drawer, free shipping & availability filters.'],
             ['surface' => 'Product Detail (`Product`), Cart, Contact, About, Custom Pages', 'level' => 'Full', 'notes' => 'Dedicated Template 1 & Template 2 layouts, typography tokens & CTA parity.'],
-            ['surface' => 'Blog, Track Order & Wishlist', 'level' => 'Partial', 'notes' => 'Styled via shared layout + Template 1 CSS bridge (`template-1-storefront.css`), using unified page markup.'],
-            ['surface' => 'Checkout, Order Confirmation, Account & Auth', 'level' => 'Shared', 'notes' => 'Uses active header/footer + typography variables with unified conversion-focused form layout across both templates.'],
+            ['surface' => 'Blog, Track Order & Wishlist', 'level' => 'Full', 'notes' => 'Styled via active theme tokens with responsive mobile grids, inline confirmations & SPA navigation.'],
+            ['surface' => 'Checkout, Order Confirmation, Account & Auth', 'level' => 'Shared', 'notes' => 'Unified conversion-focused checkout and customer account tabs free of duplicate headers or overlapping mobile bars.'],
         ];
     }
 }

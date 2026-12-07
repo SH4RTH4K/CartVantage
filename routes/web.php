@@ -50,6 +50,7 @@ use App\Http\Controllers\HomeController;
 use App\Http\Controllers\LandingPageController;
 use App\Http\Controllers\LegacyStorefrontUrlController;
 use App\Http\Controllers\MerchantFeedController;
+use App\Http\Controllers\NewsletterController;
 use App\Http\Controllers\PageController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\QuickOrderController;
@@ -89,6 +90,7 @@ Route::permanentRedirect('/home-03', '/')->name('home.three');
 Route::get('/about', [PageController::class, 'about'])->name('about');
 Route::get('/blog', [ShoppingGuideController::class, 'index'])->name('blog');
 Route::get('/blog/{slug}', [ShoppingGuideController::class, 'show'])->name('blog.detail');
+Route::post('/newsletter/subscribe', [NewsletterController::class, 'store'])->middleware('throttle:20,1')->name('newsletter.subscribe');
 Route::post('/product/{product}/reviews', [ReviewController::class, 'store'])
     ->middleware('auth')
     ->name('product.reviews.store');
@@ -103,6 +105,7 @@ Route::post('/cart/remove-many', [CartController::class, 'removeMany'])->middlew
 Route::get('/checkout', [CheckoutController::class, 'show'])->name('checkout.show');
 Route::post('/checkout', [CheckoutController::class, 'store'])->middleware('throttle:60,1')->name('checkout.store');
 Route::post('/quick-order', [QuickOrderController::class, 'store'])->middleware('throttle:60,1')->name('quick-order.store');
+Route::post('/quick-order/coupon', [QuickOrderController::class, 'validateCoupon'])->middleware('throttle:60,1')->name('quick-order.coupon');
 Route::post('/checkout/coupon', [CheckoutController::class, 'applyCoupon'])->middleware('throttle:60,1')->name('checkout.coupon.apply');
 Route::post('/checkout/coupon/remove', [CheckoutController::class, 'removeCoupon'])->middleware('throttle:60,1')->name('checkout.coupon.remove');
 Route::get('/order/{order}', [CheckoutController::class, 'confirmation'])->name('order.confirmation');

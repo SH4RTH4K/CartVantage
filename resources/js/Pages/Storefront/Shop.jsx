@@ -16,31 +16,37 @@ function categoryHasActive(category, activeCategory) {
   );
 }
 
-function TemplateOneCategoryLinks({ categories = [], activeCategory, level = 0 }) {
+function TemplateOneCategoryLinks({ categories = [], activeCategory, level = 0, buildCategoryHref = null, hideEmpty = false }) {
   return categories.map(category => {
     const children = categoryChildren(category);
+    if (hideEmpty && Number(category.products_count || 0) <= 0 && activeCategory?.id !== category.id) {
+      return null;
+    }
 
     return (
       <Fragment key={category.id}>
         <CategoryLink
-          href={`/category/${category.slug}`}
+          href={buildCategoryHref ? buildCategoryHref(category.slug) : `/category/${category.slug}`}
           className={activeCategory?.id === category.id ? 'is-active' : ''}
           style={level > 0 ? { paddingLeft: `${14 + level * 14}px` } : undefined}
         >
           <span>{category.name}</span>
           <span>{category.products_count}</span>
         </CategoryLink>
-        {children.length > 0 && <TemplateOneCategoryLinks categories={children} activeCategory={activeCategory} level={level + 1} />}
+        {children.length > 0 && <TemplateOneCategoryLinks categories={children} activeCategory={activeCategory} level={level + 1} buildCategoryHref={buildCategoryHref} hideEmpty={hideEmpty} />}
       </Fragment>
     );
   });
 }
 
-function TemplateTwoCategoryLinks({ categories = [], activeCategory, level = 0 }) {
+function TemplateTwoCategoryLinks({ categories = [], activeCategory, level = 0, buildCategoryHref = null, hideEmpty = false }) {
   return categories.map(category => {
     const children = categoryChildren(category);
     const exactActive = activeCategory?.id === category.id;
     const branchActive = categoryHasActive(category, activeCategory);
+    if (hideEmpty && Number(category.products_count || 0) <= 0 && !exactActive && !branchActive) {
+      return null;
+    }
     const linkClass = exactActive
       ? 'text-[#f15a24] font-bold'
       : branchActive
@@ -51,7 +57,7 @@ function TemplateTwoCategoryLinks({ categories = [], activeCategory, level = 0 }
       <Fragment key={category.id}>
         <li>
           <CategoryLink
-            href={`/category/${category.slug}`}
+            href={buildCategoryHref ? buildCategoryHref(category.slug) : `/category/${category.slug}`}
             className={`flex items-center justify-between group ${linkClass}`}
             style={level > 0 ? { paddingLeft: `${level * 14}px` } : undefined}
           >
@@ -61,7 +67,7 @@ function TemplateTwoCategoryLinks({ categories = [], activeCategory, level = 0 }
             </span>
           </CategoryLink>
         </li>
-        {children.length > 0 && <TemplateTwoCategoryLinks categories={children} activeCategory={activeCategory} level={level + 1} />}
+        {children.length > 0 && <TemplateTwoCategoryLinks categories={children} activeCategory={activeCategory} level={level + 1} buildCategoryHref={buildCategoryHref} hideEmpty={hideEmpty} />}
       </Fragment>
     );
   });
@@ -102,7 +108,7 @@ export default function ShopPage({
   const maxVal = urlParams.get('max') || '';
   const activeBrand = urlParams.get('brand') || '';
   const isFlashView = urlParams.get('flash') === '1';
-  const onSale = urlParams.get('on_sale') === '1' || isFlashView;
+  const onSale = urlParams.get('on_sale') === '1';
   const inStock = urlParams.get('in_stock') === '1';
   const outOfStock = urlParams.get('out_of_stock') === '1';
   const isFreeShipping = Boolean(freeShipping || urlParams.get('free_shipping') === '1');
@@ -254,24 +260,50 @@ export default function ShopPage({
   };
 
   const activeFilterChips = [];
+  if (q) activeFilterChips.push({ key: 'q', label: `Search: ${q}`, href: removeFilterUrl(urlParams.has('search') && !urlParams.has('q') ? 'search' : 'q') });
   if (minVal) activeFilterChips.push({ key: 'min', label: `Min: ৳${minVal}`, href: removeFilterUrl('min') });
   if (maxVal) activeFilterChips.push({ key: 'max', label: `Max: ৳${maxVal}`, href: removeFilterUrl('max') });
   if (activeBrand) activeFilterChips.push({ key: 'brand', label: `Brand: ${activeBrand}`, href: removeFilterUrl('brand') });
   if (urlParams.get('min_rating')) activeFilterChips.push({ key: 'min_rating', label: `${urlParams.get('min_rating')}★ & Up`, href: removeFilterUrl('min_rating') });
-  if (urlParams.get('on_sale') === '1') activeFilterChips.push({ key: 'on_sale', label: 'On Sale', href: removeFilterUrl('on_sale') });
+  if (onSale) activeFilterChips.push({ key: 'on_sale', label: 'On Sale', href: removeFilterUrl('on_sale') });
   if (inStock) activeFilterChips.push({ key: 'in_stock', label: 'Available to order', href: removeFilterUrl('in_stock') });
   if (outOfStock) activeFilterChips.push({ key: 'out_of_stock', label: 'Out of Stock', href: removeFilterUrl('out_of_stock') });
   if (isFreeShipping) activeFilterChips.push({ key: 'free_shipping', label: 'Free Shipping', href: removeFilterUrl('free_shipping') });
   if (isFlashView) activeFilterChips.push({ key: 'flash', label: 'Flash Sale', href: removeFilterUrl('flash') });
-  (variantFilters || []).forEach(group => {
-    activeVariantValues(group.type).forEach(value => {
-      activeFilterChips.push({
-        key: `variant-${group.type}-${value}`,
-        label: `${group.type}: ${value}`,
-        href: removeFilterUrl(`variants[${group.type}][]`, value),
-      });
+  const seenVariantChips = new Set();
+  for (const [key, value] of urlParams.entries()) {
+    const match = key.match(/^variants\[(.+)\]\[.*\]$/);
+    if (!match || !value) continue;
+    const type = match[1];
+    const chipId = `${type.toLowerCase()}::${value.toLowerCase()}`;
+    if (seenVariantChips.has(chipId)) continue;
+    seenVariantChips.add(chipId);
+    activeFilterChips.push({
+      key: `variant-${chipId}`,
+      label: `${type}: ${value}`,
+      href: removeFilterUrl(key, value),
     });
-  });
+  }
+
+  const clearFiltersUrl = (() => {
+    const keepParams = new URLSearchParams();
+    if (q) keepParams.set('q', q);
+    if (isFeaturedView) keepParams.set('featured', '1');
+    if (isNewView) keepParams.set('new', '1');
+    if (isBestView) keepParams.set('best', '1');
+    if (sort && !['relevance', 'popular'].includes(sort)) keepParams.set('sort', sort);
+    if (urlParams.get('per_page')) keepParams.set('per_page', urlParams.get('per_page'));
+    const qs = keepParams.toString();
+    return qs ? `${formAction}?${qs}` : formAction;
+  })();
+
+  const buildCategoryHref = (slug) => {
+    const targetPath = slug ? `/category/${slug}` : '/shop';
+    const nextParams = new URLSearchParams(urlQueryString);
+    nextParams.delete('page');
+    const qs = nextParams.toString();
+    return qs ? `${targetPath}?${qs}` : targetPath;
+  };
 
   const handleFilterSubmit = (e) => {
     e.preventDefault();
@@ -329,7 +361,7 @@ export default function ShopPage({
                 Filter
                 {hasActiveFilters && <span className="template-1-filter-count">{activeFilterCount}</span>}
               </button>
-              {hasActiveFilters && <Link href={formAction} className="template-1-clear-filters">Clear filters</Link>}
+              {hasActiveFilters && <Link href={clearFiltersUrl} className="template-1-clear-filters">Clear filters</Link>}
             </div>
             <div className="template-1-shop-nav-row">
               <div className="template-1-filter-row" role="tablist" aria-label="Shop categories">
@@ -338,18 +370,33 @@ export default function ShopPage({
                 <Link href="/shop?new=1" className={isNewView ? 'is-active' : ''}>New Arrivals</Link>
                 <Link href="/shop?best=1" className={isBestView ? 'is-active' : ''}>Best Sellers</Link>
               </div>
-              <label className="template-1-shop-sort">
-                <span>Order by</span>
-                <select value={sort || (q ? 'relevance' : 'popular')} onChange={handleSortChange} aria-label="Order products">
-                  {q && <option value="relevance">Best Match</option>}
-                  <option value="popular">Popular</option>
-                  <option value="newest">Newest First</option>
-                  <option value="price_low">Price: Low to High</option>
-                  <option value="price_high">Price: High to Low</option>
-                  <option value="rating">Top Rated</option>
-                  <option value="name">Name: A–Z</option>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="template-1-shop-sort">
+                  <span>Order by</span>
+                  <select value={sort || (q ? 'relevance' : 'popular')} onChange={handleSortChange} aria-label="Order products">
+                    {q && <option value="relevance">Best Match</option>}
+                    <option value="popular">Popular</option>
+                    <option value="newest">Newest First</option>
+                    <option value="price_low">Price: Low to High</option>
+                    <option value="price_high">Price: High to Low</option>
+                    <option value="discount">Biggest Discount</option>
+                    <option value="rating">Top Rated</option>
+                    <option value="name">Name: A–Z</option>
+                  </select>
+                </label>
+                <select
+                  aria-label="Products per page"
+                  value={[12, 24, 36, 48].includes(activePerPage) ? String(activePerPage) : ''}
+                  onChange={handlePerPageChange}
+                  className="border border-gray-200 rounded-md text-xs px-2.5 py-2 bg-white text-gray-700"
+                >
+                  <option value="">Default / page</option>
+                  <option value="12">12 / page</option>
+                  <option value="24">24 / page</option>
+                  <option value="36">36 / page</option>
+                  <option value="48">48 / page</option>
                 </select>
-              </label>
+              </div>
             </div>
           </div>
 
@@ -361,25 +408,25 @@ export default function ShopPage({
                 onClick={() => setIsFilterOpen(false)}
                 aria-label="Close filters"
               />
-              <form onSubmit={handleFilterSubmit} className="template-1-filter-panel template-1-filter-drawer" role="dialog" aria-modal="true" aria-label="Product filters">
+              <form key={urlQueryString || 't1-clean'} onSubmit={handleFilterSubmit} className="template-1-filter-panel template-1-filter-drawer" role="dialog" aria-modal="true" aria-label="Product filters">
                 <div className="template-1-filter-drawer-header">
                   <h2>Filters</h2>
                   <button type="button" onClick={() => setIsFilterOpen(false)} aria-label="Close filters">
                     <svg aria-hidden="true" width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 6l12 12M18 6 6 18" /></svg>
                   </button>
                 </div>
-              {minRating && <input type="hidden" name="min_rating" value={minRating} />}
+              {selectedMinRating && <input type="hidden" name="min_rating" value={selectedMinRating} />}
               {q && <input type="hidden" name="q" value={q} />}
               {collectionHiddenInputs}
 
               <div className="template-1-filter-categories">
                 <h3>Categories</h3>
                 <div className="template-1-filter-category-list">
-                  <Link href="/shop" className={!activeCategory && !isCollectionView ? 'is-active' : ''}>
+                  <Link href={buildCategoryHref(null)} className={!activeCategory && !isCollectionView ? 'is-active' : ''}>
                     <span>All Products</span>
                     <span>{allProductsCount || categories.reduce((acc, cat) => acc + cat.products_count, 0)}</span>
                   </Link>
-                  <TemplateOneCategoryLinks categories={categories} activeCategory={activeCategory} />
+                  <TemplateOneCategoryLinks categories={categories} activeCategory={activeCategory} buildCategoryHref={buildCategoryHref} hideEmpty={Boolean(q)} />
                 </div>
               </div>
 
@@ -423,6 +470,30 @@ export default function ShopPage({
                     <input type="checkbox" name="out_of_stock" value="1" defaultChecked={outOfStock} className="w-4 h-4 text-[#717fe0] border-gray-300 rounded focus:ring-[#717fe0]" />
                     <span className="text-gray-600 group-hover:text-[#717fe0]">Out of Stock</span>
                   </label>
+                  <label className="flex items-center gap-2 cursor-pointer group">
+                    <input type="checkbox" name="free_shipping" value="1" defaultChecked={isFreeShipping} className="w-4 h-4 text-[#717fe0] border-gray-300 rounded focus:ring-[#717fe0]" />
+                    <span className="text-gray-600 group-hover:text-[#717fe0]">Free Shipping</span>
+                  </label>
+                </div>
+              </div>
+
+              <div className="flex-1 min-w-[200px]">
+                <h3 className="text-sm font-bold text-gray-900 mb-3 uppercase tracking-wider">Average Rating</h3>
+                <div className="space-y-2 text-sm">
+                  {[5, 4, 3, 2, 1].map((stars) => {
+                    const isActive = Number(selectedMinRating) === stars;
+                    return (
+                      <button
+                        key={stars}
+                        type="button"
+                        onClick={() => setSelectedMinRating(isActive ? '' : String(stars))}
+                        className={`flex w-full items-center gap-2 text-left ${isActive ? 'font-bold text-[#717fe0]' : 'text-gray-600 hover:text-[#717fe0]'}`}
+                      >
+                        <span>{'★'.repeat(stars)}{'☆'.repeat(5 - stars)}</span>
+                        <span className="text-xs">&amp; Up</span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -450,11 +521,27 @@ export default function ShopPage({
               ))}
 
               <div className="template-1-filter-buttons">
-                <Link href={formAction}>Clear</Link>
+                <Link href={clearFiltersUrl}>Clear</Link>
                 <button type="submit">Apply Filter</button>
               </div>
               </form>
             </>
+          )}
+
+          {activeFilterChips.length > 0 && (
+            <div className="mb-5 flex flex-wrap items-center gap-2" aria-label="Active filters">
+              {activeFilterChips.map(chip => (
+                <Link
+                  key={chip.key}
+                  href={chip.href}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-800 transition hover:bg-indigo-100"
+                >
+                  <span>{chip.label}</span>
+                  <span aria-hidden="true" className="text-sm leading-none">&times;</span>
+                </Link>
+              ))}
+              <Link href={clearFiltersUrl} className="text-xs font-semibold text-gray-600 hover:underline px-2">Clear all</Link>
+            </div>
           )}
 
           <p className="template-1-result-count">{loadedProducts.total} products found</p>
@@ -504,7 +591,7 @@ export default function ShopPage({
             aria-label="Product filters"
             className={`fixed inset-y-0 left-0 z-[80] w-[300px] max-w-[90%] bg-white p-4 shadow-2xl transition-transform duration-300 overflow-y-auto lg:static lg:z-auto lg:w-[270px] lg:shrink-0 lg:translate-x-0 lg:overflow-visible lg:p-0 lg:shadow-none lg:bg-transparent lg:transition-none ${isFilterOpen ? 'translate-x-0 visible' : '-translate-x-full invisible lg:visible'}`}
           >
-            <form onSubmit={handleFilterSubmit} className="bg-white rounded-xl border border-gray-100 p-5 space-y-6 lg:sticky lg:top-24">
+            <form key={urlQueryString || 't2-clean'} onSubmit={handleFilterSubmit} className="bg-white rounded-xl border border-gray-100 p-5 space-y-6 lg:sticky lg:top-24">
               
               {selectedMinRating && <input type="hidden" name="min_rating" value={selectedMinRating} />}
               {q && <input type="hidden" name="q" value={q} />}
@@ -522,14 +609,14 @@ export default function ShopPage({
                 <h3 className="text-sm font-bold text-gray-900 mb-3 uppercase tracking-wider">Categories</h3>
                 <ul className="space-y-2 text-sm">
                   <li>
-                    <Link href="/shop" className={`flex items-center justify-between group ${!activeCategory && !isCollectionView ? 'text-[#f15a24] font-bold' : 'text-gray-600 hover:text-[#f15a24]'}`}>
+                    <Link href={buildCategoryHref(null)} className={`flex items-center justify-between group ${!activeCategory && !isCollectionView ? 'text-[#f15a24] font-bold' : 'text-gray-600 hover:text-[#f15a24]'}`}>
                       <span className="truncate">All Products</span>
                       <span className={`text-xs px-2 py-0.5 rounded-full ${!activeCategory && !isCollectionView ? 'bg-[#f15a24]/10 text-[#f15a24]' : 'bg-gray-100 text-gray-500 group-hover:bg-[#f15a24]/10 group-hover:text-[#f15a24]'}`}>
                         {allProductsCount || categories.reduce((acc, cat) => acc + cat.products_count, 0)}
                       </span>
                     </Link>
                   </li>
-                  <TemplateTwoCategoryLinks categories={categories} activeCategory={activeCategory} />
+                  <TemplateTwoCategoryLinks categories={categories} activeCategory={activeCategory} buildCategoryHref={buildCategoryHref} hideEmpty={Boolean(q)} />
                 </ul>
               </div>
 
@@ -682,7 +769,7 @@ export default function ShopPage({
                 <button type="submit" className="w-full rounded-full bg-[#f15a24] text-white text-sm font-bold py-3 hover:bg-[#d94a1a] transition shadow-md shadow-[#f15a24]/20">
                   Apply Filters
                 </button>
-                <Link href={formAction} className="block w-full text-center text-sm font-semibold text-gray-500 hover:text-gray-900 transition py-1">
+                <Link href={clearFiltersUrl} className="block w-full text-center text-sm font-semibold text-gray-500 hover:text-gray-900 transition py-1">
                   Reset All
                 </Link>
               </div>
@@ -691,7 +778,7 @@ export default function ShopPage({
 
           {/* ===== RESULTS ===== */}
           <div className="flex-1 min-w-0">
-            <div className="sticky top-[62px] z-30 -mx-4 mb-4 flex items-center justify-between gap-2 border-y border-slate-200/80 bg-white/95 px-4 py-2.5 backdrop-blur-md lg:hidden">
+            <div className="sticky top-16 z-30 -mx-4 mb-4 flex items-center justify-between gap-2 border-y border-slate-200/80 bg-white/95 px-4 py-2.5 backdrop-blur-md lg:hidden">
               <button
                 type="button"
                 onClick={() => setIsFilterOpen(true)}
@@ -730,6 +817,7 @@ export default function ShopPage({
                   <option value="newest">Newest First</option>
                   <option value="price_low">Price: Low to High</option>
                   <option value="price_high">Price: High to Low</option>
+                  <option value="discount">Biggest Discount</option>
                   <option value="rating">Top Rated</option>
                   <option value="name">Name: A–Z</option>
                 </select>
@@ -761,8 +849,8 @@ export default function ShopPage({
                   </Link>
                 ))}
                 <Link
-                  href={formAction}
-                  className="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold text-slate-500 underline-offset-2 hover:text-slate-900 hover:underline"
+                  href={clearFiltersUrl}
+                  className="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold text-slate-600 underline-offset-2 hover:text-slate-900 hover:underline"
                 >
                   Clear all
                 </Link>

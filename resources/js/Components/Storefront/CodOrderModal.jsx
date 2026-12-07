@@ -109,8 +109,12 @@ export default function CodOrderModal({ open, onClose, product, qty = 1, variant
   const pickupEnabled  = s.ship_pickup_enabled !== false && s.ship_pickup_enabled !== '0';
   const pickupLabel    = s.ship_pickup_label || 'Store Pickup';
   const shipping       = (zone === 'pickup' || isFreeShipping) ? 0 : (zone === 'inside_dhaka' ? (s.ship_inside || 60) : (s.ship_outside || 120));
+  const showFreeShipping = isFreeShipping || zone === 'pickup';
   const discount       = couponApplied?.discount || 0;
-  const total          = Math.max(0, subtotal - discount) + shipping;
+  const taxable        = Math.max(0, subtotal - discount);
+  const taxPercent     = Number(s.tax_percent || 0);
+  const tax            = taxPercent > 0 ? Math.round(((taxable * taxPercent) / 100) * 100) / 100 : 0;
+  const total          = taxable + shipping + tax;
 
   // Sync quantity with prop whenever modal opens or qty prop changes
   useEffect(() => {
@@ -127,6 +131,8 @@ export default function CodOrderModal({ open, onClose, product, qty = 1, variant
         setFields(f => ({
           ...f,
           customer_name: auth.user.name || f.customer_name,
+          customer_phone: auth.user.phone || f.customer_phone,
+          shipping_address: auth.user.address || f.shipping_address,
         }));
       }
 
@@ -184,12 +190,22 @@ export default function CodOrderModal({ open, onClose, product, qty = 1, variant
   });
 
   const applyCoupon = async () => {
-    if (!couponInput.trim()) return;
+    const code = couponInput.trim();
+    if (!code || !product?.id) return;
     setCouponLoading(true);
     setCouponError('');
     try {
-      setCouponApplied({ code: couponInput.trim(), discount: 0 });
-      setCouponError('কুপন কোড সংরক্ষিত হয়েছে। অর্ডার সাবমিটের সময় যাচাই হবে।');
+      const data = await postJson('/quick-order/coupon', {
+        product_id: product.id,
+        qty: quantity,
+        variant: variant || null,
+        coupon_code: code,
+      });
+      setCouponApplied({ code: data.code || code, discount: Number(data.discount || 0) });
+      setCouponError('');
+    } catch (err) {
+      setCouponApplied(null);
+      setCouponError(err?.errors?.coupon_code || err?.message || 'Unable to validate coupon.');
     } finally {
       setCouponLoading(false);
     }
@@ -533,14 +549,20 @@ export default function CodOrderModal({ open, onClose, product, qty = 1, variant
                   )}
                   <div className="flex justify-between text-sm text-gray-600 items-center">
                     <span className="flex items-center gap-1.5"><I d={ICON.truck} className="w-3.5 h-3.5" /> শিপিং চার্জ</span>
-                    {isFreeShipping ? (
+                    {showFreeShipping ? (
                       <span className="font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200 text-xs">
-                        ৳০ (ফ্রি ডেলিভারি)
+                        ৳০ ({zone === 'pickup' ? pickupLabel : 'ফ্রি ডেলিভারি'})
                       </span>
                     ) : (
                       <span className="font-bold text-gray-900">{money(shipping, sym)}</span>
                     )}
                   </div>
+                  {tax > 0 && (
+                    <div className="flex justify-between text-sm text-gray-600">
+                      <span>Tax ({taxPercent}%)</span>
+                      <span className="font-bold text-gray-900">{money(tax, sym)}</span>
+                    </div>
+                  )}
                   {discount > 0 && (
                     <div className="flex justify-between text-sm text-green-600">
                       <span className="flex items-center gap-1.5"><I d={ICON.tag} className="w-3.5 h-3.5" /> ছাড়</span>

@@ -98,12 +98,14 @@ class ShopController extends Controller
             $query->where(function ($q) {
                 $q->where('stock_quantity', '>', 0)
                     ->orWhere('sourced_stock_quantity', '>', 0)
-                    ->orWhere('allow_backorder', true);
+                    ->orWhere('allow_backorder', true)
+                    ->orWhereHas('variants', fn ($variantQuery) => $variantQuery->where('stock', '>', 0));
             });
         } elseif ($outOfStock && ! $inStock) {
             $query->where('stock_quantity', '<=', 0)
                 ->where('sourced_stock_quantity', '<=', 0)
-                ->where('allow_backorder', false);
+                ->where('allow_backorder', false)
+                ->whereDoesntHave('variants', fn ($variantQuery) => $variantQuery->where('stock', '>', 0));
         }
         if ($request->boolean('featured')) {
             $query->where('is_featured', true);
@@ -145,10 +147,20 @@ class ShopController extends Controller
             });
         }
 
-        $requestedSort = (string) $request->input('sort', '');
+        $requestedSort = match ((string) $request->input('sort', '')) {
+            'price_asc' => 'price_low',
+            'price_desc' => 'price_high',
+            'discount_desc' => 'discount',
+            default => (string) $request->input('sort', ''),
+        };
         $sort = $requestedSort !== '' ? $requestedSort : ($term !== '' ? 'relevance' : 'popular');
-        if (! in_array($sort, ['relevance', 'popular', 'newest', 'price_low', 'price_high', 'rating', 'name'], true)) {
+        if (! in_array($sort, ['relevance', 'popular', 'newest', 'price_low', 'price_high', 'rating', 'name', 'discount'], true)) {
             $sort = $term !== '' ? 'relevance' : 'popular';
+        }
+        if (! $outOfStock && ! in_array($sort, ['price_low', 'price_high', 'name'], true)) {
+            $query->orderByRaw(
+                'CASE WHEN stock_quantity > 0 OR sourced_stock_quantity > 0 OR allow_backorder = 1 OR EXISTS (SELECT 1 FROM product_variants WHERE product_variants.product_id = products.id AND product_variants.stock > 0) THEN 0 ELSE 1 END ASC'
+            );
         }
         if ($isFlashPage && $requestedSort === '') {
             $query->orderBy('flash_sale_position')->orderBy('id');
@@ -158,6 +170,7 @@ class ShopController extends Controller
             match ($sort) {
                 'price_low' => $query->orderByRaw('COALESCE(sale_price, regular_price) asc')->orderByDesc('id'),
                 'price_high' => $query->orderByRaw('COALESCE(sale_price, regular_price) desc')->orderByDesc('id'),
+                'discount' => $query->orderByRaw('CASE WHEN sale_price IS NOT NULL AND regular_price > 0 AND sale_price < regular_price THEN ((regular_price - sale_price) / regular_price) ELSE 0 END DESC')->orderByDesc('is_flash_sale')->orderByDesc('id'),
                 'rating' => $query->orderByDesc('rating')->orderByDesc('reviews_count')->orderByDesc('id'),
                 'name' => $query->orderBy('name')->orderByDesc('id'),
                 'newest' => $query->orderByDesc('created_at')->orderByDesc('id'),
@@ -203,8 +216,19 @@ class ShopController extends Controller
                 ->first();
         };
 
-        $brands = fn () => Product::published()
-            ->when($categoryIds, fn ($q) => $q->whereIn('category_id', $categoryIds))
+        $scopeBase = function ($productQuery) use ($categoryIds, $term, $isFlashPage, $flashSaleActive, $request): void {
+            $productQuery->published()
+                ->when($categoryIds, fn ($q) => $q->whereIn('category_id', $categoryIds))
+                ->when($term !== '', fn ($q) => $this->applySearchFilter($q, $term))
+                ->when($isFlashPage, fn ($q) => $flashSaleActive ? $q->where('is_flash_sale', true) : $q->whereRaw('1 = 0'))
+                ->when($request->boolean('featured'), fn ($q) => $q->where('is_featured', true))
+                ->when($request->boolean('new'), fn ($q) => $q->where('is_new_arrival', true))
+                ->when($request->boolean('best'), fn ($q) => $q->where('is_best_seller', true))
+                ->when($request->boolean('free_shipping'), fn ($q) => $q->where('is_free_shipping', true));
+        };
+
+        $brands = fn () => Product::query()
+            ->tap($scopeBase)
             ->whereNotNull('brand')
             ->where('brand', '!=', '')
             ->orderBy('brand')
@@ -213,10 +237,7 @@ class ShopController extends Controller
 
         $variantFilters = fn () => ProductVariant::query()
             ->selectRaw('type, value, COUNT(DISTINCT product_id) as products_count')
-            ->whereHas('product', function ($productQuery) use ($categoryIds) {
-                $productQuery->published()
-                    ->when($categoryIds, fn ($q) => $q->whereIn('category_id', $categoryIds));
-            })
+            ->whereHas('product', $scopeBase)
             ->whereNotNull('type')
             ->where('type', '!=', '')
             ->whereNotNull('value')
@@ -340,6 +361,10 @@ class ShopController extends Controller
                     ->orWhereRaw("LOWER(COALESCE(brand, '')) LIKE ? ESCAPE '!'", [$escaped])
                     ->orWhereRaw("LOWER(COALESCE(short_description, '')) LIKE ? ESCAPE '!'", [$escaped])
                     ->orWhereRaw("LOWER(COALESCE(sku, '')) LIKE ? ESCAPE '!'", [$escaped])
+                    ->orWhereHas('category', fn ($categoryQuery) => $categoryQuery
+                        ->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$escaped]))
+                    ->orWhereHas('variants', fn ($variantQuery) => $variantQuery
+                        ->whereRaw("LOWER(COALESCE(value, '')) LIKE ? ESCAPE '!'", [$escaped]))
                     ->orWhereHas('supplierLinks.supplierProduct', fn ($supplierProductQuery) => $supplierProductQuery
                         ->whereRaw("LOWER(COALESCE(supplier_product_id, '')) LIKE ? ESCAPE '!'", [$escaped])
                         ->orWhereRaw("LOWER(COALESCE(product_code, '')) LIKE ? ESCAPE '!'", [$escaped]));

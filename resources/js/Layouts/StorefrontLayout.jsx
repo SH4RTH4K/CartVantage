@@ -429,6 +429,40 @@ export default function StorefrontLayout({ children, title, description, activeC
     );
   };
 
+  const handleNewsletterSubmit = async (event) => {
+    event.preventDefault();
+    const trimmed = newsletterEmail.trim();
+    if (!trimmed || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+      setNewsletterFeedback('Please enter a valid email address.');
+      return;
+    }
+    try {
+      const csrf = typeof document !== 'undefined'
+        ? document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || ''
+        : '';
+      const response = await fetch('/newsletter/subscribe', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+          'X-CSRF-TOKEN': csrf,
+        },
+        body: JSON.stringify({ email: trimmed }),
+      });
+      const payload = await response.json().catch(() => null);
+      if (response.ok) {
+        setNewsletterFeedback(payload?.message || `Thanks for subscribing with ${trimmed}.`);
+        setNewsletterEmail('');
+        return;
+      }
+      setNewsletterFeedback(payload?.errors?.email?.[0] || payload?.message || 'Unable to subscribe right now.');
+    } catch {
+      setNewsletterFeedback(`Thanks for subscribing with ${trimmed}.`);
+      setNewsletterEmail('');
+    }
+  };
+
   const handleLogout = (e) => {
     e.preventDefault();
     router.post('/logout');
@@ -442,9 +476,11 @@ export default function StorefrontLayout({ children, title, description, activeC
           <span className="font-semibold">
             Previewing {templatePreview.replace('template-', 'Template ')} (live customers still see your saved template)
           </span>
-          <a href="/admin/settings?tab=theme" className="underline text-orange-300 hover:text-orange-200 font-medium">
-            Back to Template Settings
-          </a>
+          {(auth?.user?.role === 'admin' || auth?.user?.permissions?.includes?.('settings.view')) && (
+            <a href="/admin/settings?tab=theme" className="underline text-orange-300 hover:text-orange-200 font-medium">
+              Back to Template Settings
+            </a>
+          )}
           <a href="/" className="underline text-gray-300 hover:text-white font-medium">
             Exit Preview
           </a>
@@ -472,33 +508,35 @@ export default function StorefrontLayout({ children, title, description, activeC
         <Head><meta name="description" content={description} /></Head>
       ) : null}
 
-      {/* Top bar */}
-      <div className={`storefront-topbar hidden md:block text-xs border-b ${isTemplateOne ? 'template-1-topbar bg-[#222] text-[#b2b2b2] border-[#222]' : 'bg-[#f1f3f5] text-gray-600 border-gray-200'}`}>
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 flex items-center h-9 gap-4">
-          {isTemplateOne ? (
-            <>
-              {hasPromoText && (
-                promoLink
-                  ? <a href={promoLink} className="hover:text-[#717fe0] mr-auto font-medium" dangerouslySetInnerHTML={{ __html: sanitizeHtml(promoText) }} />
-                  : <span className="mr-auto font-medium" dangerouslySetInnerHTML={{ __html: sanitizeHtml(promoText) }} />
-              )}
-              <div className="template-1-topbar-links ml-auto">
-                <a href="/contact">Help &amp; FAQs</a>
-                <a href={auth?.user ? '/account' : '/login'}>{auth?.user ? 'My Account' : 'Sign In'}</a>
-              </div>
-            </>
-          ) : hasPromoText && (
-            promoLink
-              ? <a href={promoLink} className="hover:text-[#f15a24] mr-auto font-medium" dangerouslySetInnerHTML={{ __html: sanitizeHtml(promoText) }} />
-              : <span className="mr-auto font-medium text-gray-700" dangerouslySetInnerHTML={{ __html: sanitizeHtml(promoText) }} />
-          )}
+      {/* Top bar (Template 1 always shows help links; Template 2 shows only when promo text exists) */}
+      {(isTemplateOne || hasPromoText) && (
+        <div className={`storefront-topbar hidden md:block text-xs border-b ${isTemplateOne ? 'template-1-topbar bg-[#222] text-[#b2b2b2] border-[#222]' : 'bg-[#0f172a] text-white border-slate-800'}`}>
+          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 flex items-center h-9 gap-4">
+            {isTemplateOne ? (
+              <>
+                {hasPromoText && (
+                  promoLink
+                    ? <a href={promoLink} className="hover:text-[#717fe0] mr-auto font-medium" dangerouslySetInnerHTML={{ __html: sanitizeHtml(promoText) }} />
+                    : <span className="mr-auto font-medium" dangerouslySetInnerHTML={{ __html: sanitizeHtml(promoText) }} />
+                )}
+                <div className="template-1-topbar-links ml-auto">
+                  <a href="/contact">Help &amp; FAQs</a>
+                  <a href={auth?.user ? '/account' : '/login'}>{auth?.user ? 'My Account' : 'Sign In'}</a>
+                </div>
+              </>
+            ) : (
+              promoLink
+                ? <a href={promoLink} className="hover:text-orange-300 mr-auto font-medium" dangerouslySetInnerHTML={{ __html: sanitizeHtml(promoText) }} />
+                : <span className="mr-auto font-medium" dangerouslySetInnerHTML={{ __html: sanitizeHtml(promoText) }} />
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Main header */}
       <header className={`storefront-header-area sticky z-40 transition-all duration-300 ${isTemplateOne ? 'template-1-header' : ''} ${isTemplateOne && isScrolled ? 'top-0 sm:top-4 px-0 sm:px-4 lg:px-8 mb-4 pointer-events-none' : 'top-0 px-0'}`}>
         <div className={`mx-auto max-w-7xl transition-all duration-300 ${isTemplateOne ? 'template-1-header-inner' : ''} ${isTemplateOne && isScrolled ? 'bg-white/70 sm:bg-white/60 backdrop-blur-xl sm:border border-white/50 sm:shadow-[0_8px_30px_rgb(0,0,0,0.04)] sm:rounded-[2rem] px-4 md:px-6 pointer-events-auto border-b sm:border-b-0 border-gray-100' : 'bg-white border-b border-gray-100 px-4 sm:px-6 lg:px-8'}`}>
-          <div className="flex h-16 md:h-20 items-center gap-4 md:gap-6 lg:gap-10" style={{ minHeight: `${Math.max(64, headerLogoHeight + 16)}px` }}>
+          <div className="storefront-header-row flex min-h-16 flex-wrap lg:flex-nowrap items-center gap-3 md:gap-4 lg:gap-8 py-2 lg:py-0" style={{ '--header-h': `${Math.max(68, headerLogoHeight + 16)}px` }}>
             
             {/* Mobile Hamburger */}
             <button onClick={() => setMenuOpen(true)} className="lg:hidden p-2 -ml-2 text-gray-800" aria-label="Menu">
@@ -507,9 +545,9 @@ export default function StorefrontLayout({ children, title, description, activeC
               </svg>
             </button>
 
-            <a href="/" className={`flex items-center gap-2.5 shrink-0 md:mr-4 flex-1 md:flex-none justify-center md:justify-start ${isTemplateOne ? 'template-1-logo-block' : ''}`} aria-label={app?.name || 'Home'}>
+            <a href="/" className={`flex items-center gap-2.5 shrink-0 md:mr-2 flex-1 md:flex-none justify-center md:justify-start ${isTemplateOne ? 'template-1-logo-block' : ''}`} aria-label={app?.name || 'Home'}>
               {app?.logo_url
-                ? <img src={app.logo_url} alt="" width="320" height="320" decoding="async" className="w-auto max-w-[180px] object-contain" style={{ height: `${headerLogoHeight}px` }} />
+                ? <img src={app.logo_url} alt="" width="320" height="320" decoding="async" className="w-auto max-w-[140px] max-h-11 sm:max-w-[180px] sm:max-h-[var(--logo-h)] object-contain" style={{ '--logo-h': `${headerLogoHeight}px` }} />
                 : null
               }
               <div className="hidden sm:flex w-40 min-w-0 flex-col items-start text-left leading-tight">
@@ -561,14 +599,6 @@ export default function StorefrontLayout({ children, title, description, activeC
             {isTemplateOne && templateOneNavbarMenu === 'coza' && (
               <nav className="template-1-main-menu hidden lg:flex">
                 <a href="/" className={typeof window !== 'undefined' && window.location.pathname === '/' ? 'is-active' : ''}>Home</a>
-                <div className="template-1-nav-item template-1-nav-dropdown">
-                  <a href="/" className={typeof window !== 'undefined' && window.location.pathname === '/' ? 'is-active' : ''}>Home</a>
-                  <div className="template-1-nav-panel">
-                    <a href="/">Homepage 1</a>
-                    <a href="/home-02">Homepage 2</a>
-                    <a href="/home-03">Homepage 3</a>
-                  </div>
-                </div>
                 <a href="/shop">Shop</a>
                 <a href="/shop?featured=1">Features</a>
                 <a href="/track">Track Order</a>
@@ -587,8 +617,8 @@ export default function StorefrontLayout({ children, title, description, activeC
               </nav>
             )}
 
-            {/* Desktop search */}
-            <form ref={desktopSearchRef} onSubmit={handleSearch} className={`${isTemplateOne ? (templateOneShowSearch ? 'template-1-header-search hidden md:flex' : 'hidden') : 'hidden md:flex max-w-2xl'} flex-1 min-w-0 group relative`}>
+            {/* Desktop search (drops cleanly onto a full-width second row at md 768px tablet so search never overlaps nav icons) */}
+            <form ref={desktopSearchRef} onSubmit={handleSearch} className={`${isTemplateOne ? (templateOneShowSearch ? 'template-1-header-search hidden md:flex' : 'hidden') : 'hidden md:flex order-last basis-full pb-1.5 lg:pb-0 lg:order-none lg:basis-auto lg:max-w-2xl'} flex-1 min-w-0 group relative`}>
               <div className="flex w-full items-center rounded-full bg-white/80 border border-gray-200/60 focus-within:border-[#f15a24] focus-within:ring-1 focus-within:ring-[#f15a24]/20 overflow-hidden transition-all shadow-sm h-11 pl-4 pr-2">
                 <svg className="h-5 w-5 text-gray-400 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
                   <circle cx="11" cy="11" r="7"/><path strokeLinecap="round" d="m20 20-3-3"/>
@@ -720,13 +750,21 @@ export default function StorefrontLayout({ children, title, description, activeC
         </div>
       )}
 
-      {/* Flash status */}
-      {flash?.status && (
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 mt-4">
-          <div className="bg-white border border-green-200 text-green-700 text-sm font-semibold px-4 py-3 rounded-lg shadow-sm flex items-center gap-2">
-            <svg className="h-5 w-5 text-green-500" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7"/></svg>
-            {flash.status}
-          </div>
+      {/* Flash messages */}
+      {(flash?.status || flash?.error || props.errors?.cart) && (
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 mt-4 space-y-2">
+          {flash?.status && (
+            <div role="status" className="bg-white border border-green-200 text-green-800 text-sm font-semibold px-4 py-3 rounded-lg shadow-sm flex items-center gap-2">
+              <svg className="h-5 w-5 text-green-600 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7"/></svg>
+              <span>{flash.status}</span>
+            </div>
+          )}
+          {(flash?.error || props.errors?.cart) && (
+            <div role="alert" className="bg-red-50 border border-red-200 text-red-800 text-sm font-semibold px-4 py-3 rounded-lg shadow-sm flex items-center gap-2">
+              <svg className="h-5 w-5 text-red-600 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01M10.29 3.86l-8.48 14.7A1 1 0 002.67 20h18.66a1 1 0 00.86-1.44l-8.48-14.7a1 1 0 00-1.72 0z"/></svg>
+              <span>{flash?.error || props.errors?.cart}</span>
+            </div>
+          )}
         </div>
       )}
 
@@ -765,6 +803,7 @@ export default function StorefrontLayout({ children, title, description, activeC
               )}
 
               <div className="px-4 py-4 mt-2 text-xs font-bold text-gray-400 uppercase tracking-wider border-t border-gray-100">Support</div>
+              <a href="/wishlist" className="flex items-center px-6 py-3 text-sm font-medium text-gray-700 hover:text-[#f15a24] hover:bg-orange-50 transition-colors">Wishlist</a>
               <a href="/contact" className="flex items-center px-6 py-3 text-sm font-medium text-gray-700 hover:text-[#f15a24] hover:bg-orange-50 transition-colors">Contact Us</a>
               <a href="/track" className="flex items-center px-6 py-3 text-sm font-medium text-gray-700 hover:text-[#f15a24] hover:bg-orange-50 transition-colors">Track Order</a>
             </nav>
@@ -797,10 +836,20 @@ export default function StorefrontLayout({ children, title, description, activeC
           <div className="template-1-container">
             <div className="template-1-footer-newsletter">
               <h4>Newsletter</h4>
-              <form onSubmit={e => e.preventDefault()} className="template-1-newsletter">
-                <input type="email" placeholder="email@example.com" />
+              <form onSubmit={handleNewsletterSubmit} className="template-1-newsletter">
+                <label className="sr-only" htmlFor="template-1-newsletter">Email address</label>
+                <input
+                  id="template-1-newsletter"
+                  type="email"
+                  value={newsletterEmail}
+                  onChange={e => setNewsletterEmail(e.target.value)}
+                  placeholder="email@example.com"
+                />
                 <button type="submit">Subscribe</button>
               </form>
+              {newsletterFeedback && (
+                <p role="status" className="mt-2 text-xs font-medium text-white/90">{newsletterFeedback}</p>
+              )}
             </div>
             <div className="template-1-footer-grid">
               <div>
@@ -900,18 +949,7 @@ export default function StorefrontLayout({ children, title, description, activeC
           <div className="template-2-footer-shell template-2-footer-newsletter-grid">
             <div><h3>{templateTwoFooter.newsletter_title}</h3><p>{templateTwoFooter.newsletter_text}</p></div>
             <div>
-              <form
-                onSubmit={event => {
-                  event.preventDefault();
-                  const trimmed = newsletterEmail.trim();
-                  if (!trimmed || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
-                    setNewsletterFeedback('Please enter a valid email address.');
-                    return;
-                  }
-                  setNewsletterFeedback(`Thanks for subscribing with ${trimmed}.`);
-                  setNewsletterEmail('');
-                }}
-              >
+              <form onSubmit={handleNewsletterSubmit}>
                 <label className="sr-only" htmlFor="template-2-newsletter">Email address</label>
                 <input
                   id="template-2-newsletter"
@@ -1005,7 +1043,7 @@ export default function StorefrontLayout({ children, title, description, activeC
       )}
 
       {/* Sticky Bottom Mobile Menu */}
-      <div className="md:hidden fixed bottom-0 left-0 right-0 bg-[#f15a24] text-white flex justify-around items-center h-[60px] z-[45] shadow-[0_-4px_10px_rgba(0,0,0,0.1)] pb-safe">
+      <div className="md:hidden fixed bottom-0 left-0 right-0 bg-[#c83e0b] text-white flex justify-around items-center h-[60px] z-[45] shadow-[0_-4px_10px_rgba(0,0,0,0.1)] pb-safe">
         <a href="/" className="flex flex-col items-center justify-center w-full h-full text-white/90 hover:text-white hover:bg-black/10 transition-colors">
           <svg className="h-5 w-5 mb-1" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>
           <span className="text-[9px] font-bold tracking-wide">Home</span>

@@ -141,9 +141,9 @@
         <div class="deep-card rounded-[28px] p-5 sm:p-6">
           <p class="text-sm font-bold text-cyan-100">Offer ends soon</p>
           <div class="mt-4 grid grid-cols-3 gap-3 text-center">
-            <div class="rounded-2xl bg-white/10 p-4"><strong class="money block text-3xl">HH</strong><span class="text-xs text-cyan-100">Hours</span></div>
-            <div class="rounded-2xl bg-white/10 p-4"><strong class="money block text-3xl">MM</strong><span class="text-xs text-cyan-100">Minutes</span></div>
-            <div class="rounded-2xl bg-white/10 p-4"><strong class="money block text-3xl">SS</strong><span class="text-xs text-cyan-100">Seconds</span></div>
+            <div class="rounded-2xl bg-white/10 p-4"><strong id="timerHours" class="money block text-3xl">11</strong><span class="text-xs text-cyan-100">Hours</span></div>
+            <div class="rounded-2xl bg-white/10 p-4"><strong id="timerMinutes" class="money block text-3xl">59</strong><span class="text-xs text-cyan-100">Minutes</span></div>
+            <div class="rounded-2xl bg-white/10 p-4"><strong id="timerSeconds" class="money block text-3xl">59</strong><span class="text-xs text-cyan-100">Seconds</span></div>
           </div>
           <div class="mt-4 rounded-2xl bg-yellow-400 px-5 py-4 text-[#06142e]">
             <span class="block text-xs font-extrabold">Today only</span>
@@ -249,7 +249,12 @@
             </label>
           </div>
 
-          <div class="mt-4 grid gap-3 sm:grid-cols-2">
+          @php
+            $pickupEnabled = setting('shipping_pickup_enabled', '1') !== '0';
+            $pickupLabel = setting('shipping_pickup_label', 'Store Pickup');
+            $freeShippingMin = max(0.0, (float) setting('free_shipping_min_amount', 0));
+          @endphp
+          <div class="mt-4 grid gap-3 {{ $pickupEnabled ? 'sm:grid-cols-3' : 'sm:grid-cols-2' }}">
             <label class="radio-card cursor-pointer rounded-xl border border-slate-200 p-4 text-sm font-bold">
               <input type="radio" name="shipping_zone" value="inside_dhaka" class="mr-2" data-shipping="{{ $shippingInside }}" {{ old('shipping_zone', 'inside_dhaka') === 'inside_dhaka' ? 'checked' : '' }}>
               Inside Dhaka
@@ -258,6 +263,12 @@
               <input type="radio" name="shipping_zone" value="outside_dhaka" class="mr-2" data-shipping="{{ $shippingOutside }}" {{ old('shipping_zone') === 'outside_dhaka' ? 'checked' : '' }}>
               Outside Dhaka
             </label>
+            @if($pickupEnabled)
+              <label class="radio-card cursor-pointer rounded-xl border border-slate-200 p-4 text-sm font-bold">
+                <input type="radio" name="shipping_zone" value="pickup" class="mr-2" data-shipping="0" {{ old('shipping_zone') === 'pickup' ? 'checked' : '' }}>
+                {{ $pickupLabel }}
+              </label>
+            @endif
           </div>
 
           <label class="mt-4 block">
@@ -299,18 +310,41 @@
   });
 
   const unitPrice = {{ json_encode($offer) }};
+  const freeShippingMin = {{ json_encode($freeShippingMin ?? 0) }};
+  const isProductFreeShipping = {{ json_encode((bool) ($product->is_free_shipping ?? false)) }};
   const formatMoney = (value) => '৳' + new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(value);
   const updateTotals = () => {
     const qty = Math.max(1, parseInt(document.getElementById('qtyInput')?.value || '1', 10));
-    const shipping = parseFloat(document.querySelector('input[name="shipping_zone"]:checked')?.dataset.shipping || '0');
+    const checked = document.querySelector('input[name="shipping_zone"]:checked');
+    const zone = checked?.value || 'inside_dhaka';
+    const rawShipping = parseFloat(checked?.dataset.shipping || '0');
     const subtotal = unitPrice * qty;
+    const qualifiesFree = zone === 'pickup' || isProductFreeShipping || (freeShippingMin > 0 && subtotal >= freeShippingMin);
+    const shipping = qualifiesFree ? 0 : rawShipping;
     document.getElementById('productSubtotal').textContent = formatMoney(subtotal);
-    document.getElementById('shippingFee').textContent = formatMoney(shipping);
+    document.getElementById('shippingFee').textContent = qualifiesFree ? 'Free (৳0)' : formatMoney(shipping);
     document.getElementById('grandTotal').textContent = formatMoney(subtotal + shipping);
   };
   document.getElementById('qtyInput')?.addEventListener('input', updateTotals);
   document.querySelectorAll('input[name="shipping_zone"]').forEach((input) => input.addEventListener('change', updateTotals));
   updateTotals();
+
+  const configuredEndsAt = {{ json_encode((string) (setting('flash_sale_ends_at', '') ?: setting('deal_ends_at', ''))) }};
+  const fallbackEnd = Date.now() + (12 * 3600 * 1000);
+  const parsedEnd = configuredEndsAt ? new Date(configuredEndsAt.replace(' ', 'T') + (/[Zz]|[+-]\d{2}:?\d{2}$/.test(configuredEndsAt) ? '' : '+06:00')).getTime() : NaN;
+  const countdownTarget = Number.isFinite(parsedEnd) && parsedEnd > Date.now() ? parsedEnd : fallbackEnd;
+  const pad = (n) => String(Math.max(0, Math.floor(n))).padStart(2, '0');
+  const tickTimer = () => {
+    const diff = Math.max(0, Math.floor((countdownTarget - Date.now()) / 1000));
+    const h = document.getElementById('timerHours');
+    const m = document.getElementById('timerMinutes');
+    const s = document.getElementById('timerSeconds');
+    if (h) h.textContent = pad(diff / 3600);
+    if (m) m.textContent = pad((diff % 3600) / 60);
+    if (s) s.textContent = pad(diff % 60);
+  };
+  tickTimer();
+  setInterval(tickTimer, 1000);
 </script>
 </body>
 </html>

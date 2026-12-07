@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Coupon;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
@@ -25,6 +26,38 @@ class QuickOrderController extends Controller
         private FakeOrderGuardService $fraudGuard,
         private MetaConversionsApiService $metaConversions,
     ) {}
+
+    public function validateCoupon(Request $request)
+    {
+        $validated = $request->validate([
+            'product_id' => ['required', 'integer', 'exists:products,id'],
+            'qty' => ['required', 'integer', 'min:1', 'max:100'],
+            'variant' => ['nullable', 'string', 'max:120'],
+            'coupon_code' => ['required', 'string', 'max:50'],
+        ]);
+
+        $product = Product::published()->findOrFail($validated['product_id']);
+        $variant = isset($validated['variant']) && trim((string) $validated['variant']) !== ''
+            ? trim((string) $validated['variant'])
+            : null;
+        $subtotal = $product->unitPriceForVariant($variant) * (int) $validated['qty'];
+        $code = strtoupper(trim((string) $validated['coupon_code']));
+
+        $coupon = Coupon::whereRaw('UPPER(code) = ?', [$code])->first();
+        if (! $coupon) {
+            return response()->json(['errors' => ['coupon_code' => 'Invalid coupon code.']], 422);
+        }
+
+        if ($error = $coupon->validateForSubtotal($subtotal)) {
+            return response()->json(['errors' => ['coupon_code' => $error]], 422);
+        }
+
+        return response()->json([
+            'ok' => true,
+            'code' => $coupon->code,
+            'discount' => (float) $coupon->calculateDiscount($subtotal),
+        ]);
+    }
 
     public function store(Request $request)
     {

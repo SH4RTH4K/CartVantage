@@ -209,4 +209,102 @@ class ShopFilterAvailabilityTest extends TestCase
                 ->where('products.data.0.id', $outStock->id)
             );
     }
+
+    public function test_shop_deduplicates_variant_facets_case_insensitively_and_supports_discount_min_and_most_reviewed_sort(): void
+    {
+        $cat = Category::create(['name' => 'Katua', 'slug' => 'katua', 'is_active' => true]);
+
+        $blackLower = Product::create([
+            'category_id' => $cat->id,
+            'name' => 'Katua Charcoal',
+            'slug' => 'katua-charcoal',
+            'regular_price' => 1000,
+            'sale_price' => 600, // 40% discount
+            'stock_quantity' => 5,
+            'is_published' => true,
+        ]);
+        \App\Models\ProductVariant::create([
+            'product_id' => $blackLower->id,
+            'type' => 'color',
+            'value' => 'black',
+            'stock' => 5,
+        ]);
+
+        $blackUpper = Product::create([
+            'category_id' => $cat->id,
+            'name' => 'Katua Jet',
+            'slug' => 'katua-jet',
+            'regular_price' => 1000,
+            'sale_price' => 800, // 20% discount
+            'stock_quantity' => 5,
+            'is_published' => true,
+        ]);
+        \App\Models\ProductVariant::create([
+            'product_id' => $blackUpper->id,
+            'type' => 'Color',
+            'value' => 'Black',
+            'stock' => 5,
+        ]);
+        $blackUpper->reviews()->create(['author_name' => 'Ayesha', 'rating' => 5, 'body' => 'Clean fit', 'status' => 'approved']);
+        $blackUpper->reviews()->create(['author_name' => 'Tariq', 'rating' => 5, 'body' => 'Very comfortable', 'status' => 'approved']);
+
+        // Default category load merges "color/black" and "Color/Black" into 1 facet option of count 2, and most_reviewed puts Katua Jet first
+        $this->get('/category/katua?sort=most_reviewed')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('variantFilters', 1)
+                ->where('variantFilters.0.type', 'Color')
+                ->has('variantFilters.0.options', 1)
+                ->where('variantFilters.0.options.0.products_count', 2)
+                ->where('products.data.0.id', $blackUpper->id)
+            );
+
+        // Case-insensitive variant filter + discount_min=30 keeps only Katua Charcoal (40% off)
+        $this->get('/category/katua?variants[Color][0]=BLACK&discount_min=30')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('products.data', 1)
+                ->where('products.data.0.id', $blackLower->id)
+            );
+    }
+
+    public function test_cart_service_exposes_320_image_url_and_inertia_defaults_choose_options_and_consent_flag(): void
+    {
+        $cat = Category::create(['name' => 'Audio', 'slug' => 'audio', 'is_active' => true]);
+        $product = Product::create([
+            'category_id' => $cat->id,
+            'name' => 'Compact Speaker',
+            'slug' => 'compact-speaker',
+            'regular_price' => 1200,
+            'stock_quantity' => 10,
+            'is_published' => true,
+        ]);
+        $image = \App\Models\ProductImage::create([
+            'product_id' => $product->id,
+            'path' => 'products/speaker.jpg',
+            'is_primary' => true,
+        ]);
+
+        /** @var \App\Services\CartService $cart */
+        $cart = app(\App\Services\CartService::class);
+        $cart->add($product->id, 1);
+        $items = $cart->items();
+
+        $this->assertCount(1, $items);
+        $this->assertSame($image->id, $items[0]->image_id);
+        $this->assertStringContainsString('/media/product/' . $image->id . '/320', (string) $items[0]->image_url);
+
+        Setting::putMany([
+            'product_card_options_text' => '',
+            'tracking_meta_pixel_id' => '1234567890',
+            'tracking_meta_pixel_consent_required' => '1',
+        ]);
+
+        $this->get('/shop')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('app.settings.product_card_options_text', 'Choose Options')
+                ->where('app.settings.meta_pixel_consent_active', true)
+            );
+    }
 }

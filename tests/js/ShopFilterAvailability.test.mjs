@@ -153,7 +153,7 @@ test('StorefrontLayout exposes ResizeObserver --storefront-sticky-h and category
   assert.match(layoutSrc, /Search .*in \{activeCategory\.name\}/);
   assert.match(shopSrc, /var\(--storefront-sticky-h/);
   assert.doesNotMatch(shopSrc, /text-gray-600[^>]*font-bold text-\[#c83e0b\]/);
-  assert.match(consentBlade, /right:\s*92px/);
+  assert.match(consentBlade, /body:has\(\[data-consent-open\]\)/);
 });
 
 test('Shop.jsx hides Categories on leaf category pages without search and scopes to direct Subcategories on parent categories', async () => {
@@ -233,4 +233,99 @@ test('Shop.jsx hides Categories on leaf category pages without search and scopes
   assert.match(parentSidebarText, /Punjabi/);
   assert.doesNotMatch(parentSidebarText, /Empty Sub|Women's Fashion/);
   await act(async () => parentRenderer.unmount());
+});
+
+test('FE-01..FE-14 live audit regressions: leaf+q scope, case-insensitive variants, dense HeroDots, Checkout mode, footer consent, and Login/Track hygiene', async () => {
+  const [layoutSrc, shopSrc, homeSrc, checkoutSrc, trackSrc, loginSrc, appCss, consentBlade, consentJs] = await Promise.all([
+    readFile(new URL('../../resources/js/Layouts/StorefrontLayout.jsx', import.meta.url), 'utf8'),
+    readFile(new URL('../../resources/js/Pages/Storefront/Shop.jsx', import.meta.url), 'utf8'),
+    readFile(new URL('../../resources/js/Pages/Storefront/Home.jsx', import.meta.url), 'utf8'),
+    readFile(new URL('../../resources/js/Pages/Storefront/Checkout.jsx', import.meta.url), 'utf8'),
+    readFile(new URL('../../resources/js/Pages/Storefront/Track.jsx', import.meta.url), 'utf8'),
+    readFile(new URL('../../resources/js/Pages/Storefront/Auth/Login.jsx', import.meta.url), 'utf8'),
+    readFile(new URL('../../resources/css/app.css', import.meta.url), 'utf8'),
+    readFile(new URL('../../resources/views/partials/meta-pixel-consent.blade.php', import.meta.url), 'utf8'),
+    readFile(new URL('../../public/theme/js/consent.js', import.meta.url), 'utf8'),
+  ]);
+
+  // FE-01: Inline footer Cookie settings triggers consent modal and hides fixed floating pill on tablet boundary
+  assert.match(layoutSrc, /data-consent-open/);
+  assert.match(consentJs, /data-consent-open/);
+  assert.match(consentBlade, /body:has\(\[data-consent-open\]\)\s*#taqi-pixel-consent-preferences/);
+  assert.match(consentBlade, /@media\s*\(max-width:\s*767px\)/);
+
+  // FE-02 & FE-06: Laptop single-row nav rule comes AFTER base wrap rule, and @supports guards Chromium 5px scrollbar
+  const baseWrapIdx = appCss.indexOf('.storefront-category-list');
+  const laptopRuleIdx = appCss.indexOf('@media (min-width: 1024px) and (max-width: 1279px)');
+  assert.ok(baseWrapIdx !== -1 && laptopRuleIdx > baseWrapIdx, 'Laptop category nav media query must follow base .storefront-category-list rule');
+  assert.match(appCss, /@supports\s+not\s+selector\(::-webkit-scrollbar\)/);
+
+  // FE-03 & FE-08: Dense HeroDots clamping + conditional Flash Sale copy
+  assert.match(homeSrc, /isDense\s*=\s*banners\.length\s*>\s*6/);
+  assert.match(homeSrc, /flashRemaining\s*\?/);
+  assert.match(homeSrc, /Limited-time featured deals across our catalog\./);
+
+  // FE-09: Focused mobile checkout + Edit items toggle
+  assert.match(checkoutSrc, /hideMobileBottomNav/);
+  assert.match(checkoutSrc, /Edit items/);
+
+  // FE-13 & FE-14: Track/Login accessible label IDs and no public admin username hint
+  assert.match(trackSrc, /htmlFor="track-order-number"/);
+  assert.match(trackSrc, /htmlFor="track-phone"/);
+  assert.match(loginSrc, /htmlFor="login-email"/);
+  assert.match(loginSrc, /htmlFor="login-password"/);
+  assert.doesNotMatch(loginSrc, /with username admin/i);
+
+  // FE-07: Leaf category + ?q= hides storewide category tree and renders "Switch to all store products"
+  const code = await compileShopComponent();
+  const leafQueryCtx = vm.createContext({
+    React,
+    Fragment,
+    useEffect,
+    useRef,
+    useState,
+    URLSearchParams,
+    FormData: class { forEach() {} },
+    window: { location: { pathname: '/category/katua', search: '?q=Half&variants%5BColor%5D%5B0%5D=Black' }, addEventListener() {}, removeEventListener() {} },
+    Head: () => null,
+    Link: ({ href, children, ...props }) => React.createElement('a', { href, ...props }, children),
+    router: { get() {} },
+    usePage: () => ({ url: '/category/katua?q=Half&variants%5BColor%5D%5B0%5D=Black' }),
+    StorefrontLayout: ({ children }) => React.createElement('div', null, children),
+    ProductCard: ({ product }) => React.createElement('div', null, product.name),
+    CategoryLink: ({ href, children, ...props }) => React.createElement('a', { href, ...props }, children),
+    CategoryTrail: () => null,
+  });
+  vm.runInContext(`${code}\nglobalThis.Component = ShopPage;`, leafQueryCtx);
+
+  let leafQueryRenderer;
+  await act(async () => {
+    leafQueryRenderer = create(React.createElement(leafQueryCtx.Component, {
+      products: { data: [], total: 2, next_page_url: null },
+      activeCategory: { id: 5, name: 'Katua', slug: 'katua' },
+      categoryPath: [{ id: 1, name: "Men's Fashion", slug: 'mens-fashion' }, { id: 5, name: 'Katua', slug: 'katua' }],
+      filterCategories: [
+        { id: 1, name: "Men's Fashion", slug: 'mens-fashion', products_count: 66, children: [{ id: 5, name: 'Katua', slug: 'katua', products_count: 19, children: [] }] },
+        { id: 2, name: "Women's Fashion", slug: 'womens-fashion', products_count: 10, children: [] },
+      ],
+      variantFilters: [{ type: 'Color', options: [{ value: 'black', products_count: 2 }] }],
+      selectedVariants: { Color: ['Black'] },
+      q: 'Half',
+      allProductsCount: 76,
+      app: { settings: { storefront_template: 'template-2' } },
+      seo: {},
+    }));
+  });
+
+  const sidebarText = collectText(leafQueryRenderer.root.findByType('aside')).trim();
+  const mainText = collectText(leafQueryRenderer.root).trim();
+  assert.doesNotMatch(sidebarText, /Women's Fashion/);
+  assert.match(mainText, /Searching inside/);
+  assert.match(mainText, /Switch to all store products/);
+
+  const blackCheckbox = leafQueryRenderer.root.findAllByType('input').find((el) => el.props.type === 'checkbox' && el.props.value === 'black');
+  assert.ok(blackCheckbox && blackCheckbox.props.defaultChecked === true, 'Case-insensitive variant selection should keep lowercase option checked');
+
+  assert.match(shopSrc, /value="most_reviewed"/);
+  await act(async () => leafQueryRenderer.unmount());
 });

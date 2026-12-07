@@ -41,7 +41,7 @@ const navGroups = [
     label: 'STORE & PRODUCTS',
     collapsible: [
       {
-        key: 'products-group', label: 'Products & Stock', defaultOpen: true,
+        key: 'products-group', label: 'Products & Stock', defaultOpen: false,
         icon: 'M12 3l8 4.5v9L12 21l-8-4.5v-9z',
         children: [
           { key: 'products',          label: 'All Products',      href: '/admin/products',          pattern: /^\/admin\/products(?:\/\d+\/edit)?\/?(?:\?.*)?$/, perm: 'products.view', keywords: 'catalog items sku' },
@@ -58,7 +58,7 @@ const navGroups = [
     label: 'SUPPLIERS',
     collapsible: [
       {
-        key: 'suppliers-group', label: 'Supplier Management', defaultOpen: true,
+        key: 'suppliers-group', label: 'Supplier Management', defaultOpen: false,
         icon: 'M4 7h16M6 7v10a2 2 0 002 2h8a2 2 0 002-2V7M9 7V5a3 3 0 016 0v2M9 11h6M9 15h4',
         children: [
           { key: 'suppliers',        label: 'All Suppliers',    href: '/admin/suppliers',        pattern: /^\/admin\/suppliers(?:\/\d+(?:\/edit)?)?\/?(?:\?.*)?$/, perm: 'suppliers.view' },
@@ -96,7 +96,7 @@ const navGroups = [
     label: 'STOREFRONT UI',
     collapsible: [
       {
-        key: 'storefront-ui-group', label: 'Storefront & Design', defaultOpen: true,
+        key: 'storefront-ui-group', label: 'Storefront & Design', defaultOpen: false,
         icon: 'M4 5a1 1 0 011-1h14a1 1 0 011 1v2a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 13a1 1 0 011-1h6a1 1 0 011 1v6a1 1 0 01-1 1H5a1 1 0 01-1-1v-6zM16 13a1 1 0 011-1h2a1 1 0 011 1v6a1 1 0 01-1 1h-2a1 1 0 01-1-1v-6z',
         children: [
           { key: 'menu-ordering',  label: 'Navbar & Menu Ordering',    href: '/admin/categories/ordering', pattern: /^\/admin\/categories\/ordering/, perm: 'menu_ordering.view', keywords: 'header menu priority' },
@@ -129,7 +129,7 @@ const navGroups = [
     label: 'INTEGRATIONS',
     collapsible: [
       {
-        key: 'dropshipping-group', label: 'Dropshipping', defaultOpen: true,
+        key: 'dropshipping-group', label: 'Dropshipping', defaultOpen: false,
         icon: 'M12 3l8 4.5v9L12 21l-8-4.5v-9z',
         children: [
           { key: 'dropshipping-dashboard',  label: 'Overview',            href: '/admin/dropshipping',            pattern: /^\/admin\/dropshipping\/?(?:\?.*)?$/, perm: 'dropshipping.view', feature: 'dropshipping' },
@@ -257,6 +257,7 @@ function CollapsibleItem({
   item,
   groupLabel,
   queryTokens,
+  bulkOpenSignal,
   compact,
   onExpandRail,
   onNavigate,
@@ -321,6 +322,12 @@ function CollapsibleItem({
     if (childActive) setOpen(true);
   }, [childActive]);
 
+  useEffect(() => {
+    if (!bulkOpenSignal) return;
+    setOpen(bulkOpenSignal.open);
+    writeBrowserStorage('localStorage', storageKey, bulkOpenSignal.open ? '1' : '0');
+  }, [bulkOpenSignal?.seq]);
+
   const effectiveOpen = hasQuery ? true : open;
   const badge = (!item.badgePerm || hasPerm(item.badgePerm)) && item.badge && admin_badges ? Number(admin_badges[item.badge] || 0) : 0;
 
@@ -335,7 +342,7 @@ function CollapsibleItem({
           writeBrowserStorage('localStorage', storageKey, '1');
           onExpandRail();
         }}
-        className={`relative w-full flex items-center justify-center px-2 py-2 rounded-lg text-sm font-medium transition-all mb-0.5
+        className={`relative w-full flex items-center justify-center px-2 py-2 rounded-lg text-sm font-medium transition-all mb-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-300
           ${childActive ? 'bg-orange-50 text-orange-600' : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'}`}
       >
         <NavIcon d={item.icon} />
@@ -358,7 +365,7 @@ function CollapsibleItem({
         type="button"
         onClick={handleToggle}
         aria-expanded={effectiveOpen}
-        className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-all mb-0.5 group
+        className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm font-medium transition-all mb-0.5 group focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-300
           ${childActive ? 'bg-orange-50 text-orange-600' : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'}`}
       >
         <NavIcon d={item.icon} />
@@ -428,6 +435,7 @@ export default function AdminLayout({ children, title }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => readBrowserStorage('localStorage', 'admin-sidebar-collapsed', '0') === '1');
   const [menuQuery, setMenuQuery] = useState('');
+  const [bulkOpenSignal, setBulkOpenSignal] = useState(null);
   const [confirmModal, setConfirmModal] = useState(null);
   const [abandonedNotifications, setAbandonedNotifications] = useState(0);
   const [abandonedCount, setAbandonedCount] = useState(Number(admin_badges?.abandoned_carts || 0));
@@ -695,7 +703,7 @@ export default function AdminLayout({ children, title }) {
         aria-label="Admin sidebar navigation"
         className={`
           fixed lg:sticky lg:top-0 lg:self-start inset-y-0 left-0 z-50
-          ${sidebarCollapsed ? 'w-60 lg:w-16' : 'w-60'}
+          ${sidebarCollapsed ? 'w-64 lg:w-16' : 'w-64'}
           h-screen bg-white border-r border-gray-100
           flex flex-col shadow-sm transition-all duration-200
           ${sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}
@@ -755,25 +763,46 @@ export default function AdminLayout({ children, title }) {
             <span className={sidebarCollapsed ? 'lg:hidden' : ''}>View Store</span>
           </a>
 
-          <div className={`relative ${sidebarCollapsed ? 'lg:hidden' : ''}`}>
-            <input
-              type="search"
-              aria-label="Filter navigation menu"
-              value={menuQuery}
-              onChange={e => setMenuQuery(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Escape' && menuQuery) { e.stopPropagation(); setMenuQuery(''); } }}
-              placeholder="Search menu…"
-              className="w-full border border-gray-200 bg-gray-50 focus:bg-white rounded-lg pl-2.5 pr-7 py-1.5 text-xs text-gray-800 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-orange-300"
-            />
-            {menuQuery && (
-              <button
-                type="button"
-                aria-label="Clear menu filter"
-                onClick={() => setMenuQuery('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 text-xs font-bold"
-              >
-                ×
-              </button>
+          <div className={`space-y-1.5 ${sidebarCollapsed ? 'lg:hidden' : ''}`}>
+            <div className="relative">
+              <input
+                type="search"
+                aria-label="Filter navigation menu"
+                value={menuQuery}
+                onChange={e => setMenuQuery(e.target.value)}
+                onKeyDown={e => { if (e.key === 'Escape' && menuQuery) { e.stopPropagation(); setMenuQuery(''); } }}
+                placeholder="Search menu…"
+                className="w-full border border-gray-200 bg-gray-50 focus:bg-white rounded-lg pl-2.5 pr-7 py-1.5 text-xs text-gray-800 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-orange-300"
+              />
+              {menuQuery && (
+                <button
+                  type="button"
+                  aria-label="Clear menu filter"
+                  onClick={() => setMenuQuery('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 text-xs font-bold"
+                >
+                  ×
+                </button>
+              )}
+            </div>
+
+            {menuTokens.length === 0 && (
+              <div className="flex items-center justify-between px-1 text-[11px] text-gray-400">
+                <button
+                  type="button"
+                  onClick={() => setBulkOpenSignal(prev => ({ open: true, seq: (prev?.seq || 0) + 1 }))}
+                  className="hover:text-orange-600 font-medium transition-colors"
+                >
+                  Expand all
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBulkOpenSignal(prev => ({ open: false, seq: (prev?.seq || 0) + 1 }))}
+                  className="hover:text-orange-600 font-medium transition-colors"
+                >
+                  Collapse all
+                </button>
+              </div>
             )}
           </div>
         </div>
@@ -834,6 +863,7 @@ export default function AdminLayout({ children, title }) {
                   item={item}
                   groupLabel={group.label}
                   queryTokens={menuTokens}
+                  bulkOpenSignal={bulkOpenSignal}
                   compact={sidebarCollapsed && !sidebarOpen}
                   onExpandRail={() => {
                     setSidebarCollapsed(false);

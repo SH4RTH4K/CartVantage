@@ -441,49 +441,6 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
     return parts.join(', ');
   };
 
-  const quickOrderForm = useForm({
-    customer_name: auth?.user?.name || '',
-    customer_phone: auth?.user?.phone || '',
-    shipping_address: auth?.user?.address || '',
-    city: 'Dhaka',
-    shipping_zone: 'inside_dhaka',
-    payment_method: 'cod',
-  });
-
-  const handleQuickOrderSubmit = async (e) => {
-    e.preventDefault();
-    try {
-      const variant = getVariantString();
-
-      const response = await fetch('/cart/buy-now', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-          'X-Requested-With': 'XMLHttpRequest',
-          'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content')
-        },
-        body: JSON.stringify({
-          product_id: product.id,
-          qty: qty,
-          variant: variant || null
-        })
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to prepare cart for quick order');
-      }
-
-      quickOrderForm.post('/checkout', {
-        preserveScroll: true,
-        onSuccess: () => setShowQuickOrder(false)
-      });
-    } catch (err) {
-      console.error(err);
-      alert('Failed to process order. Please try again.');
-    }
-  };
-
   // Parse specifications
   const specRows = useMemo(() => {
     if (!product.specifications) return [];
@@ -1208,8 +1165,11 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
                     <nav className="flex justify-center pt-4">
                       <ul className="flex items-center gap-1">
                         {reviews.links.map((link, idx) => {
-                          const isPrevOrNext = link.label.includes('Previous') || link.label.includes('Next');
-                          const label = link.label.replace('&laquo; Previous', 'Prev').replace('Next &raquo;', 'Next');
+                          const label = link.label
+                            .replace(/&laquo;\s*Previous/i, 'Prev')
+                            .replace(/Next\s*&raquo;/i, 'Next')
+                            .replace(/&laquo;/g, '«')
+                            .replace(/&raquo;/g, '»');
                           
                           if (!link.url) return null;
 
@@ -1334,7 +1294,7 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
                 View more <span aria-hidden="true">&rarr;</span>
               </Link>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4 lg:gap-5">
+            <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4 lg:gap-5">
               {related.map(rel => (
                 <ProductCard key={rel.id} product={rel} />
               ))}

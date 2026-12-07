@@ -158,9 +158,35 @@ export default function AccountIndex({ user, orders }) {
             </div>
           ))}
         </div>
+        {/* Mobile tabs row (keeps global bottom nav unobstructed) */}
+        <nav aria-label="Account sections" className="mt-3 flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 -mx-1 px-1">
+          {tabs.map(t => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setActiveTab(t.id)}
+              aria-current={activeTab === t.id ? 'page' : undefined}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all ${
+                activeTab === t.id
+                  ? 'bg-[#f2541c] text-white shadow-xs'
+                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+              }`}
+            >
+              <Icon path={t.icon} className="w-3.5 h-3.5 shrink-0" />
+              <span>{t.label}</span>
+              {t.badge > 0 && (
+                <span className={`ml-0.5 rounded-full px-1.5 py-0.2 text-[10px] font-bold ${
+                  activeTab === t.id ? 'bg-white/25 text-white' : 'bg-[#f2541c]/15 text-[#f2541c]'
+                }`}>
+                  {t.badge > 9 ? '9+' : t.badge}
+                </span>
+              )}
+            </button>
+          ))}
+        </nav>
       </div>
 
-      <div className="max-w-7xl mx-auto px-3 sm:px-4 pt-4 pb-24 lg:pb-10 lg:pt-10">
+      <div className="max-w-7xl mx-auto px-3 sm:px-4 pt-4 pb-14 lg:pb-10 lg:pt-10">
         <h1 className="hidden lg:block text-3xl font-extrabold text-gray-900 tracking-tight mb-8">My Account</h1>
 
         <div className="flex flex-col lg:flex-row gap-5 lg:items-start">
@@ -168,7 +194,7 @@ export default function AccountIndex({ user, orders }) {
           {/* ── Desktop Sidebar ──────────────────────────── */}
           <div className="hidden lg:block w-64 shrink-0 bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden sticky top-6">
             <div className="p-5 bg-gradient-to-br from-[#f15a24]/10 to-orange-50 border-b border-gray-100 flex items-center gap-3">
-              <div className="w-13 h-13 w-14 h-14 rounded-full bg-[#f15a24] text-white flex items-center justify-center text-2xl font-bold shadow-md shrink-0">
+              <div className="w-14 h-14 rounded-full bg-[#f15a24] text-white flex items-center justify-center text-2xl font-bold shadow-md shrink-0">
                 {user.name.charAt(0).toUpperCase()}
               </div>
               <div className="min-w-0">
@@ -542,26 +568,6 @@ export default function AccountIndex({ user, orders }) {
             )}
 
           </div>
-        </div>
-      </div>
-
-      {/* ── Mobile Bottom Tab Bar ──────────────────────── */}
-      <div className="lg:hidden fixed bottom-0 left-0 right-0 z-50 bg-white border-t border-gray-100 shadow-[0_-2px_16px_rgba(0,0,0,0.07)]"
-        style={{paddingBottom:'env(safe-area-inset-bottom)'}}>
-        <div className="flex items-center justify-around px-1 py-1.5">
-          {tabs.map(t => (
-            <button key={t.id} onClick={() => setActiveTab(t.id)}
-              className={`flex flex-col items-center gap-0.5 px-2 py-1.5 rounded-xl flex-1 transition-all relative ${activeTab === t.id ? 'text-[#f15a24]' : 'text-gray-400'}`}>
-              {t.badge > 0 && (
-                <span className="absolute top-0.5 right-1.5 w-4 h-4 bg-[#f15a24] text-white text-[8px] font-bold rounded-full flex items-center justify-center leading-none">
-                  {t.badge > 9 ? '9+' : t.badge}
-                </span>
-              )}
-              <Icon path={t.icon} className="w-5 h-5" />
-              <span className="text-[9px] font-semibold leading-none">{t.label}</span>
-              {activeTab === t.id && <span className="absolute bottom-0 left-1/2 -translate-x-1/2 w-4 h-0.5 bg-[#f15a24] rounded-full" />}
-            </button>
-          ))}
         </div>
       </div>
 

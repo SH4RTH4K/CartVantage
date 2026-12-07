@@ -99,29 +99,29 @@ export default function TrackPage({ order }) {
 
             {/* Tracking Timeline */}
             {order.status !== 'cancelled' && (
-              <div className="p-8 border-b border-gray-100">
+              <div className="px-4 pt-7 pb-14 sm:p-8 sm:pb-12 border-b border-gray-100">
                 <div className="relative flex justify-between items-center max-w-lg mx-auto">
                   <div className="absolute left-0 top-1/2 -translate-y-1/2 w-full h-1 bg-gray-200 rounded-full z-0"></div>
                   
-                  <div className="absolute left-0 top-1/2 -translate-y-1/2 h-1 bg-[#f15a24] rounded-full z-0 transition-all duration-500" 
+                  <div className="absolute left-0 top-1/2 -translate-y-1/2 h-1 bg-[#f2541c] rounded-full z-0 transition-all duration-500" 
                        style={{ width: `${(Math.max(0, currentStepIndex) / (steps.length - 1)) * 100}%` }}></div>
 
                   {steps.map((step, index) => {
                     const isCompleted = index <= currentStepIndex;
                     const isActive = index === currentStepIndex;
                     return (
-                      <div key={step} className="relative z-10 flex flex-col items-center gap-2">
-                        <div className={`w-8 h-8 rounded-full flex items-center justify-center border-2 bg-white transition-colors
-                          ${isCompleted ? 'border-[#f15a24] text-[#f15a24]' : 'border-gray-200 text-gray-300'}
-                          ${isActive ? 'ring-4 ring-[#f15a24]/20' : ''}
+                      <div key={step} className="relative z-10 flex flex-col items-center">
+                        <div className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center border-2 bg-white transition-colors
+                          ${isCompleted ? 'border-[#f2541c] text-[#f2541c]' : 'border-gray-200 text-gray-300'}
+                          ${isActive ? 'ring-4 ring-[#f2541c]/20' : ''}
                         `}>
                           {isCompleted ? (
-                             <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="3" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7"/></svg>
+                             <svg className="w-3.5 h-3.5 sm:w-4 sm:h-4" fill="none" stroke="currentColor" strokeWidth="3" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7"/></svg>
                           ) : (
                              <div className="w-2.5 h-2.5 rounded-full bg-gray-200"></div>
                           )}
                         </div>
-                        <span className={`text-[11px] font-bold uppercase tracking-wide absolute top-10 whitespace-nowrap ${isCompleted ? 'text-gray-800' : 'text-gray-400'}`}>
+                        <span className={`absolute top-9 sm:top-10 left-1/2 -translate-x-1/2 text-center text-[10px] sm:text-[11px] font-bold uppercase tracking-tight sm:tracking-wide leading-tight max-w-[68px] sm:max-w-none sm:whitespace-nowrap ${isCompleted ? 'text-gray-800' : 'text-gray-400'}`}>
                           {step}
                         </span>
                       </div>
@@ -192,9 +192,9 @@ export default function TrackPage({ order }) {
             </div>
             
             <div className="bg-gray-50 p-6 border-t border-gray-100 text-center">
-               <button onClick={() => window.location.href = '/track'} className="text-sm font-semibold text-gray-500 hover:text-gray-800 transition-colors">
+               <Link href="/track" className="text-sm font-semibold text-gray-500 hover:text-gray-800 transition-colors">
                  Track Another Order
-               </button>
+               </Link>
             </div>
           </div>
         )}

@@ -148,28 +148,21 @@ export default function CheckoutPage({
     <StorefrontLayout>
       <Head title="Checkout" />
 
-      {/* Header */}
-      <header className="bg-white border-b border-gray-100">
-        <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 h-16 lg:h-20 flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-2 group">
-            {app?.logo_url ? (
-              <img src={app.logo_url} alt={app?.name} className="h-9 w-auto max-w-[140px] object-contain" />
-            ) : (
-              <>
-                <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#f15a24] to-[#d94a1a] flex items-center justify-center text-white shadow-md shadow-[#f15a24]/20 group-hover:shadow-[#f15a24]/40 transition-all">
-                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
-                </div>
-                <span className="text-xl font-black text-gray-900 tracking-tight">{app?.name || 'CartVantage'}<span className="text-[#f15a24]">.</span></span>
-              </>
-            )}
-            <span className="text-[10px] sm:text-xs font-semibold text-gray-400 uppercase tracking-widest ml-2 border-l border-gray-200 pl-3">Official Checkout</span>
-          </Link>
-          <div className="flex items-center gap-2 text-sm font-bold text-gray-500">
-            <svg className="h-5 w-5 text-[#f15a24]" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg> 
-            Secure Checkout
+      {/* Checkout Assurance Bar */}
+      <div className="bg-white border-b border-slate-200/80">
+        <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 text-xs font-semibold text-slate-600">
+            <span className="inline-flex h-2 w-2 rounded-full bg-[#f2541c]" aria-hidden="true" />
+            <span className="uppercase tracking-widest text-slate-500">Official Checkout</span>
+            <span className="text-slate-300" aria-hidden="true">|</span>
+            <span>Fast Delivery &amp; Easy Returns</span>
+          </div>
+          <div className="flex items-center gap-1.5 text-xs sm:text-sm font-bold text-slate-700">
+            <svg className="h-4 w-4 text-[#f2541c]" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
+            <span>Secure Checkout</span>
           </div>
         </div>
-      </header>
+      </div>
       
       <main className="bg-gray-50 min-h-screen pb-16">
         <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 pt-8 pb-4">

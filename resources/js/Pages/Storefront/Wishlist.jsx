@@ -6,6 +6,7 @@ import { readStoredJson, removeBrowserStorage } from '@/lib/utils';
 
 export default function Wishlist() {
   const [wishlist, setWishlist] = useState([]);
+  const [confirmClear, setConfirmClear] = useState(false);
   
   useEffect(() => {
     const loadWishlist = () => {
@@ -19,11 +20,10 @@ export default function Wishlist() {
   }, []);
 
   const clearWishlist = () => {
-    if (confirm('Are you sure you want to clear your wishlist?')) {
-      removeBrowserStorage('localStorage', 'sharthak_wishlist');
-      setWishlist([]);
-      window.dispatchEvent(new Event('wishlist-updated'));
-    }
+    removeBrowserStorage('localStorage', 'sharthak_wishlist');
+    setWishlist([]);
+    setConfirmClear(false);
+    window.dispatchEvent(new Event('wishlist-updated'));
   };
 
   return (
@@ -33,27 +33,52 @@ export default function Wishlist() {
         <div className="flex flex-col sm:flex-row items-center justify-between gap-4 mb-8">
           <h1 className="text-2xl md:text-3xl font-extrabold text-gray-900 tracking-tight">My Wishlist</h1>
           {wishlist.length > 0 && (
-            <button 
-              onClick={clearWishlist}
-              className="text-sm font-semibold text-red-500 hover:text-red-700 hover:underline"
-            >
-              Clear Wishlist
-            </button>
+            confirmClear ? (
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-medium text-gray-500">Clear all items?</span>
+                <button
+                  type="button"
+                  onClick={clearWishlist}
+                  className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-red-700"
+                >
+                  Confirm Clear
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmClear(false)}
+                  className="rounded-lg bg-gray-100 px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-200"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button 
+                type="button"
+                onClick={() => setConfirmClear(true)}
+                className="text-sm font-semibold text-red-500 hover:text-red-700 hover:underline"
+              >
+                Clear Wishlist
+              </button>
+            )
           )}
         </div>
         
         {wishlist.length > 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 md:gap-5">
+          <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4 md:gap-5">
             {wishlist.map((product) => (
               <ProductCard key={product.id} product={product} />
             ))}
           </div>
         ) : (
           <div className="text-center py-16 bg-white rounded-2xl shadow-sm border border-gray-100">
-            <span className="text-5xl mb-4 block">💖</span>
+            <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-orange-50 text-[#f2541c]">
+              <svg className="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" />
+              </svg>
+            </div>
             <h2 className="text-xl font-bold text-gray-900 mb-2">Your wishlist is empty</h2>
             <p className="text-gray-500 mb-6 max-w-md mx-auto">Looks like you haven't added any products to your wishlist yet. Explore our store to find your favorites!</p>
-            <Link href="/shop" className="inline-block bg-[#f15a24] text-white font-bold py-3 px-8 rounded-xl shadow hover:bg-[#d94b1a] transition-colors">
+            <Link href="/shop" className="inline-block bg-[#f2541c] text-white font-bold py-3 px-8 rounded-xl shadow hover:bg-[#d94412] transition-colors">
               Continue Shopping
             </Link>
           </div>

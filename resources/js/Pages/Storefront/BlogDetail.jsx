@@ -1,4 +1,4 @@
-﻿import StorefrontLayout from '@/Layouts/StorefrontLayout';
+import StorefrontLayout from '@/Layouts/StorefrontLayout';
 import { Head, Link } from '@inertiajs/react';
 
 export default function BlogDetailPage({ guide, guides = [], guideCategory, guideProducts = [], seo }) {
@@ -21,7 +21,7 @@ export default function BlogDetailPage({ guide, guides = [], guideCategory, guid
             ))}
             {guideCategory && (
               <section className="mt-8 border-t border-gray-100 pt-6">
-                <h2 className="text-lg font-bold text-gray-900">Compare Bluetooth speakers</h2>
+                <h2 className="text-lg font-bold text-gray-900">Explore {guideCategory.name}</h2>
                 <Link href={guideCategory.url} className="mt-3 inline-block font-semibold text-gray-900 underline">Browse {guideCategory.name}</Link>
                 {guideProducts.length > 0 && (
                   <>

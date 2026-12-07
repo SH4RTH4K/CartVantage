@@ -9,6 +9,7 @@ export default function CartPage({ items, subtotal }) {
   const { app } = usePage().props;
   const isTemplateOne = app?.settings?.storefront_template === 'template-1';
   const [updatingKey, setUpdatingKey] = useState(null);
+  const [confirmRemoveKey, setConfirmRemoveKey] = useState(null);
 
   const handleUpdate = (key, qty) => {
     setUpdatingKey(key);
@@ -19,10 +20,20 @@ export default function CartPage({ items, subtotal }) {
   };
 
   const handleRemove = (key) => {
-    if (confirm('Are you sure you want to remove this item?')) {
+    if (confirmRemoveKey === key) {
+      setConfirmRemoveKey(null);
       router.post('/cart/remove', { key }, { preserveScroll: true });
+      return;
     }
+    setConfirmRemoveKey(key);
   };
+
+  const enabledPayments = [
+    app?.settings?.pay_cod_enabled !== false && 'Cash on Delivery',
+    app?.settings?.pay_bkash_enabled && 'bKash',
+    app?.settings?.pay_nagad_enabled && 'Nagad',
+    app?.settings?.pay_rocket_enabled && 'Rocket',
+  ].filter(Boolean);
 
   const itemsList = Object.values(items || {});
   const isEmpty = itemsList.length === 0;
@@ -125,9 +136,16 @@ export default function CartPage({ items, subtotal }) {
                               <Link href={`/product/${item.slug}`} className="font-bold text-sm text-gray-900 leading-snug hover:text-[#f15a24] line-clamp-2 transition-colors">
                                 {item.name}
                               </Link>
-                              <button onClick={() => handleRemove(item.key)} className="p-1.5 -mr-1.5 -mt-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors" aria-label="Remove">
-                                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2 -2l1 -12M9 7V4h6v3"/></svg>
-                              </button>
+                              {confirmRemoveKey === item.key ? (
+                                <div className="flex items-center gap-1">
+                                  <button type="button" onClick={() => handleRemove(item.key)} className="rounded bg-red-600 px-2 py-1 text-[11px] font-bold text-white hover:bg-red-700">Remove</button>
+                                  <button type="button" onClick={() => setConfirmRemoveKey(null)} className="rounded bg-gray-100 px-2 py-1 text-[11px] font-semibold text-gray-600 hover:bg-gray-200">Cancel</button>
+                                </div>
+                              ) : (
+                                <button type="button" onClick={() => handleRemove(item.key)} className="p-1.5 -mr-1.5 -mt-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors" aria-label="Remove">
+                                  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2 -2l1 -12M9 7V4h6v3"/></svg>
+                                </button>
+                              )}
                             </div>
                             {item.variant && (
                               <p className="text-xs font-medium text-gray-500 mt-1 bg-gray-100 inline-block px-2 py-0.5 rounded-md truncate max-w-full">
@@ -181,9 +199,16 @@ export default function CartPage({ items, subtotal }) {
                         </div>
                         
                         <div className="col-span-1 flex justify-end">
-                          <button onClick={() => handleRemove(item.key)} className="p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-xl transition-colors" aria-label="Remove">
-                            <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2 -2l1 -12M9 7V4h6v3"/></svg>
-                          </button>
+                          {confirmRemoveKey === item.key ? (
+                            <div className="flex items-center gap-1">
+                              <button type="button" onClick={() => handleRemove(item.key)} className="rounded bg-red-600 px-2 py-1 text-[11px] font-bold text-white hover:bg-red-700">Yes</button>
+                              <button type="button" onClick={() => setConfirmRemoveKey(null)} className="rounded bg-gray-100 px-2 py-1 text-[11px] font-semibold text-gray-600 hover:bg-gray-200">No</button>
+                            </div>
+                          ) : (
+                            <button type="button" onClick={() => handleRemove(item.key)} className="p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-xl transition-colors" aria-label="Remove">
+                              <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2 -2l1 -12M9 7V4h6v3"/></svg>
+                            </button>
+                          )}
                         </div>
                       </div>
                     </article>
@@ -228,11 +253,15 @@ export default function CartPage({ items, subtotal }) {
                   Proceed to Checkout
                 </button>
                 
-                <div className="mt-6 flex items-center justify-center gap-4 grayscale opacity-50">
-                  {/* Fake payment icons to make it look premium */}
-                  <svg className="w-8 h-5" viewBox="0 0 24 24" fill="currentColor"><path d="M21.5 5.5h-19C1.67 5.5 1 6.17 1 7v10c0 .83.67 1.5 1.5 1.5h19c.83 0 1.5-.67 1.5-1.5V7c0-.83-.67-1.5-1.5-1.5zm-19 2h19v2h-19v-2zm19 8h-19v-4h19v4z"/></svg>
-                  <svg className="w-8 h-5" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z"/></svg>
-                </div>
+                {enabledPayments.length > 0 && (
+                  <div className="mt-5 flex flex-wrap items-center justify-center gap-1.5">
+                    {enabledPayments.map(method => (
+                      <span key={method} className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
+                        {method}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           </div>

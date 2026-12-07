@@ -33,6 +33,25 @@
     scrollbar-width: none;  /* Firefox */
 }
 
+.custom-scrollbar {
+    scrollbar-width: thin;
+    scrollbar-color: #cbd5e1 transparent;
+}
+.custom-scrollbar::-webkit-scrollbar {
+    width: 5px;
+    height: 5px;
+}
+.custom-scrollbar::-webkit-scrollbar-track {
+    background: transparent;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb {
+    background: #cbd5e1;
+    border-radius: 999px;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+    background: #94a3b8;
+}
+
 /* Navigation stays within the content area so branding and menus remain usable. */
 .storefront-page-transition { position: relative; }
 .storefront-navigation-status { display: flex; align-items: center; justify-content: center; gap: 9px; padding: 10px 16px; border-bottom: 1px solid #e6e9ee; background: #fff; color: #687282; font-size: 13px; }

@@ -472,6 +472,7 @@ export default function ShopPage({
   const scopeRangeText = scopePriceRange?.max > 0
     ? `Category range: ৳${Number(scopePriceRange.min || 0).toLocaleString()} – ৳${Number(scopePriceRange.max).toLocaleString()}`
     : '';
+  const showRatingFilter = Boolean(selectedMinRating) || ratingCounts === null || Number(ratingCounts?.[1] ?? 0) > 0;
   const allProductsSearchUrl = q ? `/shop?q=${encodeURIComponent(q)}` : '/shop';
 
   if (isTemplateOne) {
@@ -551,12 +552,12 @@ export default function ShopPage({
 
               <div className="template-1-filter-categories">
                 <h3>Categories</h3>
-                <div className="template-1-filter-category-list max-h-60 overflow-y-auto pr-1">
+                <div className="template-1-filter-category-list max-h-60 overflow-y-auto pr-1 custom-scrollbar">
                   <Link href={buildCategoryHref(null)} className={!activeCategory && !isCollectionView ? 'is-active' : ''}>
                     <span>All Products</span>
                     <span>{allProductsCount || categories.reduce((acc, cat) => acc + cat.products_count, 0)}</span>
                   </Link>
-                  <TemplateOneCategoryLinks categories={categories} activeCategory={activeCategory} buildCategoryHref={buildCategoryHref} hideEmpty={Boolean(q)} />
+                  <TemplateOneCategoryLinks categories={categories} activeCategory={activeCategory} buildCategoryHref={buildCategoryHref} hideEmpty />
                 </div>
               </div>
 
@@ -565,12 +566,12 @@ export default function ShopPage({
                 <div className="flex items-center gap-2">
                   <div className="flex items-center flex-1 border border-gray-300 rounded-lg overflow-hidden focus-within:border-[#717fe0] focus-within:ring-1 focus-within:ring-[#717fe0] transition-all bg-white">
                     <span className="pl-3 text-xs text-gray-400 font-medium">৳</span>
-                    <input type="number" name="min" min="0" max={maxPrice} defaultValue={minVal} placeholder={scopePriceRange?.max > 0 ? String(scopePriceRange.min) : 'Min'} className="w-full min-w-0 px-2 py-2 text-sm focus:outline-none bg-transparent" />
+                    <input type="number" name="min" min="0" max={maxPrice} defaultValue={minVal} placeholder="Min" className="w-full min-w-0 px-2 py-2 text-sm focus:outline-none bg-transparent" />
                   </div>
                   <span className="text-gray-400 shrink-0">–</span>
                   <div className="flex items-center flex-1 border border-gray-300 rounded-lg overflow-hidden focus-within:border-[#717fe0] focus-within:ring-1 focus-within:ring-[#717fe0] transition-all bg-white">
                     <span className="pl-3 text-xs text-gray-400 font-medium">৳</span>
-                    <input type="number" name="max" min="0" max={maxPrice} defaultValue={maxVal} placeholder={scopePriceRange?.max > 0 ? String(scopePriceRange.max) : 'Max'} className="w-full min-w-0 px-2 py-2 text-sm focus:outline-none bg-transparent" />
+                    <input type="number" name="max" min="0" max={maxPrice} defaultValue={maxVal} placeholder="Max" className="w-full min-w-0 px-2 py-2 text-sm focus:outline-none bg-transparent" />
                   </div>
                 </div>
                 {scopeRangeText && <p className="mt-1.5 text-[11px] text-gray-500">{scopeRangeText}</p>}
@@ -613,16 +614,17 @@ export default function ShopPage({
                     const isChecked = activeAvailability.includes(opt.value);
                     const isMuted = showCounts && Number(opt.count || 0) === 0 && !isChecked;
                     return (
-                      <label key={opt.value} className={`flex items-center justify-between gap-2 min-h-[38px] py-1 cursor-pointer group ${isMuted ? 'opacity-55' : ''}`}>
+                      <label key={opt.value} className={`flex items-center justify-between gap-2 min-h-[38px] py-1 group ${isMuted ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'}`}>
                         <span className="flex items-center gap-2 min-w-0">
                           <input
                             type="checkbox"
                             name="availability[]"
                             value={opt.value}
                             defaultChecked={isChecked}
-                            className="w-4 h-4 text-[#717fe0] border-gray-300 rounded focus:ring-[#717fe0]"
+                            disabled={isMuted}
+                            className="w-4 h-4 text-[#717fe0] border-gray-300 rounded focus:ring-[#717fe0] disabled:cursor-not-allowed"
                           />
-                          <span className="text-gray-600 group-hover:text-[#717fe0]">{opt.label}</span>
+                          <span className={isMuted ? 'text-gray-400' : 'text-gray-600 group-hover:text-[#717fe0]'}>{opt.label}</span>
                         </span>
                         {showCounts && <span className="text-xs text-gray-400">{opt.count ?? 0}</span>}
                       </label>
@@ -637,16 +639,17 @@ export default function ShopPage({
                   {dealOptions.map(opt => {
                     const isMuted = showCounts && Number(opt.count || 0) === 0 && !opt.checked;
                     return (
-                      <label key={opt.name} className={`flex items-center justify-between gap-2 min-h-[38px] py-1 cursor-pointer group ${isMuted ? 'opacity-55' : ''}`}>
+                      <label key={opt.name} className={`flex items-center justify-between gap-2 min-h-[38px] py-1 group ${isMuted ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'}`}>
                         <span className="flex items-center gap-2 min-w-0">
                           <input
                             type="checkbox"
                             name={opt.name}
                             value="1"
                             defaultChecked={opt.checked}
-                            className="w-4 h-4 text-[#717fe0] border-gray-300 rounded focus:ring-[#717fe0]"
+                            disabled={isMuted}
+                            className="w-4 h-4 text-[#717fe0] border-gray-300 rounded focus:ring-[#717fe0] disabled:cursor-not-allowed"
                           />
-                          <span className="text-gray-600 group-hover:text-[#717fe0]">{opt.label}</span>
+                          <span className={isMuted ? 'text-gray-400' : 'text-gray-600 group-hover:text-[#717fe0]'}>{opt.label}</span>
                         </span>
                         {showCounts && <span className="text-xs text-gray-400">{opt.count ?? 0}</span>}
                       </label>
@@ -655,36 +658,38 @@ export default function ShopPage({
                 </div>
               </div>
 
-              <div className="flex-1 min-w-[200px]">
-                <h3 className="text-sm font-bold text-gray-900 mb-3 uppercase tracking-wider">Average Rating</h3>
-                <div className="space-y-1 text-sm">
-                  {[5, 4, 3, 2, 1].map((stars) => {
-                    const isActive = Number(selectedMinRating) === stars;
-                    const count = ratingCounts?.[stars];
-                    const isMuted = showCounts && count !== undefined && Number(count) === 0 && !isActive;
-                    return (
-                      <button
-                        key={stars}
-                        type="button"
-                        onClick={() => setSelectedMinRating(isActive ? '' : String(stars))}
-                        aria-pressed={isActive}
-                        className={`flex w-full items-center justify-between gap-2 text-left min-h-[38px] py-1 ${isActive ? 'font-bold text-[#717fe0]' : 'text-gray-600 hover:text-[#717fe0]'} ${isMuted ? 'opacity-55' : ''}`}
-                      >
-                        <span className="flex items-center gap-2">
-                          <span>{'★'.repeat(stars)}{'☆'.repeat(5 - stars)}</span>
-                          <span className="text-xs">&amp; Up</span>
-                        </span>
-                        {showCounts && count !== undefined && <span className="text-xs text-gray-400">{count}</span>}
-                      </button>
-                    );
-                  })}
+              {showRatingFilter && (
+                <div className="flex-1 min-w-[200px]">
+                  <h3 className="text-sm font-bold text-gray-900 mb-3 uppercase tracking-wider">Average Rating</h3>
+                  <div className="space-y-1 text-sm">
+                    {[5, 4, 3, 2, 1].map((stars) => {
+                      const isActive = Number(selectedMinRating) === stars;
+                      const count = ratingCounts?.[stars];
+                      const isMuted = showCounts && count !== undefined && Number(count) === 0 && !isActive;
+                      return (
+                        <button
+                          key={stars}
+                          type="button"
+                          onClick={() => setSelectedMinRating(isActive ? '' : String(stars))}
+                          aria-pressed={isActive}
+                          className={`flex w-full items-center justify-between gap-2 text-left min-h-[38px] py-1 ${isActive ? 'font-bold text-[#717fe0]' : 'text-gray-600 hover:text-[#717fe0]'} ${isMuted ? 'opacity-50' : ''}`}
+                        >
+                          <span className="flex items-center gap-2">
+                            <span>{'★'.repeat(stars)}{'☆'.repeat(5 - stars)}</span>
+                            <span className="text-xs">&amp; Up</span>
+                          </span>
+                          {showCounts && count !== undefined && <span className="text-xs text-gray-400">{count}</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
+              )}
 
               {variantFilters?.length > 0 && variantFilters.map(group => (
                 <div key={group.type} className="flex-1 min-w-[200px]">
                   <h3 className="text-sm font-bold text-gray-900 mb-3 uppercase tracking-wider">{group.type}</h3>
-                  <div className="space-y-1 max-h-44 overflow-y-auto pr-1">
+                  <div className="space-y-1 max-h-44 overflow-y-auto pr-1 custom-scrollbar">
                     {group.options.map(option => (
                       <label key={option.value} className="flex items-center justify-between gap-2 min-h-[38px] py-1 cursor-pointer group">
                         <span className="flex items-center gap-2 min-w-0">
@@ -800,7 +805,7 @@ export default function ShopPage({
               {/* Categories */}
               <div>
                 <h3 className="text-sm font-bold text-gray-900 mb-3 uppercase tracking-wider">Categories</h3>
-                <ul className="space-y-2 text-sm max-h-64 overflow-y-auto pr-1 custom-scrollbar">
+                <ul className="space-y-1.5 text-sm max-h-72 lg:max-h-none overflow-y-auto lg:overflow-visible pr-1 custom-scrollbar">
                   <li>
                     <Link href={buildCategoryHref(null)} className={`flex items-center justify-between py-1 group ${!activeCategory && !isCollectionView ? 'text-[#f15a24] font-bold' : 'text-gray-600 hover:text-[#f15a24]'}`}>
                       <span className="truncate">All Products</span>
@@ -809,7 +814,7 @@ export default function ShopPage({
                       </span>
                     </Link>
                   </li>
-                  <TemplateTwoCategoryLinks categories={categories} activeCategory={activeCategory} buildCategoryHref={buildCategoryHref} hideEmpty={Boolean(q)} />
+                  <TemplateTwoCategoryLinks categories={categories} activeCategory={activeCategory} buildCategoryHref={buildCategoryHref} hideEmpty />
                 </ul>
               </div>
 
@@ -821,65 +826,68 @@ export default function ShopPage({
                 <div className="flex items-center gap-2">
                   <div className="flex items-center flex-1 border border-gray-200 rounded-lg overflow-hidden focus-within:border-[#f15a24] focus-within:ring-1 focus-within:ring-[#f15a24] transition-all">
                     <span className="pl-3 text-xs text-gray-400 font-medium">৳</span>
-                    <input type="number" name="min" min="0" max={maxPrice} defaultValue={minVal} placeholder={scopePriceRange?.max > 0 ? String(scopePriceRange.min) : 'Min'} className="w-full min-w-0 px-2 py-2 text-sm focus:outline-none bg-transparent" />
+                    <input type="number" name="min" min="0" max={maxPrice} defaultValue={minVal} placeholder="Min" className="w-full min-w-0 px-2 py-2 text-sm focus:outline-none bg-transparent" />
                   </div>
                   <span className="text-gray-400 shrink-0">–</span>
                   <div className="flex items-center flex-1 border border-gray-200 rounded-lg overflow-hidden focus-within:border-[#f15a24] focus-within:ring-1 focus-within:ring-[#f15a24] transition-all">
                     <span className="pl-3 text-xs text-gray-400 font-medium">৳</span>
-                    <input type="number" name="max" min="0" max={maxPrice} defaultValue={maxVal} placeholder={scopePriceRange?.max > 0 ? String(scopePriceRange.max) : 'Max'} className="w-full min-w-0 px-2 py-2 text-sm focus:outline-none bg-transparent" />
+                    <input type="number" name="max" min="0" max={maxPrice} defaultValue={maxVal} placeholder="Max" className="w-full min-w-0 px-2 py-2 text-sm focus:outline-none bg-transparent" />
                   </div>
                 </div>
                 {scopeRangeText && <p className="mt-1.5 text-[11px] text-gray-500">{scopeRangeText}</p>}
               </div>
 
-              <div className="h-px bg-gray-100"></div>
-
               {/* Average Rating */}
-              <div>
-                <h3 className="text-sm font-bold text-gray-900 mb-3 uppercase tracking-wider">Average Rating</h3>
-                <ul className="space-y-1 text-sm">
-                  {[5, 4, 3, 2, 1].map((stars) => {
-                    const isActive = Number(selectedMinRating) === stars;
-                    const count = ratingCounts?.[stars];
-                    const isMuted = showCounts && count !== undefined && Number(count) === 0 && !isActive;
-                    return (
-                      <li key={stars}>
-                        <button
-                          type="button"
-                          onClick={() => setSelectedMinRating(isActive ? '' : String(stars))}
-                          aria-pressed={isActive}
-                          className={`flex w-full items-center justify-between gap-2 text-left min-h-[40px] py-1 ${isActive ? 'font-bold text-[#c83e0b]' : 'text-gray-600 hover:text-[#c83e0b]'} ${isMuted ? 'opacity-55' : ''}`}
-                        >
-                          <span className="flex items-center gap-2">
-                            <span className={`w-4 h-4 rounded border flex items-center justify-center transition-colors ${isActive ? 'bg-[#c83e0b] border-[#c83e0b]' : 'border-gray-300'}`}>
-                              {isActive && <svg className="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7"/></svg>}
-                            </span>
-                            <span className="flex items-center gap-0.5">
-                              <span className="text-amber-400 tracking-tight leading-none text-base">{'★'.repeat(stars)}</span>
-                              <span className="text-gray-200 tracking-tight leading-none text-base">{'★'.repeat(5 - stars)}</span>
-                            </span>
-                            <span className="text-xs text-gray-500">& Up</span>
-                          </span>
-                          {showCounts && count !== undefined && (
-                            <span className="text-xs text-gray-400">{count}</span>
-                          )}
-                        </button>
-                      </li>
-                    );
-                  })}
-                  {selectedMinRating && (
-                    <li className="pt-1">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedMinRating('')}
-                        className="text-xs font-semibold text-[#c83e0b] hover:underline pl-6"
-                      >
-                        Clear rating
-                      </button>
-                    </li>
-                  )}
-                </ul>
-              </div>
+              {showRatingFilter && (
+                <>
+                  <div className="h-px bg-gray-100"></div>
+                  <div>
+                    <h3 className="text-sm font-bold text-gray-900 mb-3 uppercase tracking-wider">Average Rating</h3>
+                    <ul className="space-y-1 text-sm">
+                      {[5, 4, 3, 2, 1].map((stars) => {
+                        const isActive = Number(selectedMinRating) === stars;
+                        const count = ratingCounts?.[stars];
+                        const isMuted = showCounts && count !== undefined && Number(count) === 0 && !isActive;
+                        return (
+                          <li key={stars}>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedMinRating(isActive ? '' : String(stars))}
+                              aria-pressed={isActive}
+                              className={`flex w-full items-center justify-between gap-2 text-left min-h-[40px] py-1 ${isActive ? 'font-bold text-[#c83e0b]' : 'text-gray-600 hover:text-[#c83e0b]'} ${isMuted ? 'opacity-50' : ''}`}
+                            >
+                              <span className="flex items-center gap-2">
+                                <span className={`w-4 h-4 rounded border flex items-center justify-center transition-colors ${isActive ? 'bg-[#c83e0b] border-[#c83e0b]' : 'border-gray-300'}`}>
+                                  {isActive && <svg className="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7"/></svg>}
+                                </span>
+                                <span className="flex items-center gap-0.5">
+                                  <span className="text-amber-400 tracking-tight leading-none text-base">{'★'.repeat(stars)}</span>
+                                  <span className="text-gray-200 tracking-tight leading-none text-base">{'★'.repeat(5 - stars)}</span>
+                                </span>
+                                <span className="text-xs text-gray-500">& Up</span>
+                              </span>
+                              {showCounts && count !== undefined && (
+                                <span className="text-xs text-gray-400">{count}</span>
+                              )}
+                            </button>
+                          </li>
+                        );
+                      })}
+                      {selectedMinRating && (
+                        <li className="pt-1">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedMinRating('')}
+                            className="text-xs font-semibold text-[#c83e0b] hover:underline pl-6"
+                          >
+                            Clear rating
+                          </button>
+                        </li>
+                      )}
+                    </ul>
+                  </div>
+                </>
+              )}
 
               {/* Brands (multi-select) */}
               {brandOptions.length > 0 && (
@@ -895,7 +903,7 @@ export default function ShopPage({
                         All Brands
                       </Link>
                     </div>
-                    <ul className="space-y-1 max-h-48 overflow-y-auto text-sm pr-2 custom-scrollbar">
+                    <ul className="space-y-1 max-h-56 lg:max-h-none overflow-y-auto lg:overflow-visible text-sm pr-1 custom-scrollbar">
                       {brandOptions.map((brand) => (
                         <li key={brand.name}>
                           <label className="flex items-center justify-between gap-2.5 min-h-[40px] py-1 cursor-pointer text-gray-600 hover:text-[#c83e0b] group">
@@ -925,16 +933,17 @@ export default function ShopPage({
                     const isMuted = showCounts && Number(opt.count || 0) === 0 && !isChecked;
                     return (
                       <li key={opt.value}>
-                        <label className={`flex items-center justify-between gap-2.5 min-h-[40px] py-1 cursor-pointer text-gray-600 hover:text-[#c83e0b] group ${isMuted ? 'opacity-55' : ''}`}>
+                        <label className={`flex items-center justify-between gap-2.5 min-h-[40px] py-1 group ${isMuted ? 'cursor-not-allowed opacity-50 text-gray-400' : 'cursor-pointer text-gray-600 hover:text-[#c83e0b]'}`}>
                           <span className="flex items-center gap-2.5 min-w-0">
                             <input
                               type="checkbox"
                               name="availability[]"
                               value={opt.value}
                               defaultChecked={isChecked}
-                              className="w-4 h-4 rounded text-[#c83e0b] border-gray-300 focus:ring-[#c83e0b]"
+                              disabled={isMuted}
+                              className="w-4 h-4 rounded text-[#c83e0b] border-gray-300 focus:ring-[#c83e0b] disabled:cursor-not-allowed"
                             />
-                            <span className="group-hover:font-medium">{opt.label}</span>
+                            <span className={isMuted ? '' : 'group-hover:font-medium'}>{opt.label}</span>
                           </span>
                           {showCounts && <span className="text-xs text-gray-400">{opt.count ?? 0}</span>}
                         </label>
@@ -954,16 +963,17 @@ export default function ShopPage({
                     const isMuted = showCounts && Number(opt.count || 0) === 0 && !opt.checked;
                     return (
                       <li key={opt.name}>
-                        <label className={`flex items-center justify-between gap-2.5 min-h-[40px] py-1 cursor-pointer text-gray-600 hover:text-[#c83e0b] group ${isMuted ? 'opacity-55' : ''}`}>
+                        <label className={`flex items-center justify-between gap-2.5 min-h-[40px] py-1 group ${isMuted ? 'cursor-not-allowed opacity-50 text-gray-400' : 'cursor-pointer text-gray-600 hover:text-[#c83e0b]'}`}>
                           <span className="flex items-center gap-2.5 min-w-0">
                             <input
                               type="checkbox"
                               name={opt.name}
                               value="1"
                               defaultChecked={opt.checked}
-                              className="w-4 h-4 rounded text-[#c83e0b] border-gray-300 focus:ring-[#c83e0b]"
+                              disabled={isMuted}
+                              className="w-4 h-4 rounded text-[#c83e0b] border-gray-300 focus:ring-[#c83e0b] disabled:cursor-not-allowed"
                             />
-                            <span className="group-hover:font-medium">{opt.label}</span>
+                            <span className={isMuted ? '' : 'group-hover:font-medium'}>{opt.label}</span>
                           </span>
                           {showCounts && <span className="text-xs text-gray-400">{opt.count ?? 0}</span>}
                         </label>
@@ -977,7 +987,7 @@ export default function ShopPage({
                 <div key={group.type}>
                   <div className="h-px bg-gray-100 mb-6"></div>
                   <h3 className="text-sm font-bold text-gray-900 mb-3 uppercase tracking-wider">{group.type}</h3>
-                  <ul className="space-y-1 max-h-48 overflow-y-auto text-sm pr-2 custom-scrollbar">
+                  <ul className="space-y-1 max-h-56 lg:max-h-none overflow-y-auto lg:overflow-visible text-sm pr-1 custom-scrollbar">
                     {group.options.map(option => (
                       <li key={option.value}>
                         <label className="flex items-center justify-between gap-2.5 min-h-[40px] py-1 cursor-pointer text-gray-600 hover:text-[#c83e0b] group">

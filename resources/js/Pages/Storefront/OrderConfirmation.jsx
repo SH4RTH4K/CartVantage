@@ -7,9 +7,9 @@ import Confetti from 'react-confetti';
 import { useWindowSize } from 'react-use';
 import { trackPurchase } from '@/lib/tracking';
 
-export default function OrderConfirmationPage({ order, trackingOrder }) {
+export default function OrderConfirmationPage({ order, trackingOrder, invoiceUrl }) {
   const { app } = usePage().props;
-  const showDeliveryUpfront = app.settings?.cod_delivery_upfront !== false;
+  const showDeliveryUpfront = app.settings?.cod_delivery_upfront === true && Number(order.shipping_charge) > 0;
 
   const isCod = order.payment_method === 'cod';
   const isMobileBanking = ['bkash', 'nagad', 'rocket'].includes(order.payment_method);
@@ -26,7 +26,11 @@ export default function OrderConfirmationPage({ order, trackingOrder }) {
   };
   const paymentMethodLabel = order.payment_method_label || methodLabels[order.payment_method] || order.payment_method;
 
-  const shippingZoneLabel = order.shipping_zone === 'inside_dhaka' ? 'Inside Dhaka' : 'Outside Dhaka';
+  const shippingZoneLabel = order.shipping_zone === 'inside_dhaka'
+    ? 'Inside Dhaka'
+    : order.shipping_zone === 'pickup'
+      ? (app.settings?.ship_pickup_label || 'Store Pickup')
+      : 'Outside Dhaka';
   const { width, height } = useWindowSize();
   const [showConfetti, setShowConfetti] = useState(true);
 
@@ -198,8 +202,8 @@ export default function OrderConfirmationPage({ order, trackingOrder }) {
               </div>
             ) : isMobileBanking ? (
               <div className="mt-2 space-y-1">
-                <p className="text-gray-600 font-medium">Sender: <span className="font-bold text-gray-900">{order.payment_sender_number}</span></p>
-                <p className="text-gray-600 font-medium">Txn: <span className="font-bold text-gray-900">{order.payment_txn_id}</span></p>
+                <p className="text-gray-600 font-medium">Sender: <span className="font-bold text-gray-900">{order.payment_sender_masked || order.payment_sender_number || 'Provided'}</span></p>
+                <p className="text-gray-600 font-medium">Txn: <span className="font-bold text-gray-900">{order.payment_txn_masked || order.payment_txn_id || 'Submitted'}</span></p>
               </div>
             ) : null}
             
@@ -212,17 +216,19 @@ export default function OrderConfirmationPage({ order, trackingOrder }) {
         </div>
 
         <div className="mt-10 flex flex-col sm:flex-row items-center justify-center gap-3">
-          <a
-            href={`/order/${order.order_number}/invoice?token=${order.confirmation_token}`}
-            target="_blank"
-            rel="noreferrer"
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-white border-2 border-gray-200 text-gray-800 font-extrabold px-7 py-3.5 shadow-sm hover:bg-gray-50 transition-colors"
-          >
-            <svg className="w-5 h-5 text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
-            </svg>
-            প্রিন্ট / ডাউনলোড ইনভয়েস
-          </a>
+          {invoiceUrl && (
+            <a
+              href={invoiceUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-white border-2 border-gray-200 text-gray-800 font-extrabold px-7 py-3.5 shadow-sm hover:bg-gray-50 transition-colors"
+            >
+              <svg className="w-5 h-5 text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+              </svg>
+              Print / Download Invoice
+            </a>
+          )}
 
           <Link href="/shop" className="w-full sm:w-auto inline-flex items-center justify-center rounded-xl bg-gray-900 text-white font-extrabold px-8 py-3.5 shadow-md shadow-gray-900/20 hover:bg-black transition-transform hover:-translate-y-0.5">
             Continue Shopping

@@ -24,7 +24,13 @@ export default function CheckoutPage({
     city: user?.city || '',
     postal_code: user?.postal_code || '',
     shipping_zone: 'inside_dhaka',
-    payment_method: paySettings?.cod_enabled ? 'cod' : (paySettings?.bkash_enabled && paySettings?.bkash_number ? 'bkash' : ''),
+    payment_method: paySettings?.cod_enabled
+      ? 'cod'
+      : (paySettings?.bkash_enabled && paySettings?.bkash_number
+        ? 'bkash'
+        : (paySettings?.nagad_enabled && paySettings?.nagad_number
+          ? 'nagad'
+          : (paySettings?.rocket_enabled && paySettings?.rocket_number ? 'rocket' : ''))),
     payment_sender_number: '',
     payment_txn_id: '',
     delivery_note: '',
@@ -47,7 +53,7 @@ export default function CheckoutPage({
       ? 0
       : (data.shipping_zone === 'inside_dhaka' ? shipInside : shipOutside);
     const taxable = Math.max(0, subtotal - discount);
-    const tax = Math.round((taxable * taxPercent) / 100);
+    const tax = Math.round(((taxable * Number(taxPercent || 0)) / 100) * 100) / 100;
     const total = taxable + fee + tax;
     const payLater = Math.max(0, total - fee);
 
@@ -165,7 +171,8 @@ export default function CheckoutPage({
       </div>
       
       <main className="bg-gray-50 min-h-screen pb-16">
-        <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 pt-8 pb-4">
+        <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 pb-4">
+          <h1 className="text-xl sm:text-2xl font-extrabold text-gray-900 mb-3">Checkout</h1>
           <ol className="flex items-center gap-3 text-sm font-bold">
             <li className="flex items-center gap-2 text-[#f15a24]">
               <span className="grid h-7 w-7 place-items-center rounded-full bg-[#f15a24] text-white text-xs shadow-md shadow-[#f15a24]/20">1</span> 

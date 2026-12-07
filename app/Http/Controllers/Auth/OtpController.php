@@ -63,7 +63,7 @@ class OtpController extends Controller
 
         Auth::login($user, true);
 
-        return redirect()->route('account')->with('status', 'Your email has been verified.');
+        return redirect()->intended(route('account'))->with('status', 'Your email has been verified.');
     }
 
     public function resend(Request $request, OtpService $otp)

@@ -313,7 +313,7 @@ export default function ProductPage(props) {
 }
 
 function ProductDetail({ product, related, sizes, colors, weights, variantGroups = [], initialVariants = {}, features, reviews, canReview, auth, seo, categoryPath = [] }) {
-  const { app } = usePage().props;
+  const { app, errors: pageErrors } = usePage().props;
   const settings = app?.settings || {};
   const isTemplateOne = settings.storefront_template === 'template-1';
 
@@ -355,19 +355,40 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
     ? product.description
     : (hasDescriptionContent(product.short_description) ? product.short_description : product.meta_description);
   
+  const tracksVariantStock = useMemo(() => {
+    const groups = variantGroups?.length ? variantGroups : [
+      ...(colors?.length ? [{ name: 'Color', options: colors }] : []),
+      ...(sizes?.length ? [{ name: 'Size', options: sizes }] : []),
+      ...(weights?.length ? [{ name: 'Weight', options: weights }] : []),
+    ];
+    return groups.some(grp => (grp.options || []).some(opt => Number(opt.stock || 0) > 0));
+  }, [variantGroups, colors, sizes, weights]);
+
   // Dynamic variant state
   const [selectedVariants, setSelectedVariants] = useState(() => {
+    const pickDefault = (options = [], preferred) => {
+      if (preferred) {
+        const match = options.find(option => option.value === preferred);
+        if (match) return match.value;
+      }
+      if (tracksVariantStock) {
+        const firstInStock = options.find(option => Number(option.stock || 0) > 0);
+        if (firstInStock) return firstInStock.value;
+      }
+      return options[0]?.value;
+    };
+
     const init = {};
     if (variantGroups && variantGroups.length > 0) {
       variantGroups.forEach(grp => {
         if (grp.options && grp.options.length > 0) {
-          init[grp.name] = grp.options.find(option => option.value === initialVariants[grp.name])?.value || grp.options[0].value;
+          init[grp.name] = pickDefault(grp.options, initialVariants[grp.name]);
         }
       });
     } else {
-      if (colors?.length > 0) init['Color'] = colors[0].value;
-      if (sizes?.length > 0) init['Size'] = sizes[0].value;
-      if (weights?.length > 0) init['Weight'] = weights[0].value;
+      if (colors?.length > 0) init['Color'] = pickDefault(colors);
+      if (sizes?.length > 0) init['Size'] = pickDefault(sizes);
+      if (weights?.length > 0) init['Weight'] = pickDefault(weights);
     }
     return init;
   });
@@ -550,7 +571,36 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
     ) });
   };
 
-  const { canOrder: inStock } = productAvailability(product);
+  const selectedVariantAvailableStock = useMemo(() => {
+    const parentAvail = productAvailability(product);
+    if (!tracksVariantStock) return parentAvail.stock;
+    const groups = variantGroups?.length ? variantGroups : [
+      ...(colors?.length ? [{ name: 'Color', options: colors }] : []),
+      ...(sizes?.length ? [{ name: 'Size', options: sizes }] : []),
+      ...(weights?.length ? [{ name: 'Weight', options: weights }] : []),
+    ];
+    const selectedStocks = groups
+      .map(grp => {
+        const val = selectedVariants[grp.name];
+        const opt = (grp.options || []).find(item => item.value === val);
+        return opt ? Math.max(0, Number(opt.stock || 0)) : null;
+      })
+      .filter(stock => stock !== null);
+    if (selectedStocks.length === 0) return parentAvail.stock;
+    return Math.min(parentAvail.stock, ...selectedStocks);
+  }, [product, tracksVariantStock, variantGroups, colors, sizes, weights, selectedVariants]);
+
+  const effectiveProduct = useMemo(() => {
+    if (!tracksVariantStock || product.allow_backorder) return product;
+    return {
+      ...product,
+      available_stock_quantity: selectedVariantAvailableStock,
+      can_order: selectedVariantAvailableStock > 0,
+      availability_label: selectedVariantAvailableStock > 0 ? 'In Stock' : 'Out of Stock',
+    };
+  }, [product, tracksVariantStock, selectedVariantAvailableStock]);
+
+  const { canOrder: inStock } = productAvailability(effectiveProduct);
   const activeImageRecord = (product.images || []).find(image => image.path === activeImage);
   const mainImageUrl = productGalleryImageUrl(activeImageRecord || { path: activeImage, alt: product.name });
   const previewImageUrl = activeImageRecord?.id ? productGalleryImageUrl(activeImageRecord, 320) : imageUrl(activeImage, product.name);
@@ -684,8 +734,8 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
                     onClick={handleAddToCart}
                     className={`${productButtonClass} template-1-reference-action-button`}
                     style={{
-                      backgroundColor: '#717fe0',
-                      color: '#ffffff',
+                      backgroundColor: addCartBgColor || '#717fe0',
+                      color: addCartTextColor || '#ffffff',
                       boxShadow: '0 4px 6px rgba(0, 0, 0, 0.18)'
                     }}
                   >
@@ -700,8 +750,8 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
                     onClick={handleBuyNow}
                     className={`${productButtonClass} template-1-reference-action-button`}
                     style={{
-                      backgroundColor: '#717fe0',
-                      color: '#ffffff',
+                      backgroundColor: buyBgColor || '#222222',
+                      color: buyTextColor || '#ffffff',
                       boxShadow: '0 4px 6px rgba(0, 0, 0, 0.18)'
                     }}
                   >
@@ -711,6 +761,42 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
                     <span>{buyText}</span>
                   </button>
                 </div>
+              </div>
+              {pageErrors?.cart && (
+                <p role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">{pageErrors.cart}</p>
+              )}
+              <div className="mt-3 flex flex-wrap gap-2">
+                {isCodEnabled && (
+                  <button
+                    type="button"
+                    disabled={!inStock}
+                    onClick={() => setShowQuickOrder(true)}
+                    className="rounded-lg px-4 py-2.5 text-xs font-bold shadow-sm transition hover:opacity-95 disabled:opacity-50"
+                    style={{ backgroundColor: codBgColor, color: codTextColor }}
+                  >
+                    {codText}
+                  </button>
+                )}
+                {isWhatsappEnabled && whatsappDigits && (
+                  <a
+                    href={`https://wa.me/${whatsappDigits}?text=${encodeURIComponent(`Assalamu Alaikum! I would like to order:\n*${product.name}*\nPrice: ${money(priceData.price)}${productShareUrl ? `\nLink: ${productShareUrl}` : ''}`)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="rounded-lg px-4 py-2.5 text-xs font-bold shadow-sm transition hover:opacity-95"
+                    style={{ backgroundColor: whatsappBgColor, color: whatsappTextColor }}
+                  >
+                    {whatsappText}
+                  </a>
+                )}
+                {isCallEnabled && callNumber && (
+                  <a
+                    href={`tel:${callNumber}`}
+                    className="rounded-lg px-4 py-2.5 text-xs font-bold shadow-sm transition hover:opacity-95"
+                    style={{ backgroundColor: callBgColor, color: callTextColor }}
+                  >
+                    {callText}
+                  </a>
+                )}
               </div>
             </div>
           </div>
@@ -730,7 +816,7 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
               </tbody></table>
             )}
             {activeTab === 'rev' && (
-              <div className="template-1-review-list">
+              <div className="template-1-review-list space-y-6">
                 {(reviews?.data || []).length === 0 ? <p>No reviews yet. Be the first to review this product.</p> : reviews.data.map(review => (
                   <article key={review.id}>
                     <div className="template-1-product-rating">{'★'.repeat(review.rating)}<span>{'★'.repeat(5 - review.rating)}</span> <small>{review.author_name}</small></div>
@@ -738,6 +824,37 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
                     <p>{review.body}</p>
                   </article>
                 ))}
+                {reviews?.last_page > 1 && (
+                  <nav className="flex flex-wrap gap-1.5 pt-2" aria-label="Review pages">
+                    {reviews.links.map((link, idx) => link.url ? (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => router.get(link.url, {}, { preserveScroll: true })}
+                        className={`px-3 py-1 rounded border text-xs font-semibold ${link.active ? 'bg-[#222] text-white border-[#222]' : 'bg-white text-gray-700 border-gray-300'}`}
+                      >
+                        {link.label.replace(/&laquo;\s*Previous/i, 'Prev').replace(/Next\s*&raquo;/i, 'Next').replace(/&laquo;/g, '«').replace(/&raquo;/g, '»')}
+                      </button>
+                    ) : null)}
+                  </nav>
+                )}
+                <div className="border-t border-gray-200 pt-5 max-w-lg">
+                  <h3 className="text-base font-bold text-gray-900 mb-3">Write a review</h3>
+                  {!auth?.user ? (
+                    <p className="text-sm text-gray-600"><Link href="/login" className="font-bold underline">Sign in</Link> to submit a review.</p>
+                  ) : !canReview ? (
+                    <p className="text-sm text-gray-600">Available after purchasing this product.</p>
+                  ) : (
+                    <form onSubmit={submitReview} className="space-y-3">
+                      <select value={reviewForm.data.rating} onChange={e => reviewForm.setData('rating', Number(e.target.value))} className="border border-gray-300 rounded px-3 py-2 text-sm">
+                        {[5, 4, 3, 2, 1].map(star => <option key={star} value={star}>{star} Stars</option>)}
+                      </select>
+                      <input type="text" placeholder="Title (optional)" value={reviewForm.data.title} onChange={e => reviewForm.setData('title', e.target.value)} className="w-full border border-gray-300 rounded px-3 py-2 text-sm" />
+                      <textarea rows="3" required placeholder="Share your experience..." value={reviewForm.data.body} onChange={e => reviewForm.setData('body', e.target.value)} className="w-full border border-gray-300 rounded px-3 py-2 text-sm" />
+                      <button type="submit" disabled={reviewForm.processing} className="template-1-primary-button">{reviewForm.processing ? 'Submitting...' : 'Submit Review'}</button>
+                    </form>
+                  )}
+                </div>
               </div>
             )}
           </section>
@@ -898,6 +1015,7 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
                       <div className="flex flex-wrap gap-2.5">
                         {(grp.options || []).map(opt => {
                           const isSelected = currentVal === opt.value;
+                          const optOutOfStock = tracksVariantStock && !product.allow_backorder && Number(opt.stock || 0) <= 0;
                           return (
                             <button
                               key={opt.id || opt.value}
@@ -905,13 +1023,15 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
                               onClick={() => {
                                 setSelectedVariants(prev => ({ ...prev, [grp.name]: opt.value }));
                                 if (opt.image_path) {
-                                  setActiveImage(opt.image_path);
+                                  selectImage(opt.image_path);
                                 }
                               }}
                               className={`storefront-variant-option px-3.5 py-2 rounded-xl text-sm font-semibold transition-all flex items-center gap-2 border cursor-pointer ${isSelected ? 'storefront-variant-option--selected' : ''} ${
                                 isSelected
-                                  ? 'bg-[#f15a24] text-white shadow-md shadow-[#f15a24]/20 border-[#f15a24] ring-2 ring-orange-200'
-                                  : 'bg-white border-gray-200 text-gray-700 hover:border-[#f15a24] hover:text-[#f15a24]'
+                                  ? 'bg-[#c83e0b] text-white shadow-md shadow-[#c83e0b]/20 border-[#c83e0b] ring-2 ring-orange-200'
+                                  : optOutOfStock
+                                    ? 'bg-gray-50 border-gray-200 text-gray-400 hover:border-gray-300'
+                                    : 'bg-white border-gray-200 text-gray-700 hover:border-[#c83e0b] hover:text-[#c83e0b]'
                               }`}
                             >
                               {/* Color Swatch Circle for color attributes */}
@@ -979,6 +1099,11 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
                   </div>
 
                   <div className="flex flex-col gap-3">
+                    {pageErrors?.cart && (
+                      <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-red-700">
+                        {pageErrors.cart}
+                      </div>
+                    )}
                     {/* Free Delivery Banner */}
                     {product.is_free_shipping && (
                       <div className="flex items-center gap-2.5 px-3.5 py-2.5 bg-emerald-50/90 border border-emerald-200/80 rounded-xl text-emerald-800 text-xs sm:text-sm font-semibold">
@@ -1043,7 +1168,7 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
                           href={`https://wa.me/${whatsappDigits}?text=${encodeURIComponent(`Hi, I want to order ${product.name}. Link: ${productShareUrl}`)}`}
                           target="_blank"
                           rel="noreferrer"
-                          className={`font-semibold rounded-md shadow-sm transition-all hover:opacity-90 h-[40px] sm:h-[46px] flex items-center justify-center gap-1.5 sm:gap-2 px-1 sm:px-2 min-w-0 overflow-hidden ${!isCallEnabled ? 'col-span-2' : ''}`}
+                          className={`font-semibold rounded-md shadow-sm transition-all hover:opacity-90 h-[40px] sm:h-[46px] flex items-center justify-center gap-1.5 sm:gap-2 px-1 sm:px-2 min-w-0 overflow-hidden ${!(isCallEnabled && callNumber) ? 'col-span-2' : ''}`}
                           style={{
                             backgroundColor: whatsappBgColor,
                             color: whatsappTextColor
@@ -1054,10 +1179,10 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
                         </a>
                       )}
 
-                      {isCallEnabled && (
+                      {isCallEnabled && callNumber && (
                         <a
                           href={`tel:${callNumber}`}
-                          className={`font-semibold rounded-md shadow-sm transition-all hover:opacity-90 h-[40px] sm:h-[46px] flex items-center justify-center gap-1.5 sm:gap-2 px-1 sm:px-2 min-w-0 overflow-hidden ${!isWhatsappEnabled ? 'col-span-2' : ''}`}
+                          className={`font-semibold rounded-md shadow-sm transition-all hover:opacity-90 h-[40px] sm:h-[46px] flex items-center justify-center gap-1.5 sm:gap-2 px-1 sm:px-2 min-w-0 overflow-hidden ${!(isWhatsappEnabled && whatsappDigits) ? 'col-span-2' : ''}`}
                           style={{
                             backgroundColor: callBgColor,
                             color: callTextColor
@@ -1290,9 +1415,11 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
           <div>
             <div className="flex items-center justify-between mb-6">
               <h2 className="text-2xl font-extrabold text-gray-900 tracking-tight">You Might Also Like</h2>
-              <Link href={`/category/${product.category?.slug}`} className="text-sm font-bold text-[#f15a24] hover:text-[#d94a1a] transition-colors">
-                View more <span aria-hidden="true">&rarr;</span>
-              </Link>
+              {product.category?.slug && (
+                <Link href={`/category/${product.category.slug}`} className="text-sm font-bold text-[#c83e0b] hover:text-[#a83207] transition-colors">
+                  View more <span aria-hidden="true">&rarr;</span>
+                </Link>
+              )}
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4 lg:gap-5">
               {related.map(rel => (

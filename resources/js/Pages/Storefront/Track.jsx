@@ -1,6 +1,6 @@
 import SourcingNotice from '@/Components/Storefront/SourcingNotice';
 import StorefrontLayout from '@/Layouts/StorefrontLayout';
-import { Head, usePage, useForm } from '@inertiajs/react';
+import { Head, Link, usePage, useForm } from '@inertiajs/react';
 import { imageUrl } from '@/lib/utils';
 
 export default function TrackPage({ order }) {

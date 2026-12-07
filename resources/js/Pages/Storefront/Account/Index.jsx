@@ -116,7 +116,7 @@ export default function AccountIndex({ user, orders }) {
   const submitProfile = (e) => { e.preventDefault(); putProfile('/account/profile'); };
   const submitPassword = (e) => { e.preventDefault(); putPwd('/account/password', { preserveScroll: true, onSuccess: () => resetPwd() }); };
 
-  const totalSpent = orders?.reduce((s, o) => s + Number(o.total), 0) || 0;
+  const totalSpent = orders?.filter(o => o.status !== 'cancelled').reduce((s, o) => s + Number(o.total), 0) || 0;
   const pendingOrders = orders?.filter(o => !['delivered', 'cancelled'].includes(o.status)).length || 0;
   const deliveredOrders = orders?.filter(o => o.status === 'delivered').length || 0;
 
@@ -136,7 +136,7 @@ export default function AccountIndex({ user, orders }) {
       <Head title="My Account" />
 
       {/* ── Mobile Top Header ─────────────────────────── */}
-      <div className="lg:hidden sticky top-0 z-30 bg-white border-b border-gray-100 shadow-sm px-4 py-3">
+      <div className="lg:hidden relative z-20 bg-white border-b border-gray-100 shadow-sm px-4 py-3">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-full bg-[#f15a24] text-white flex items-center justify-center text-lg font-bold shrink-0 shadow">
             {user.name.charAt(0).toUpperCase()}
@@ -268,8 +268,8 @@ export default function AccountIndex({ user, orders }) {
                   {orders?.length > 0 ? (
                     <div className="space-y-2">
                       {orders.slice(0, 3).map(o => (
-                        <div key={o.id} className="flex items-center gap-2 sm:gap-3 p-3 rounded-xl border border-gray-100">
-                          <div className="flex-1 min-w-0">
+                        <div key={o.id} className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3 p-3 rounded-xl border border-gray-100">
+                          <div className="min-w-0 flex-1 basis-36">
                             <p className="font-bold text-sm text-gray-900 truncate">#{o.order_number}</p>
                             <p className="text-[10px] text-gray-400">{new Date(o.created_at).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}</p>
                           </div>
@@ -379,7 +379,12 @@ export default function AccountIndex({ user, orders }) {
                                 {hasDiscount && <span className="ml-1.5 text-xs text-gray-400 line-through">{money(p.regular_price)}</span>}
                               </div>
                               <div className="flex gap-1.5">
-                                <button onClick={() => router.post('/cart/add',{product_id:p.id,qty:1},{preserveScroll:true})} className="p-2 rounded-lg bg-[#f15a24]/10 text-[#f15a24] hover:bg-[#f15a24] hover:text-white transition-colors">
+                                <button
+                                  type="button"
+                                  onClick={() => p.variants_exists ? router.visit(`/product/${p.url_key || p.slug || p.id}`) : router.post('/cart/add', { product_id: p.id, qty: 1 }, { preserveScroll: true })}
+                                  aria-label={p.variants_exists ? `Select options for ${p.name}` : `Add ${p.name} to cart`}
+                                  className="p-2 rounded-lg bg-[#f15a24]/10 text-[#c83e0b] hover:bg-[#c83e0b] hover:text-white transition-colors"
+                                >
                                   <Icon path={ICONS.cart} className="w-3.5 h-3.5" />
                                 </button>
                                 <button onClick={() => removeFromWishlist(p.id)} className="p-2 rounded-lg bg-red-50 text-red-400 hover:bg-red-500 hover:text-white transition-colors">

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Order;
+use App\Support\BdPhoneValidator;
 use App\Support\CustomerOrderPayload;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -96,6 +97,12 @@ class AccountController extends Controller
             'city' => ['nullable', 'string', 'max:80'],
             'postal_code' => ['nullable', 'string', 'max:20'],
         ]);
+
+        if (isset($data['phone']) && trim((string) $data['phone']) !== '') {
+            $data['phone'] = BdPhoneValidator::normalize((string) $data['phone']) ?: trim((string) $data['phone']);
+        } else {
+            $data['phone'] = null;
+        }
 
         Auth::user()->update($data);
 

@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\ApplicationDeployment;
 use App\Models\ApplicationUpdateSetting;
+use App\Services\StorefrontPageCache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
@@ -286,7 +287,8 @@ class ApplicationUpdateService
 
                 if ($settings->clear_cache) {
                     $this->artisan('optimize:clear');
-                    $deployment->safe_log .= "\nApplication caches cleared.";
+                    app(StorefrontPageCache::class)->invalidate();
+                    $deployment->safe_log .= "\nApplication and storefront caches cleared.";
                 }
 
                 if ($settings->health_check) {
@@ -337,6 +339,12 @@ class ApplicationUpdateService
             }
 
             $this->gitOrFail(['reset', '--hard', $deployment->previous_commit], 'Source rollback failed. The branch could not be returned to its previous commit.');
+            app(StorefrontPageCache::class)->invalidate();
+            try {
+                $this->artisan('optimize:clear');
+            } catch (\Throwable) {
+                // Keep rollback non-fatal if CLI binary is unavailable in this SAPI.
+            }
 
             return ApplicationDeployment::create([
                 'repository_url' => $settings->repository_url,
@@ -528,12 +536,29 @@ class ApplicationUpdateService
 
     private function artisan(string ...$arguments): void
     {
-        $process = new Process(array_merge([PHP_BINARY, base_path('artisan')], $arguments), base_path(), null, null, 300);
+        $php = $this->phpBinary();
+        $process = new Process(array_merge([$php, base_path('artisan')], $arguments), base_path(), null, null, 300);
         $process->run();
 
         if ($process->getExitCode() !== 0) {
             throw new \RuntimeException('Approved deployment task failed.');
         }
+    }
+
+    private function phpBinary(): string
+    {
+        $binary = (string) PHP_BINARY;
+        if ($binary !== '' && PHP_SAPI === 'cli' && is_executable($binary)) {
+            return $binary;
+        }
+
+        foreach (['/usr/local/bin/ea-php83', '/usr/local/bin/php', '/usr/bin/php', 'php'] as $candidate) {
+            if ($candidate === 'php' || is_executable($candidate)) {
+                return $candidate;
+            }
+        }
+
+        return $binary !== '' ? $binary : 'php';
     }
 
     private function secret(): ?string

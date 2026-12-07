@@ -88,11 +88,14 @@ export default function CartPage({ items, subtotal }) {
       <main className="max-w-[1440px] mx-auto px-4 sm:px-5 py-6 sm:py-10">
         <div className="flex items-center justify-between mb-6 sm:mb-8">
           <h1 className="text-2xl sm:text-3xl font-extrabold text-gray-900 tracking-tight">Shopping Cart</h1>
-          {!isEmpty && (
-            <span className="text-sm font-semibold text-gray-500 bg-gray-100 px-3 py-1 rounded-full">
-              {itemsList.reduce((acc, item) => acc + item.qty, 0)} Items
-            </span>
-          )}
+          {!isEmpty && (() => {
+            const count = itemsList.reduce((acc, item) => acc + item.qty, 0);
+            return (
+              <span className="text-sm font-semibold text-gray-600 bg-gray-100 px-3 py-1 rounded-full">
+                {count} {count === 1 ? 'item' : 'items'}
+              </span>
+            );
+          })()}
         </div>
 
         {isEmpty ? (

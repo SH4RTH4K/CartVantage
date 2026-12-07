@@ -61,11 +61,7 @@ export function imageUrl(path, seed = 'SHARTHAK') {
       return value.replace(/^http:\/\//i, 'https://');
     }
 
-    if (value.startsWith('/uploads/') || value.startsWith('uploads/')) {
-      return value.startsWith('/') ? value : '/' + value;
-    }
-
-    if (value.startsWith('/storage/') || value.startsWith('storage/')) {
+    if (/^\/?(uploads|storage|media|templates|theme|images)\//i.test(value)) {
       return value.startsWith('/') ? value : '/' + value;
     }
 

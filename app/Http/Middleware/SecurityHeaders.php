@@ -48,7 +48,7 @@ class SecurityHeaders
                 "frame-ancestors 'self'",
                 "object-src 'none'",
                 "base-uri 'self'",
-                "form-action 'self'",
+                tracking_meta_pixel_id() ? "form-action 'self' https://www.facebook.com" : "form-action 'self'",
             ]);
             $response->headers->set(
                 config('security.csp_report_only', false)

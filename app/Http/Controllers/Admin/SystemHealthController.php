@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Jobs\CreateStoreBackup;
 use App\Services\DatabaseBackupService;
 use App\Services\DatabaseCacheService;
+use App\Services\StorefrontPageCache;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
@@ -167,8 +168,9 @@ class SystemHealthController extends Controller
         try {
             Artisan::call('optimize:clear', ['--no-ansi' => true]);
             Artisan::call('view:cache', ['--no-ansi' => true]);
+            app(StorefrontPageCache::class)->invalidate();
 
-            return back()->with('status', 'Application caches cleared and compiled views rebuilt.');
+            return back()->with('status', 'Application and storefront caches cleared and compiled views rebuilt.');
         } catch (\Throwable $exception) {
             report($exception);
 

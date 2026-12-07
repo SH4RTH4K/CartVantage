@@ -231,8 +231,9 @@ class HandleInertiaRequests extends Middleware
                     'pay_rocket_enabled' => setting('pay_rocket_enabled', '0') === '1',
                     'show_cards_in_footer' => setting('show_cards_in_footer', '0') === '1',
                     'currency_symbol'    => setting('currency_symbol', '৳'),
+                    'tax_percent'        => (float) setting('tax_percent', 0),
                     // Whether to show "Pay now (delivery)" split on Thank You page
-                    'cod_delivery_upfront' => setting('cod_delivery_upfront', '1') === '1',
+                    'cod_delivery_upfront' => setting('cod_delivery_upfront', '0') === '1',
                     // Delivery note field in checkout & popup
                     'checkout_delivery_note_enabled' => setting('checkout_delivery_note_enabled', '1') === '1',
                     'checkout_delivery_note_label'   => setting('checkout_delivery_note_label', 'ডেলিভারি সংক্রান্ত বিশেষ নোট (ঐচ্ছিক)'),

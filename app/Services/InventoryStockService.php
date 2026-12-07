@@ -125,7 +125,7 @@ class InventoryStockService
                 'reserved_stock_quantity' => $quantity,
                 'reserved_sourced_quantity' => $localReserved,
                 'reserved_variant_quantities' => $reservedVariantQuantities !== [] ? $reservedVariantQuantities : null,
-                'sourcing_required' => $product->allow_backorder && $quantity < (int) $item->quantity,
+                'sourcing_required' => ($allowPartial || $product->allow_backorder) && $quantity < (int) $item->quantity,
             ])->save();
             $this->record($actor, $product, 'remove', $before, $before - $standardReserved, $quantity > 0 ? 'Order stock reserved' : 'Order placed without reserved stock', false, [
                 'movement_type' => 'stock_out', 'reference' => $reference,

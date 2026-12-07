@@ -542,7 +542,9 @@ export default function HomePage({
   const flashTargetTime = (() => {
     if (!flashSaleEndsAt) return null;
 
-    const target = new Date(String(flashSaleEndsAt).replace(' ', 'T')).getTime();
+    const raw = String(flashSaleEndsAt).trim().replace(' ', 'T');
+    const iso = /[Zz]|[+-]\d{2}:?\d{2}$/.test(raw) ? raw : `${raw}+06:00`;
+    const target = new Date(iso).getTime();
     return Number.isFinite(target) ? target : null;
   })();
   const flashSaleExpired = flashTargetTime !== null && flashTargetTime <= flashNow;
@@ -1075,10 +1077,10 @@ export default function HomePage({
               {/* Arrow Controls */}
               {heroCount > 1 && (
                 <>
-                  <button type="button" onClick={() => moveHeroSlide(-1)} aria-label="Previous banner" title="Previous banner" aria-controls="hero-slider" className="absolute left-4 top-1/2 z-20 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white/90 bg-[#f2541c] text-white shadow-[0_6px_18px_rgba(0,0,0,0.3)] transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white md:h-11 md:w-11">
+                  <button type="button" onClick={() => moveHeroSlide(-1)} aria-label="Previous banner" title="Previous banner" aria-controls="hero-slider" className="absolute left-2.5 sm:left-4 top-[30%] sm:top-1/2 z-20 flex h-8 w-8 sm:h-9 sm:w-9 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white/90 bg-[#c83e0b] text-white shadow-[0_6px_18px_rgba(0,0,0,0.3)] transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white md:h-11 md:w-11">
                     <svg className="w-4 h-4 md:w-5 md:h-5" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7"/></svg>
                   </button>
-                  <button type="button" onClick={() => moveHeroSlide(1)} aria-label="Next banner" title="Next banner" aria-controls="hero-slider" className="absolute right-4 top-1/2 z-20 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white/90 bg-[#f2541c] text-white shadow-[0_6px_18px_rgba(0,0,0,0.3)] transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white md:h-11 md:w-11">
+                  <button type="button" onClick={() => moveHeroSlide(1)} aria-label="Next banner" title="Next banner" aria-controls="hero-slider" className="absolute right-2.5 sm:right-4 top-[30%] sm:top-1/2 z-20 flex h-8 w-8 sm:h-9 sm:w-9 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white/90 bg-[#c83e0b] text-white shadow-[0_6px_18px_rgba(0,0,0,0.3)] transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white md:h-11 md:w-11">
                     <svg className="w-4 h-4 md:w-5 md:h-5" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7"/></svg>
                   </button>
                   
@@ -1265,9 +1267,9 @@ export default function HomePage({
 
       {isTemplateTwo && categorySectionRows.map(section => (
         <section key={section.id} className="template-2-category-section storefront-section mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-8">
-          <div className="flex items-center justify-between gap-4 mb-6 border-b border-gray-100 pb-4">
-            <h2 className="text-2xl sm:text-3xl font-extrabold text-gray-900 tracking-tight">{section.name}</h2>
-            <Link href={`/category/${section.slug}`} className="text-sm font-bold text-[#f15a24] hover:underline flex items-center gap-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-4 mb-6 border-b border-gray-100 pb-4">
+            <h2 className="text-xl sm:text-3xl font-extrabold text-gray-900 tracking-tight break-words">{section.name}</h2>
+            <Link href={`/category/${section.slug}`} className="text-sm font-bold text-[#c83e0b] hover:underline flex items-center gap-1 shrink-0">
               Browse {section.name.length > 28 ? `${section.name.slice(0, 25).trim()}…` : section.name} <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m9 18 6-6-6-6"/></svg>
             </Link>
           </div>

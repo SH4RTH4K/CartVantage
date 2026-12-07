@@ -115,7 +115,7 @@ export default function ProductCard({ product, highlightDiscount = true, priorit
           className="block w-full h-full overflow-hidden bg-gray-50 rounded-[14px]"
         >
           {discount > 0 && (
-            <span className={`absolute left-2.5 top-2.5 z-10 text-white font-bold rounded-md shadow-sm ${highlightDiscount ? 'bg-[#f2541c] px-2.5 py-1 text-[10px] sm:text-[11px]' : 'bg-[#00D06C] px-2 py-0.5 text-[10px] sm:text-[11px]'}`}>
+            <span className={`absolute left-2.5 top-2.5 z-10 text-white font-bold rounded-md shadow-sm ${highlightDiscount ? 'bg-[#c83e0b] px-2.5 py-1 text-[10px] sm:text-[11px]' : 'bg-[#047857] px-2 py-0.5 text-[10px] sm:text-[11px]'}`}>
               {highlightDiscount ? `${money(discountAmount)} OFF` : `-${discount}%`}
             </span>
           )}
@@ -141,7 +141,7 @@ export default function ProductCard({ product, highlightDiscount = true, priorit
           liked={inWishlist}
           count={wishlistCount}
           onChange={toggleWishlist}
-          showCount
+          showCount={wishlistCount > 0}
           icon="heart"
           idleOutline
           size={20}
@@ -167,33 +167,33 @@ export default function ProductCard({ product, highlightDiscount = true, priorit
           {product.category?.name || 'Category'}
         </span>
         
-        <div className="flex min-w-0 items-start justify-between gap-3 mb-4">
+        <div className="flex flex-col sm:flex-row min-w-0 sm:items-start sm:justify-between gap-1.5 sm:gap-3 mb-3 sm:mb-4">
           <div className="min-w-0 flex-1">
             <Link
               href={`/product/${product.url_key || product.slug || product.id}`}
               prefetch="hover"
               cacheFor="10s"
               onPointerEnter={preloadProductPage}
-              className="storefront-product-title block text-[13px] sm:text-[14px] hover:opacity-80 font-bold transition-colors leading-tight line-clamp-2 pr-2"
+              className="storefront-product-title block text-[13px] sm:text-[14px] hover:opacity-80 font-bold transition-colors leading-tight line-clamp-2 sm:pr-2"
               style={{ color: cardText }}
             >
               {productLinkLabel}
             </Link>
-            <p className="mt-1 text-[10px] font-medium text-gray-400">SKU: <span className="font-mono text-gray-500">{product.sku || '—'}</span></p>
+            <p className="mt-1 text-[10px] font-medium text-gray-500 truncate">SKU: <span className="font-mono text-gray-600">{product.sku || '—'}</span></p>
             <ProductAvailability product={product} className="mt-1" />
           </div>
           
-          <div className="flex flex-col items-end shrink-0 leading-tight mt-0.5">
+          <div className="flex flex-row sm:flex-col items-baseline sm:items-end flex-wrap gap-x-2 gap-y-0.5 shrink-0 leading-tight mt-0.5">
             <span className="storefront-product-price whitespace-nowrap font-bold text-gray-900 text-[13px] sm:text-[14px]">
               {money(product.sale_price || product.regular_price)}
             </span>
             {product.sale_price && product.regular_price > product.sale_price && (
-              <span className="storefront-product-compare-price whitespace-nowrap text-[10px] sm:text-[11px] text-gray-400 line-through mt-1">
+              <span className="storefront-product-compare-price whitespace-nowrap text-[10px] sm:text-[11px] text-gray-500 line-through sm:mt-1">
                 {money(product.regular_price)}
               </span>
             )}
             {highlightDiscount && discount > 0 && (
-              <span className="mt-1 rounded-full bg-orange-50 px-2 py-0.5 text-[9px] sm:text-[10px] font-extrabold text-[#f2541c] ring-1 ring-orange-100">
+              <span className="rounded-full bg-orange-50 px-2 py-0.5 text-[9px] sm:text-[10px] font-extrabold text-[#c2410c] ring-1 ring-orange-200 sm:mt-1">
                 Save {money(discountAmount)} ({discount}%)
               </span>
             )}

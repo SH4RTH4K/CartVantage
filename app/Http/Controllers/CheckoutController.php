@@ -330,10 +330,22 @@ class CheckoutController extends Controller
         ]);
         $safeOrder['items'] = $order->items;
         $safeOrder['awaiting_sourcing'] = $order->awaiting_sourcing;
+        $sender = trim((string) ($order->payment_sender_number ?? ''));
+        $txn = trim((string) ($order->payment_txn_id ?? ''));
+        $safeOrder['payment_sender_masked'] = $sender !== ''
+            ? Str::mask($sender, '*', 3, max(0, strlen($sender) - 6))
+            : null;
+        $safeOrder['payment_txn_masked'] = $txn !== ''
+            ? Str::mask($txn, '*', 2, max(0, strlen($txn) - 5))
+            : null;
 
         return Inertia::render('Storefront/OrderConfirmation', [
             'order' => $safeOrder,
             'trackingOrder' => $trackingOrder,
+            'invoiceUrl' => route('order.invoice', [
+                'order' => $order->order_number,
+                'token' => $order->confirmation_token,
+            ]),
         ]);
     }
 

@@ -43,7 +43,6 @@ class PageController extends Controller
             'title'   => 'Refund Policy',
             'heading' => 'Refund Policy',
             'body'    => HtmlSanitizer::sanitize(setting('refund_content') ?: $this->defaultRefund()),
-            'showPageTitle' => false,
         ]);
     }
 

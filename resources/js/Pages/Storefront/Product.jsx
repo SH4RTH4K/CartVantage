@@ -5,7 +5,6 @@ import { productAvailability } from '@/lib/productAvailability';
 import { Head, Link, useForm, usePage, router } from '@inertiajs/react';
 import ProductCard from '@/Components/Storefront/ProductCard';
 import ProductRating from '@/Components/Storefront/ProductRating';
-import PulseHeart from '@/Components/Storefront/PulseHeart';
 import { money, imageUrl, whatsappNumber } from '@/lib/utils';
 import { subscribeWishlist, toggleWishlistItem } from '@/lib/wishlist';
 import { sanitizeHtml } from '@/lib/sanitizeHtml';
@@ -317,6 +316,40 @@ function ProductShareButton({ productName, productUrl, price, className = '' }) 
     </>
   );
 }
+
+function ProductShortlistButton({ shortlisted, onClick, className = '' }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={shortlisted}
+      aria-label={shortlisted ? 'Remove from shortlist' : 'Add to shortlist'}
+      className={'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs sm:text-sm font-semibold transition-colors ' + className}
+      style={{
+        color: shortlisted ? '#be123c' : '#374151',
+        backgroundColor: shortlisted ? '#fff1f2' : '#ffffff',
+        borderColor: shortlisted ? '#fda4af' : '#e5e7eb',
+      }}
+    >
+      <svg
+        width="16"
+        height="16"
+        className="h-4 w-4 shrink-0"
+        viewBox="0 0 24 24"
+        fill={shortlisted ? 'currentColor' : 'none'}
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" />
+      </svg>
+      <span>{shortlisted ? 'Shortlisted' : 'Shortlist'}</span>
+    </button>
+  );
+}
+
 export default function ProductPage(props) {
   return <ProductDetail key={`${props.product.id}:${JSON.stringify(props.initialVariants || {})}`} {...props} />;
 }
@@ -801,15 +834,7 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
                     {callText}
                   </a>
                 )}
-                <button
-                  type="button"
-                  onClick={() => handleToggleWishlist(!inWishlist)}
-                  aria-pressed={inWishlist}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition ${inWishlist ? 'border-rose-300 bg-rose-50 text-rose-700' : 'border-gray-200 bg-white text-gray-700 hover:border-rose-200 hover:text-rose-600'}`}
-                >
-                  <PulseHeart liked={inWishlist} onToggle={handleToggleWishlist} size="sm" />
-                  <span>{inWishlist ? 'Shortlisted' : 'Shortlist'}</span>
-                </button>
+                <ProductShortlistButton shortlisted={inWishlist} onClick={() => handleToggleWishlist(!inWishlist)} />
               </div>
             </div>
           </div>
@@ -979,18 +1004,10 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
             </div>
             <h1 className="text-2xl sm:text-[28px] font-semibold text-gray-800 tracking-tight leading-tight mb-2">{product.name}</h1>
             
-            <div className="flex flex-wrap items-center gap-4 mb-2">
+            <div className="flex flex-wrap items-center gap-3 mb-2">
               <ProductRating rating={product.rating} reviewCount={reviewCount} />
               <ProductShareButton productName={product.name} productUrl={productShareUrl} price={money(priceData.price)} />
-              <button
-                type="button"
-                onClick={() => handleToggleWishlist(!inWishlist)}
-                aria-pressed={inWishlist}
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${inWishlist ? 'border-rose-300 bg-rose-50 text-rose-700' : 'border-gray-200 bg-white text-gray-700 hover:border-rose-200 hover:text-rose-600'}`}
-              >
-                <PulseHeart liked={inWishlist} onToggle={handleToggleWishlist} size="sm" />
-                <span>{inWishlist ? 'Shortlisted' : 'Shortlist'}</span>
-              </button>
+              <ProductShortlistButton shortlisted={inWishlist} onClick={() => handleToggleWishlist(!inWishlist)} />
               <>
                 <span className="text-gray-300 hidden sm:inline">|</span>
                 <span className="text-sm text-gray-500">SKU: <span className="font-semibold text-gray-900">{product.sku || '—'}</span></span>

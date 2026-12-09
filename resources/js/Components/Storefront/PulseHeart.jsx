@@ -3,6 +3,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import './PulseHeart.css';
 
 const OUT = 0.4;
+const SIZE_TOKENS = { xs: 14, sm: 16, md: 20, lg: 28, xl: 36 };
 const PATHS = {
   heart: 'M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z',
   star: 'M11.48 3.499a.6.6 0 011.04 0l2.1 4.26 4.702.684a.6.6 0 01.333 1.024l-3.4 3.313.803 4.683a.6.6 0 01-.87.632L12 15.888l-4.204 2.207a.6.6 0 01-.87-.632l.803-4.683-3.4-3.313a.6.6 0 01.333-1.024l4.702-.684 2.116-4.26z',
@@ -42,6 +43,7 @@ export default function PulseHeart({
   className = '',
 }) {
   const descriptionId = useId();
+  const resolvedSize = SIZE_TOKENS[size] ?? (Number.isFinite(Number(size)) && Number(size) > 0 ? Number(size) : 40);
   const controlled = likedProp !== undefined;
   const [inner, setInner] = useState(defaultLiked);
   const [total, setTotal] = useState(count);
@@ -197,9 +199,9 @@ export default function PulseHeart({
         data-no-count={showCount ? undefined : ''}
         className={`pulse-heart${className ? ` ${className}` : ''}`}
         style={{
-          '--ph-size': `${size}px`, '--ph-corner': `${corner}px`, '--ph-pill': pillColor,
+          '--ph-size': `${resolvedSize}px`, '--ph-corner': `${corner}px`, '--ph-pill': pillColor,
           '--ph-idle': idleColor, '--ph-liked': likedColor, '--ph-text': textColor,
-          '--ph-roll': `${rollDuration}ms`, '--ph-stroke': `${(1.5 * size) / 24}px`,
+          '--ph-roll': `${rollDuration}ms`, '--ph-stroke': `${(1.5 * resolvedSize) / 24}px`,
         }}
         onPointerDown={handlePointerDown}
         onPointerUp={releasePointer}

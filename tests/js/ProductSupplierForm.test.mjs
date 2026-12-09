@@ -6,6 +6,7 @@ import React, { act, useState } from 'react';
 import { create } from 'react-test-renderer';
 import { useForm, router } from '@inertiajs/react';
 import { transformWithOxc } from 'vite';
+import { imageUrl } from '../../resources/js/lib/utils.js';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 globalThis.window = { setTimeout: () => 0 };
@@ -17,7 +18,7 @@ const QuickSupplierDialog = () => React.createElement('aside', {}, 'Quick suppli
 async function mount(overrides = {}) {
   const context = vm.createContext({ React, useState, useForm, router, window: globalThis.window,
     Head: () => null, AdminLayout: ({ children }) => React.createElement('main', {}, children),
-    RichTextEditor: () => null, CategoryPicker: () => null, ProductPricingFields: () => null, QuickSupplierDialog,
+    RichTextEditor: () => null, CategoryPicker: () => null, ProductPricingFields: () => null, QuickSupplierDialog, imageUrl,
     pricingValues: () => ({ pricing_mode: 'manual', regular_price: 500, sale_price: '', selling_price: 500 }), pricingConflicts: () => [],
   });
   vm.runInContext(`${code}\nglobalThis.Component = ProductForm;`, context);

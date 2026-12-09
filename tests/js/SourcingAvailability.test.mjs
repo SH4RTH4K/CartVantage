@@ -35,6 +35,7 @@ function context(settings = {}) {
     AdminLayout: ({ children }) => React.createElement('main', {}, children),
     Link: ({ children, ...props }) => React.createElement('a', props, children),
     ProductRating: () => null, ProductCard: () => null, CodOrderModal: () => null, PulseHeart: () => null,
+    subscribeWishlist: () => () => {}, toggleWishlistItem: () => true,
     trackViewItem() {}, trackAddToCart() {}, localStorage: { getItem: () => null },
     setTimeout: () => 0, clearTimeout: () => {},
     window: { addEventListener() {}, removeEventListener() {}, location: { origin: 'http://localhost', pathname: '/product/clock' } },

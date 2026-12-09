@@ -78,6 +78,8 @@ function mount(code, name, props, extras = {}) {
     StorefrontLayout: ({ children }) => React.createElement('div', { 'data-layout': 'storefront' }, children),
     DropshippingSubpage: ({ children, title }) => React.createElement('div', { 'data-dropship': title }, children),
     PulseHeart: () => null,
+    subscribeWishlist: () => () => {},
+    toggleWishlistItem: () => true,
     ProductAvailability: () => null,
     CategoryLink: ({ children, ...p }) => React.createElement('a', p, children),
     CategoryTrail: () => null,

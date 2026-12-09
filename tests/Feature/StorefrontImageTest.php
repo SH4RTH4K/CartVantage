@@ -79,4 +79,33 @@ class StorefrontImageTest extends TestCase
             }
         }
     }
+
+    public function test_image_health_audit_shortlists_missing_files_and_marks_dead_remote_404_sources(): void
+    {
+        Http::fake([
+            'https://cdn.example.com/missing.jpg' => Http::response('<html>404 Not Found</html>', 404, ['Content-Type' => 'text/html']),
+        ]);
+
+        $this->app->instance(SupplierImageUrlValidator::class, new SupplierImageUrlValidator(fn ($host) => ['93.184.216.34']));
+
+        $category = Category::create(['name' => 'Test', 'slug' => 'test-health', 'is_active' => true]);
+        $missingDiskProduct = Product::create(['category_id' => $category->id, 'name' => 'Missing File Item', 'regular_price' => 100, 'stock_quantity' => 2, 'is_published' => true]);
+        $deadRemoteProduct = Product::create(['category_id' => $category->id, 'name' => 'Dead Remote Item', 'regular_price' => 200, 'stock_quantity' => 3, 'is_published' => true]);
+
+        $missingImg = $missingDiskProduct->images()->create(['path' => 'uploads/products/does-not-exist-999.jpg', 'is_primary' => true]);
+        $remoteImg = $deadRemoteProduct->images()->create(['path' => 'https://cdn.example.com/missing.jpg', 'is_primary' => true]);
+
+        // Requesting dead external image aborts 404 instead of 302 looping into ERR_BLOCKED_BY_ORB HTML and flags health_status
+        $this->get('/media/product/'.$remoteImg->id.'/640')->assertNotFound();
+        $this->assertSame('remote_error', $remoteImg->fresh()->health_status);
+
+        // Requesting missing local file aborts 404 and flags missing_file
+        $this->get('/media/product/'.$missingImg->id.'/640')->assertNotFound();
+        $this->assertSame('missing_file', $missingImg->fresh()->health_status);
+
+        // Running CLI audit summarizes counts cleanly
+        $this->artisan('storefront:audit-images --verify-remote')->assertSuccessful();
+        $this->assertSame('missing_file', $missingImg->fresh()->health_status);
+        $this->assertSame('remote_error', $remoteImg->fresh()->health_status);
+    }
 }

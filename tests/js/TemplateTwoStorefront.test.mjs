@@ -62,6 +62,8 @@ test('ProductCard honors product_cta_action (cart vs checkout) and routes varian
     money: (val) => `৳${val}`,
     imageUrl: (p) => p || '/placeholder.png',
     PulseHeart: () => null,
+    subscribeWishlist: () => () => {},
+    toggleWishlistItem: () => true,
     ProductAvailability: () => null,
     trackAddToCart: () => {},
     productAvailability: (p) => ({ canOrder: true, isOutOfStock: false, label: p?.name || '' }),

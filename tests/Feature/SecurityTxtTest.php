@@ -13,6 +13,7 @@ class SecurityTxtTest extends TestCase
 
     public function test_security_txt_is_available_at_both_public_paths_with_rfc9116_fields(): void
     {
+        $this->freezeTime();
         Setting::put('contact_email', 'security@taqilife.com');
 
         $responses = [

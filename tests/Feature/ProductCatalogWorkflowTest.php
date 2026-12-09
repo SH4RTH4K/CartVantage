@@ -332,4 +332,104 @@ class ProductCatalogWorkflowTest extends TestCase
         $this->assertCount(3, $product->variants);
         $this->assertSame(['Color:Charcoal', 'Size:XL', 'Edition:Winter'], $product->variants->map(fn ($v) => $v->type.':'.$v->value)->all());
     }
+
+    public function test_admin_shortlists_missing_broken_and_external_images_exports_health_and_enforces_audit_rbac(): void
+    {
+        $category = Category::create(['name' => 'Apparel', 'slug' => 'apparel-health']);
+        $noImg = Product::create(['category_id' => $category->id, 'name' => 'No Image Shirt', 'regular_price' => 500, 'stock_quantity' => 5, 'is_published' => true]);
+        $brokenImg = Product::create(['category_id' => $category->id, 'name' => 'Broken Image Shirt', 'regular_price' => 600, 'stock_quantity' => 5, 'is_published' => true]);
+        $brokenImg->images()->create([
+            'path' => 'https://cdn.example.com/404.png',
+            'is_primary' => true,
+            'health_status' => 'remote_error',
+            'health_error' => 'Image fetch failed (HTTP 404).',
+        ]);
+        $healthyImgFile = 'uploads/products/healthy-'.bin2hex(random_bytes(4)).'.png';
+        if (! is_dir(public_path('uploads/products'))) mkdir(public_path('uploads/products'), 0775, true);
+        $bmp = imagecreatetruecolor(100, 100);
+        imagepng($bmp, public_path($healthyImgFile));
+        imagedestroy($bmp);
+
+        $healthy = Product::create(['category_id' => $category->id, 'name' => 'Healthy Shirt', 'regular_price' => 700, 'stock_quantity' => 5, 'is_published' => true]);
+        $healthy->images()->create(['path' => $healthyImgFile, 'is_primary' => true, 'health_status' => 'ok']);
+
+        try {
+            // health=image_issues catches BOTH 0-row noImg and brokenImg (previously missed!)
+            $this->get('/admin/products?health=image_issues')
+                ->assertOk()
+                ->assertInertia(fn (Assert $page) => $page
+                    ->where('summary.image_issues', 2)
+                    ->has('products.data', 2));
+
+            $this->get('/admin/products?image_status=broken_image')
+                ->assertOk()
+                ->assertInertia(fn (Assert $page) => $page
+                    ->has('products.data', 1)
+                    ->where('products.data.0.id', $brokenImg->id)
+                    ->where('products.data.0.image_health.status', 'broken'));
+
+            $this->get('/admin/products?image_status=external_unmirrored')
+                ->assertOk()
+                ->assertInertia(fn (Assert $page) => $page
+                    ->has('products.data', 1)
+                    ->where('products.data.0.id', $brokenImg->id));
+
+            // CSV export includes Image Health and Primary Image Path columns
+            $csvResponse = $this->get('/admin/products/export?health=image_issues')->assertOk();
+            $csvContent = $csvResponse->streamedContent();
+            $this->assertStringContainsString('Image Health', $csvContent);
+            $this->assertStringContainsString('https://cdn.example.com/404.png', $csvContent);
+
+            // RBAC: products.view cannot run POST /admin/products/audit-images (403); products.edit succeeds
+            $viewOnly = User::factory()->create(['role' => 'staff', 'permissions' => ['products.view']]);
+            $this->actingAs($viewOnly)->post('/admin/products/audit-images')->assertForbidden();
+
+            $editor = User::factory()->create(['role' => 'staff', 'permissions' => ['products.view', 'products.edit']]);
+            $this->actingAs($editor)->post('/admin/products/audit-images', ['verify_remote' => false])->assertRedirect();
+
+            // /admin/media?filter=broken filters broken images
+            $this->actingAs(User::factory()->create(['role' => 'admin']))
+                ->get('/admin/media?filter=broken')
+                ->assertOk()
+                ->assertInertia(fn (Assert $page) => $page
+                    ->has('images.data', 1)
+                    ->where('images.data.0.health_status', 'remote_error'));
+        } finally {
+            if (is_file(public_path($healthyImgFile))) unlink(public_path($healthyImgFile));
+        }
+    }
+
+    public function test_wishlist_resolve_endpoint_and_authenticated_sync_work_and_suggestions_backfill_globally(): void
+    {
+        $winter = Category::create(['name' => 'Winter', 'slug' => 'winter', 'is_active' => true, 'show_in_menu' => true]);
+        $watches = Category::create(['name' => 'Watches', 'slug' => 'watches', 'is_active' => true, 'show_in_menu' => true]);
+        $watch = Product::create(['category_id' => $watches->id, 'name' => 'Classic Watch', 'slug' => 'classic-watch', 'regular_price' => 1500, 'stock_quantity' => 4, 'is_published' => true]);
+        $draft = Product::create(['category_id' => $watches->id, 'name' => 'Draft Watch', 'slug' => 'draft-watch', 'regular_price' => 1200, 'stock_quantity' => 2, 'is_published' => false]);
+
+        // Public resolve returns live published items only (excludes draft)
+        $resolved = $this->getJson('/api/wishlist/resolve?ids='.$watch->id.','.$draft->id)
+            ->assertOk()
+            ->json();
+        $this->assertCount(1, $resolved['items']);
+        $this->assertSame($watch->id, $resolved['items'][0]['id']);
+
+        // Searching "watch" while on "winter" PDP backfills global matches cleanly instead of returning empty []
+        $suggest = $this->getJson('/search/suggestions?q=watch&category=winter')
+            ->assertOk()
+            ->json();
+        $this->assertCount(1, $suggest['products']);
+        $this->assertSame($watch->id, $suggest['products'][0]['id']);
+        $this->assertFalse($suggest['products'][0]['in_category']);
+
+        // Authenticated wishlist toggle & clear persist in wishlist_items
+        $customer = User::factory()->create(['role' => 'customer', 'is_active' => true]);
+        $this->actingAs($customer)
+            ->postJson('/wishlist/toggle', ['product_id' => $watch->id])
+            ->assertOk()
+            ->assertJson(['saved' => true, 'count' => 1]);
+        $this->actingAs($customer)
+            ->deleteJson('/wishlist/clear')
+            ->assertOk()
+            ->assertJson(['cleared' => true, 'count' => 0]);
+    }
 }

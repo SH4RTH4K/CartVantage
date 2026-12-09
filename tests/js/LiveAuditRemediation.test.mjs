@@ -178,6 +178,9 @@ test('Product.jsx enforces selected variant stock and guards empty callNumber / 
     ProductAvailability: ({ product }) => React.createElement('span', null, product.availability_label || 'In Stock'),
     ProductRating: () => null,
     ProductShareButton: () => null,
+    PulseHeart: () => null,
+    subscribeWishlist: () => () => {},
+    toggleWishlistItem: () => true,
     productAvailability: (p) => ({ canOrder: p.can_order ?? (Number(p.stock_quantity || 0) > 0), stock: Number(p.available_stock_quantity ?? p.stock_quantity ?? 0) }),
     money: v => `৳${v}`,
     imageUrl: p => p || '',
@@ -235,4 +238,110 @@ test('Product.jsx enforces selected variant stock and guards empty callNumber / 
   assert.equal(hrefs.includes('/category/undefined'), false);
 
   await act(async () => renderer.unmount());
+});
+
+test('IMG-01..08: Product Template 1 renders real images without displayedImageUrl crash, empty gallery shows No Image Available, quantity has accessible ID & Shortlist CTA', async () => {
+  const filename = new URL('../../resources/js/Pages/Storefront/Product.jsx', import.meta.url);
+  const raw = await readFile(filename, 'utf8');
+  assert.doesNotMatch(raw, /displayedImageUrl/);
+  assert.doesNotMatch(raw, /2000\)/);
+
+  const codeSource = raw
+    .replace(/^import .*;\r?\n/gm, '')
+    .replace('const LazyCodOrderModal =', 'const CodOrderModal = () => null; const LazyCodOrderModal =')
+    .replace('export default function', 'function');
+  const { code } = await transformWithOxc(codeSource, filename.pathname, { jsx: { runtime: 'classic' } });
+
+  const createCtx = (template) => {
+    const context = vm.createContext({
+      React,
+      useEffect,
+      useMemo,
+      useRef,
+      useState,
+      Head: () => null,
+      Link: ({ href, children, ...props }) => React.createElement('a', { href, ...props }, children),
+      router: { post() {}, visit() {} },
+      useForm: () => ({ data: {}, setData() {}, post() {}, reset() {}, processing: false, errors: {} }),
+      usePage: () => ({
+        props: {
+          auth: { user: null },
+          errors: {},
+          app: {
+            settings: {
+              storefront_template: template,
+              product_page_cod_enabled: false,
+              product_page_whatsapp_enabled: false,
+              product_page_call_enabled: false,
+            },
+          },
+        },
+      }),
+      StorefrontLayout: ({ children }) => React.createElement('div', null, children),
+      ProductCard: () => null,
+      CodOrderModal: () => null,
+      ProductAvailability: () => null,
+      ProductRating: () => null,
+      ProductShareButton: () => null,
+      PulseHeart: () => null,
+      subscribeWishlist: () => () => {},
+      toggleWishlistItem: () => true,
+      productAvailability: () => ({ canOrder: true, stock: 5 }),
+      money: v => `৳${v}`,
+      imageUrl: p => p || '',
+      whatsappNumber: p => p || '',
+      trackViewItem: () => {},
+      trackAddToCart: () => {},
+    });
+    vm.runInContext(`${code}\nglobalThis.Component = ProductPage;`, context);
+    return context;
+  };
+
+  // Template-1 with real image renders cleanly without displayedImageUrl ReferenceError
+  const t1 = createCtx('template-1');
+  let r1;
+  await act(async () => {
+    r1 = create(React.createElement(t1.Component, {
+      product: {
+        id: 401,
+        name: 'Sweat Shirt',
+        slug: 'sweat-shirt',
+        regular_price: 590,
+        stock_quantity: 7,
+        images: [{ id: 1021, path: 'uploads/products/sweat.jpg', is_primary: true }],
+      },
+      reviews: { total: 0, data: [] },
+      auth: { user: null },
+      seo: {},
+    }));
+  });
+  const imgsT1 = r1.root.findAllByType('img').map(img => img.props.src);
+  assert.ok(imgsT1.includes('/media/product/1021/640'));
+  assert.match(collectText(r1.toJSON()), /Shortlist/);
+  await act(async () => r1.unmount());
+
+  // Template-2 with empty images renders "No Image Available" cleanly (never data:image/svg+xml) and binds #product-quantity
+  const t2 = createCtx('template-2');
+  let r2;
+  await act(async () => {
+    r2 = create(React.createElement(t2.Component, {
+      product: {
+        id: 2417,
+        name: 'Empty Gallery Item',
+        slug: 'empty-gallery',
+        regular_price: 500,
+        stock_quantity: 5,
+        images: [],
+      },
+      reviews: { total: 0, data: [] },
+      auth: { user: null },
+      seo: {},
+    }));
+  });
+  assert.match(collectText(r2.toJSON()), /No Image Available/);
+  assert.match(collectText(r2.toJSON()), /Shortlist/);
+  const qtyInput = r2.root.findAllByType('input').find(i => i.props.id === 'product-quantity');
+  assert.ok(qtyInput);
+  assert.equal(qtyInput.props['aria-label'], 'Quantity');
+  await act(async () => r2.unmount());
 });

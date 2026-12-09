@@ -162,7 +162,13 @@ COMPOSER_BIN="$(command -v composer)"
 "$PHP83" artisan config:cache
 "$PHP83" artisan route:cache
 "$PHP83" artisan view:cache
+"$PHP83" artisan storefront:prewarm-images --kind=all --limit=250
 ```
+
+> **Performance & OPcache Checklist (cPanel / LiteSpeed):**
+> - Keep `CACHE_STORE=file` and `STOREFRONT_PAGE_CACHE_STORE=file` (or Redis/APCu if available) in `.env` to avoid MySQL cache table lock contention.
+> - Enable PHP OPcache (`opcache.enable=1`, `opcache.memory_consumption=128`, `opcache.max_accelerated_files=10000`) and `realpath_cache_size=4096K` in cPanel **Select PHP Version → Options** / `php.ini`.
+> - After each Git deploy or branding update, clear cache via `/admin/system/health` (or `php artisan optimize:clear`) and run `storefront:prewarm-images` so product, category, banner, logo, and favicon `.webp` files serve directly without `/media/*` 302 redirects.
 
 The PHP version should report `8.3.x`. If Composer is not found, enable Composer in
 cPanel and verify it with `command -v composer`. If a PHP extension is missing, enable it

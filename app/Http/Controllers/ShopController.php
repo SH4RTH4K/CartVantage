@@ -418,7 +418,7 @@ class ShopController extends Controller
         $stats = null;
         $catalogueStats = static function () use (&$stats) {
             return $stats ??= Product::published()
-                ->selectRaw('COUNT(*) as total, MAX(COALESCE(NULLIF(sale_price, 0), regular_price)) as max_price')
+                ->selectRaw('COUNT(*) as total, MAX(COALESCE(sale_price, regular_price)) as max_price')
                 ->first();
         };
 

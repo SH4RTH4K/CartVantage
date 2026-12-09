@@ -80,11 +80,19 @@ class ProductController extends Controller
         }
 
         $categoryPath = $product->category ? app(CategoryHierarchyService::class)->path($product->category) : [];
-        $initialVariants = app(ProductOfferService::class)->resolveSelection(
-            $product,
-            $request->query('variant'),
-            $request->query()
-        );
+        if ($request->filled('variant')) {
+            try {
+                $initialVariants = app(ProductOfferService::class)->selected($product, (string) $request->query('variant'))['selection'];
+            } catch (\InvalidArgumentException|\TypeError) {
+                abort(404);
+            }
+        } else {
+            $initialVariants = app(ProductOfferService::class)->resolveSelection(
+                $product,
+                null,
+                $request->query()
+            );
+        }
         $primaryImage = $product->primaryImage();
         $imagesService = app(\App\Services\StorefrontImageService::class);
         $imagesService->attachProductImageUrls([$product], [320, 640, 960]);

@@ -243,7 +243,7 @@ test('FE-01..FE-14 live audit regressions: leaf+q scope, case-insensitive varian
     readFile(new URL('../../resources/js/Pages/Storefront/Checkout.jsx', import.meta.url), 'utf8'),
     readFile(new URL('../../resources/js/Pages/Storefront/Track.jsx', import.meta.url), 'utf8'),
     readFile(new URL('../../resources/js/Pages/Storefront/Auth/Login.jsx', import.meta.url), 'utf8'),
-    readFile(new URL('../../resources/css/app.css', import.meta.url), 'utf8'),
+    readFile(new URL('../../resources/css/storefront-base.css', import.meta.url), 'utf8'),
     readFile(new URL('../../resources/views/partials/meta-pixel-consent.blade.php', import.meta.url), 'utf8'),
     readFile(new URL('../../public/theme/js/consent.js', import.meta.url), 'utf8'),
   ]);
@@ -328,4 +328,47 @@ test('FE-01..FE-14 live audit regressions: leaf+q scope, case-insensitive varian
 
   assert.match(shopSrc, /value="most_reviewed"/);
   await act(async () => leafQueryRenderer.unmount());
+});
+
+test('SPD-01..SPD-15 performance, prefetch, compression, CSS split & A11y upgrades', async () => {
+  const [utilsSrc, layoutSrc, homeSrc, productSrc, shopSrc, cardSrc, trackSrc, viteCfg, htaccess, storefrontCss] = await Promise.all([
+    readFile(new URL('../../resources/js/lib/utils.js', import.meta.url), 'utf8'),
+    readFile(new URL('../../resources/js/Layouts/StorefrontLayout.jsx', import.meta.url), 'utf8'),
+    readFile(new URL('../../resources/js/Pages/Storefront/Home.jsx', import.meta.url), 'utf8'),
+    readFile(new URL('../../resources/js/Pages/Storefront/Product.jsx', import.meta.url), 'utf8'),
+    readFile(new URL('../../resources/js/Pages/Storefront/Shop.jsx', import.meta.url), 'utf8'),
+    readFile(new URL('../../resources/js/Components/Storefront/ProductCard.jsx', import.meta.url), 'utf8'),
+    readFile(new URL('../../resources/js/Pages/Storefront/Track.jsx', import.meta.url), 'utf8'),
+    readFile(new URL('../../vite.config.js', import.meta.url), 'utf8'),
+    readFile(new URL('../../public/.htaccess', import.meta.url), 'utf8'),
+    readFile(new URL('../../resources/css/storefront.css', import.meta.url), 'utf8'),
+  ]);
+
+  // SPD-08: imageUrl preserves data: URIs so fallback SVG icons never hit /storage/data:... 403
+  const utilsCtx = vm.createContext({ window: {}, encodeURIComponent });
+  vm.runInContext(`${utilsSrc.replace(/^export /gm, '')}\nglobalThis.imageUrl = imageUrl;`, utilsCtx);
+  assert.equal(utilsCtx.imageUrl('data:image/svg+xml;charset=utf-8,abc', 'Test'), 'data:image/svg+xml;charset=utf-8,abc');
+
+  // SPD-02 & SPD-03: .htaccess fixes LiteSpeed/Apache JS br MIME + prevents overwriting PHP Cache-Control
+  assert.match(htaccess, /\[T=application\/javascript,E=no-gzip:1,L\]/);
+  assert.match(htaccess, /Header setIfEmpty Cache-Control/);
+
+  // SPD-04, SPD-06 & SPD-13: StorefrontLayout SPA prefetch, direct app.logo_url, combobox A11y, suggestion dims
+  assert.match(layoutSrc, /prefetch="hover"/);
+  assert.doesNotMatch(layoutSrc, /src="\/media\/logo\/0\//);
+  assert.match(layoutSrc, /role="combobox"/);
+  assert.match(layoutSrc, /aria-controls=\{suggestionsOpen/);
+  assert.match(layoutSrc, /width="40"\s+height="40"/);
+
+  // SPD-11: Dedicated lightweight storefront.css entry scoped cleanly without Admin pages
+  assert.match(viteCfg, /resources\/css\/storefront\.css/);
+  assert.doesNotMatch(storefrontCss, /Pages\/Admin/);
+
+  // SPD-12 & SPD-13: Isolated Home countdown + 24px dots, shared wishlist store in ProductCard, lazy CodOrderModal, Shop partial sort, Track autoComplete
+  assert.match(homeSrc, /function FlashSaleCountdown/);
+  assert.match(homeSrc, /\$\{isDense \? 'h-6 w-6' : 'h-7 w-7'\}/);
+  assert.match(cardSrc, /subscribeWishlist/);
+  assert.match(productSrc, /LazyCodOrderModal/);
+  assert.match(shopSrc, /only:\s*\['products',\s*'sort',\s*'perPage',\s*'seo'\]/);
+  assert.match(trackSrc, /autoComplete="tel"/);
 });

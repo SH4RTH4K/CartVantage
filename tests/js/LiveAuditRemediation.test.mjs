@@ -117,7 +117,7 @@ test('OrderConfirmation.jsx renders signed invoiceUrl, masked banking fields, an
 test('imageUrl preserves /media/ and app.css avoids oval dropdown clipping + low contrast', async () => {
   const [utilsSrc, appCss, consentBlade, landingBlade, layoutSrc, shopSrc] = await Promise.all([
     readFile(new URL('../../resources/js/lib/utils.js', import.meta.url), 'utf8'),
-    readFile(new URL('../../resources/css/app.css', import.meta.url), 'utf8'),
+    readFile(new URL('../../resources/css/storefront-base.css', import.meta.url), 'utf8'),
     readFile(new URL('../../resources/views/partials/meta-pixel-consent.blade.php', import.meta.url), 'utf8'),
     readFile(new URL('../../resources/views/landing/product.blade.php', import.meta.url), 'utf8'),
     readFile(new URL('../../resources/js/Layouts/StorefrontLayout.jsx', import.meta.url), 'utf8'),

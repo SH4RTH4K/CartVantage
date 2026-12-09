@@ -492,4 +492,102 @@ class StorageAndPerformanceWorkflowTest extends TestCase
                 ->where('products.data.0.id', $exact->id)
                 ->where('products.data.1.id', $descOnly->id));
     }
+
+    public function test_speed_upgrades_early_js_flag_favicon_webp_synonym_search_and_tracking_load_mode(): void
+    {
+        Setting::put('seo_keyword_consistency_enabled', '0');
+        Setting::put('storefront_template', 'template-2');
+        Setting::put('tracking_gtm_id', 'GTM-TEST99');
+        Setting::put('tracking_ga4_id', 'G-TEST99');
+        Setting::put('tracking_load_mode', 'idle');
+
+        $faviconRel = $this->createPng('uploads/branding/test-favicon-'.bin2hex(random_bytes(4)).'.png', 512, 512);
+        Setting::put('favicon', $faviconRel);
+
+        // Unwarmed raster favicon routes through stateless /media/favicon/0/160, warms WebP, then resolves directly
+        $initialFav = favicon_url();
+        $this->assertStringContainsString('/media/favicon/0/160', $initialFav);
+        $this->get('/media/favicon/0/160')->assertRedirect();
+        $warmedFav = favicon_url();
+        $this->assertStringContainsString('/uploads/optimized/', $warmedFav);
+        $this->assertStringEndsWith('.webp', $warmedFav);
+
+        // Home HTML includes synchronous `js` head class before fallback CSS, Template-2 font preloads, no duplicate preload style, and deferred tracker loader
+        $homeResponse = $this->get('/')->assertOk();
+        $homeHtml = $homeResponse->getContent();
+        $this->assertStringContainsString("document.documentElement.classList.add('js')", $homeHtml);
+        $this->assertLessThan(strpos($homeHtml, '.seo-crawler-fallback'), strpos($homeHtml, "classList.add('js')"));
+        $this->assertStringContainsString('/fonts/Mulish.woff2', $homeHtml);
+        $this->assertStringContainsString('/fonts/Outfit.woff2', $homeHtml);
+        $this->assertStringNotContainsString('rel="preload" as="style"', $homeHtml);
+        $this->assertStringContainsString('requestIdleCallback', $homeHtml);
+        $this->assertDoesNotMatchRegularExpression('/<script\b[^>]*\bsrc=["\']https:\/\/www\.googletagmanager\.com\/gtag\/js/i', $homeHtml);
+
+        // Admin with settings.edit can update tracking_load_mode cleanly
+        $admin = User::factory()->create(['role' => 'admin']);
+        $this->actingAs($admin)
+            ->post('/admin/settings/tracking', [
+                'tracking_gtm_id' => 'GTM-TEST99',
+                'tracking_ga4_id' => 'G-TEST99',
+                'tracking_ga4_mode' => 'direct',
+                'tracking_load_mode' => 'interaction',
+            ])
+            ->assertRedirect();
+        $this->assertSame('interaction', Setting::get('tracking_load_mode'));
+        auth()->logout();
+
+        // Synonym search ("panjabi black" finds Punjabi category + Black variant) and literal "0" term + public cache header on suggestions
+        $punjabiCat = Category::create(['name' => 'Punjabi', 'slug' => 'punjabi', 'is_active' => true]);
+        $punjabiItem = Product::create([
+            'category_id' => $punjabiCat->id,
+            'name' => 'Festive Cotton Kurtis',
+            'sku' => 'PJ-111',
+            'regular_price' => 1400,
+            'stock_quantity' => 8,
+            'is_published' => true,
+        ]);
+        \App\Models\ProductVariant::create([
+            'product_id' => $punjabiItem->id,
+            'type' => 'Color',
+            'value' => 'Black',
+            'stock' => 4,
+        ]);
+        $neutralCat = Category::create(['name' => 'Sensors', 'slug' => 'sensors', 'is_active' => true]);
+        $zeroItem = Product::create([
+            'category_id' => $neutralCat->id,
+            'name' => 'Type 0 Sensor Edition',
+            'sku' => 'SENS-0',
+            'regular_price' => 500,
+            'stock_quantity' => 5,
+            'is_published' => true,
+        ]);
+
+        $this->get('/shop?q=panjabi%20black')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('products.data', 1)
+                ->where('products.data.0.id', $punjabiItem->id));
+
+        $this->get('/shop?q=0')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('q', '0')
+                ->has('products.data', 1)
+                ->where('products.data.0.id', $zeroItem->id));
+
+        $suggest = $this->getJson('/search/suggestions?q=panjabi')
+            ->assertOk()
+            ->assertJsonPath('categories.0.id', $punjabiCat->id)
+            ->assertJsonPath('products.0.id', $punjabiItem->id);
+        $this->assertStringContainsString('max-age=60', (string) $suggest->headers->get('Cache-Control'));
+
+        // Primary-only listing helper slices multiple images down to the single primary photo
+        $img1 = ProductImage::create(['product_id' => $punjabiItem->id, 'path' => 'uploads/products/a.jpg', 'is_primary' => false, 'position' => 2]);
+        $img2 = ProductImage::create(['product_id' => $punjabiItem->id, 'path' => 'uploads/products/b.jpg', 'is_primary' => true, 'position' => 1]);
+        $loaded = Product::with('images')->whereKey($punjabiItem->id)->get();
+        app(StorefrontImageService::class)->attachProductImageUrls($loaded, [320, 640], true);
+        $this->assertCount(1, $loaded->first()->images);
+        $this->assertSame($img2->id, $loaded->first()->images->first()->id);
+        $this->assertNotSame($img1->id, $loaded->first()->images->first()->id);
+    }
 }

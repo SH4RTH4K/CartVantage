@@ -61,4 +61,40 @@ class GuestPageCacheTest extends TestCase
             ->assertHeader('X-Page-Cache', 'MISS')
             ->assertSee('Updated content');
     }
+
+    public function test_marketing_query_parameters_reuse_cached_response_and_vary_avoids_cookie(): void
+    {
+        $first = $this->get('/about')->assertOk();
+        $first->assertHeader('X-Page-Cache', 'MISS');
+
+        $second = $this->get('/about?utm_source=facebook&utm_medium=cpc&fbclid=IwAR123&gclid=G123&_ga=GA1.2')
+            ->assertOk();
+
+        $second->assertHeader('X-Page-Cache', 'HIT');
+        $vary = (string) $second->headers->get('Vary');
+        $this->assertStringContainsString('Accept-Encoding', $vary);
+        $this->assertStringNotContainsString('Cookie', $vary);
+    }
+
+    public function test_anonymous_inertia_get_requests_cache_json_and_bypass_when_stateful(): void
+    {
+        $version = (string) app(\App\Http\Middleware\HandleInertiaRequests::class)->version(request());
+        $inertiaHeaders = [
+            'X-Inertia' => 'true',
+            'X-Inertia-Version' => $version,
+            'Accept' => 'application/json',
+        ];
+
+        $first = $this->get('/about', $inertiaHeaders)->assertOk();
+        $first->assertHeader('X-Page-Cache', 'MISS');
+        $first->assertHeader('X-Inertia', 'true');
+
+        $second = $this->get('/about', $inertiaHeaders)->assertOk();
+        $second->assertHeader('X-Page-Cache', 'HIT');
+        $second->assertHeader('X-Inertia', 'true');
+
+        $this->withSession(['cart' => ['7' => 2]])
+            ->get('/about', $inertiaHeaders)
+            ->assertHeader('X-Page-Cache', 'BYPASS');
+    }
 }

@@ -5,7 +5,9 @@ import { productAvailability } from '@/lib/productAvailability';
 import { Head, Link, useForm, usePage, router } from '@inertiajs/react';
 import ProductCard from '@/Components/Storefront/ProductCard';
 import ProductRating from '@/Components/Storefront/ProductRating';
+import PulseHeart from '@/Components/Storefront/PulseHeart';
 import { money, imageUrl, whatsappNumber } from '@/lib/utils';
+import { subscribeWishlist, toggleWishlistItem } from '@/lib/wishlist';
 import { sanitizeHtml } from '@/lib/sanitizeHtml';
 import { trackViewItem, trackAddToCart } from '@/lib/tracking';
 
@@ -13,10 +15,14 @@ const LazyCodOrderModal = typeof React?.lazy === 'function' && typeof CodOrderMo
   ? React.lazy(() => import('@/Components/Storefront/CodOrderModal'))
   : null;
 
-const productGalleryImageUrl = (image, width = 960) => (
-  image?.urls?.[width]
-  || (image?.id ? `/media/product/${image.id}/${width}` : imageUrl(image?.path, image?.alt || 'Product'))
-);
+const productGalleryImageUrl = (image, width = 960) => {
+  if (image?.urls?.[width]) return image.urls[width];
+  if (image?.id) {
+    const version = image?.updated_at ? `?v=${encodeURIComponent(image.updated_at)}` : '';
+    return `/media/product/${image.id}/${width}${version}`;
+  }
+  return image?.path ? imageUrl(image.path, image?.alt || 'Product') : '';
+};
 
 const productGallerySrcSet = (image) => {
   if (!image?.id) return undefined;
@@ -352,7 +358,8 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
   const productButtonClass = 'storefront-product-button w-full rounded-xl text-[11px] sm:text-[13px] font-bold py-2.5 sm:py-3 transition-all hover:brightness-95 active:scale-[0.99] flex items-center justify-center gap-1.5 shadow-sm text-center cursor-pointer disabled:cursor-not-allowed disabled:opacity-50';
 
   const initialImage = product.images?.find(image => image.is_primary) || product.images?.[0];
-  const [activeImage, setActiveImage] = useState(initialImage?.path);
+  const [activeImage, setActiveImage] = useState(initialImage?.path || '');
+  const [activeImageId, setActiveImageId] = useState(initialImage?.id || null);
   const [activeTab, setActiveTab] = useState('desc');
   const productDescription = hasDescriptionContent(product.description)
     ? product.description
@@ -399,9 +406,19 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
   const [qty, setQty] = useState(1);
   const [imageError, setImageError] = useState(false);
   const [imageLoaded, setImageLoaded] = useState(false);
+  const [inWishlist, setInWishlist] = useState(false);
   const [showQuickOrder, setShowQuickOrder] = useState(false);
-  const failedImagePaths = useRef(new Set());
+  const failedImageKeys = useRef(new Set());
   const preloadedImageUrls = useRef(new Set());
+  const mainImgRef = useRef(null);
+
+  useEffect(() => subscribeWishlist((wishlist) => {
+    setInWishlist(wishlist.some(item => Number(item?.id) === Number(product.id)));
+  }), [product.id]);
+
+  const handleToggleWishlist = (nextLiked) => {
+    toggleWishlistItem(product, nextLiked, Boolean(auth?.user));
+  };
 
   const preloadGalleryImage = (image) => {
     if (typeof window === 'undefined' || typeof window.Image !== 'function' || !image) return;
@@ -417,19 +434,27 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
   };
 
   const selectImage = imageOrPath => {
-    const path = typeof imageOrPath === 'string' ? imageOrPath : imageOrPath?.path;
-    setActiveImage(path);
+    const nextPath = typeof imageOrPath === 'string' ? imageOrPath : (imageOrPath?.path || '');
+    const nextId = typeof imageOrPath === 'object' ? (imageOrPath?.id || null) : null;
+    setActiveImage(nextPath);
+    setActiveImageId(nextId);
     setImageError(false);
     setImageLoaded(false);
     if (typeof imageOrPath === 'object') preloadGalleryImage(imageOrPath);
   };
 
   const handleMainImageError = () => {
-    if (activeImage) failedImagePaths.current.add(activeImage);
+    if (activeImageId) failedImageKeys.current.add(`id:${activeImageId}`);
+    if (activeImage) failedImageKeys.current.add(`path:${activeImage}`);
 
-    const nextImage = (product.images || []).find(image => image.path && !failedImagePaths.current.has(image.path));
+    const nextImage = (product.images || []).find(image => {
+      if (!image?.path) return false;
+      if (image.id && failedImageKeys.current.has(`id:${image.id}`)) return false;
+      return !failedImageKeys.current.has(`path:${image.path}`);
+    });
     if (nextImage) {
       setActiveImage(nextImage.path);
+      setActiveImageId(nextImage.id || null);
       setImageError(false);
       setImageLoaded(false);
       return;
@@ -438,17 +463,16 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
     setImageError(true);
   };
 
-  // Supplier image URLs can stall or return an HTML response instead of an image.
-  // Move to another gallery image instead of leaving the primary image blank.
   useEffect(() => {
-    if (!activeImage || imageLoaded || imageError || typeof window === 'undefined' || typeof window.setTimeout !== 'function') return undefined;
-
-    const timer = window.setTimeout(() => {
-      if (!imageLoaded) handleMainImageError();
-    }, 2000);
-
-    return () => window.clearTimeout(timer);
-  }, [activeImage, imageLoaded, imageError]);
+    const imgEl = mainImgRef.current;
+    if (imgEl && imgEl.complete) {
+      if (imgEl.naturalWidth > 0) {
+        setImageLoaded(true);
+      } else if (activeImage) {
+        handleMainImageError();
+      }
+    }
+  }, [activeImage, activeImageId]);
 
   const getVariantString = () => {
     if (variantGroups && variantGroups.length > 0) {
@@ -603,8 +627,13 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
   }, [product, tracksVariantStock, selectedVariantAvailableStock]);
 
   const { canOrder: inStock } = productAvailability(effectiveProduct);
-  const activeImageRecord = (product.images || []).find(image => image.path === activeImage);
-  const mainImageUrl = productGalleryImageUrl(activeImageRecord || { path: activeImage, alt: product.name }, 640);
+  const activeImageRecord = (product.images || []).find(image =>
+    (image.id && activeImageId) ? image.id === activeImageId : image.path === activeImage
+  );
+  const hasValidMainSource = Boolean(activeImageRecord?.path || (activeImage && String(activeImage).trim() !== ''));
+  const mainImageUrl = hasValidMainSource
+    ? productGalleryImageUrl(activeImageRecord || { path: activeImage, alt: product.name }, 640)
+    : '';
   const reviewCount = reviews?.total ?? product.reviews_count ?? 0;
 
   useEffect(() => {
@@ -648,21 +677,24 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
           <div className="template-1-detail-grid">
             <div className="template-1-gallery">
               <div className="template-1-gallery-thumbs">
-                {(product.images || []).map(image => (
+                {(product.images || []).map(image => {
+                  const isCurrent = (image.id && activeImageId) ? image.id === activeImageId : activeImage === image.path;
+                  return (
                   <button
                     key={image.id || image.path}
                     type="button"
-                    className={activeImage === image.path ? 'is-active' : ''}
+                    className={isCurrent && !imageError ? 'is-active' : ''}
                     onClick={() => selectImage(image)}
                     onMouseEnter={() => preloadGalleryImage(image)}
                     onFocus={() => preloadGalleryImage(image)}
                   >
                     <img src={productGalleryImageUrl(image, 320)} alt="" width="320" height="320" loading="lazy" decoding="async" />
                   </button>
-                ))}
+                  );
+                })}
               </div>
               <div className="template-1-gallery-main">
-                {mainImageUrl && !imageError ? <img src={displayedImageUrl || mainImageUrl} srcSet={productGallerySrcSet(activeImageRecord)} sizes="(max-width: 768px) 100vw, 600px" width="960" height="960" fetchPriority="high" decoding="async" onLoad={() => { if (displayedImageUrl === mainImageUrl) setImageLoaded(true); }} onError={handleMainImageError} alt={product.name} /> : <span>No image available</span>}
+                {mainImageUrl && !imageError ? <img ref={mainImgRef} src={mainImageUrl} srcSet={productGallerySrcSet(activeImageRecord)} sizes="(max-width: 768px) 100vw, 600px" width="960" height="960" fetchPriority="high" decoding="async" onLoad={() => setImageLoaded(true)} onError={handleMainImageError} alt={product.name} /> : <span>No image available</span>}
                 {mainImageUrl && !imageError && <button type="button" onClick={() => window.open(mainImageUrl, '_blank', 'noopener,noreferrer')} aria-label="View larger image">&#8599;</button>}
               </div>
             </div>
@@ -769,6 +801,15 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
                     {callText}
                   </a>
                 )}
+                <button
+                  type="button"
+                  onClick={() => handleToggleWishlist(!inWishlist)}
+                  aria-pressed={inWishlist}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition ${inWishlist ? 'border-rose-300 bg-rose-50 text-rose-700' : 'border-gray-200 bg-white text-gray-700 hover:border-rose-200 hover:text-rose-600'}`}
+                >
+                  <PulseHeart liked={inWishlist} onToggle={handleToggleWishlist} size="sm" />
+                  <span>{inWishlist ? 'Shortlisted' : 'Shortlist'}</span>
+                </button>
               </div>
             </div>
           </div>
@@ -870,19 +911,21 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
             
             {product.images?.length > 1 && (
               <div className="flex md:flex-col gap-3 overflow-x-auto md:overflow-y-auto pb-2 md:pb-0 md:pr-2 custom-scrollbar shrink-0 max-h-[500px] w-full md:w-auto min-w-0">
-                {product.images.map(img => (
+                {product.images.map(img => {
+                  const isCurrent = (img.id && activeImageId) ? img.id === activeImageId : activeImage === img.path;
+                  return (
                   <button 
-                    key={img.id}
+                    key={img.id || img.path}
                     type="button" 
-                    onClick={() => selectImage(img.path)}
-                    className={`relative rounded-xl border-2 shrink-0 overflow-hidden w-20 h-20 bg-white transition-all ${activeImage === img.path ? 'border-[#f15a24]' : 'border-gray-100 hover:border-[#f15a24]/50'}`}
+                    onClick={() => selectImage(img)}
+                    className={`relative rounded-xl border-2 shrink-0 overflow-hidden w-20 h-20 bg-white transition-all ${isCurrent && !imageError ? 'border-[#f15a24]' : 'border-gray-100 hover:border-[#f15a24]/50'}`}
                   >
                     <img
                       src={productGalleryImageUrl(img, 320)}
                       width="320" height="320" loading="lazy" decoding="async"
                       onError={(e) => {
                         e.target.style.display = 'none';
-                        e.target.nextElementSibling.style.display = 'flex';
+                        if (e.target.nextElementSibling) e.target.nextElementSibling.style.display = 'flex';
                       }}
                       className="w-full h-full object-contain p-1" 
                       alt="" 
@@ -891,7 +934,8 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
                       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
                     </div>
                   </button>
-                ))}
+                  );
+                })}
               </div>
             )}
 
@@ -903,6 +947,7 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
               )}
               {mainImageUrl && !imageError ? (
                 <img 
+                  ref={mainImgRef}
                   src={mainImageUrl} 
                   srcSet={productGallerySrcSet(activeImageRecord)}
                   sizes="(max-width: 768px) 100vw, 600px"
@@ -937,6 +982,15 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
             <div className="flex flex-wrap items-center gap-4 mb-2">
               <ProductRating rating={product.rating} reviewCount={reviewCount} />
               <ProductShareButton productName={product.name} productUrl={productShareUrl} price={money(priceData.price)} />
+              <button
+                type="button"
+                onClick={() => handleToggleWishlist(!inWishlist)}
+                aria-pressed={inWishlist}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${inWishlist ? 'border-rose-300 bg-rose-50 text-rose-700' : 'border-gray-200 bg-white text-gray-700 hover:border-rose-200 hover:text-rose-600'}`}
+              >
+                <PulseHeart liked={inWishlist} onToggle={handleToggleWishlist} size="sm" />
+                <span>{inWishlist ? 'Shortlisted' : 'Shortlist'}</span>
+              </button>
               <>
                 <span className="text-gray-300 hidden sm:inline">|</span>
                 <span className="text-sm text-gray-500">SKU: <span className="font-semibold text-gray-900">{product.sku || '—'}</span></span>
@@ -979,7 +1033,7 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
 
             {/* Dynamic Variant Groups (Color with swatch/picker, Size, Custom options) */}
             {variantGroups && variantGroups.length > 0 ? (
-              <div className="space-y-5 mt-auto border-t border-gray-100 pt-5">
+              <div className="space-y-5 mt-2 border-t border-gray-100 pt-5">
                 {variantGroups.map((grp) => {
                   const currentVal = selectedVariants[grp.name];
                   const isColor = grp.name.toLowerCase() === 'color';
@@ -1050,16 +1104,20 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
                 {/* Quantity and Actions */}
                 <div className="flex flex-col gap-5 mt-2">
                   <div className="flex items-center gap-4">
-                    <span className="text-[15px] font-medium text-gray-800">Quantity:</span>
+                    <label htmlFor="product-quantity" className="text-[15px] font-medium text-gray-800">Quantity:</label>
                     <div className="flex items-center border border-gray-200 rounded-md overflow-hidden bg-white h-[42px] shrink-0 w-32">
                       <button 
                         type="button" 
                         onClick={() => setQty(Math.max(1, qty - 1))}
+                        aria-label="Decrease quantity"
                         className="w-10 h-full flex items-center justify-center text-gray-500 hover:bg-gray-100 hover:text-gray-900 transition-colors disabled:opacity-50"
                         disabled={!inStock}
                       >−</button>
                       <input
+                        id="product-quantity"
+                        name="quantity"
                         type="number"
+                        aria-label="Quantity"
                         min="1"
                         max="99"
                         value={qty}
@@ -1070,6 +1128,7 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
                       <button 
                         type="button" 
                         onClick={() => setQty(Math.min(99, qty + 1))}
+                        aria-label="Increase quantity"
                         className="w-10 h-full flex items-center justify-center text-gray-500 hover:bg-gray-100 hover:text-gray-900 transition-colors disabled:opacity-50"
                         disabled={!inStock}
                       >+</button>

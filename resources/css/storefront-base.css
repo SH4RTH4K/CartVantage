@@ -168,9 +168,9 @@
         flex-shrink: 0;
     }
     .storefront-template-template-2 .storefront-category-nav .storefront-category-link {
-        min-height: 32px;
-        padding: 5px 10px;
-        font-size: 12px;
+        min-height: 30px;
+        padding: 4px 8px;
+        font-size: 11.5px;
     }
 }
 .storefront-template-template-2 .storefront-category-nav .storefront-category-link {

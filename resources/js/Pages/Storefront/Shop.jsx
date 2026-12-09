@@ -399,7 +399,11 @@ export default function ShopPage({
     });
   });
   if (urlParams.get('min_rating')) activeFilterChips.push({ key: 'min_rating', label: `${urlParams.get('min_rating')}★ & Up`, href: removeFilterUrl('min_rating') });
+  if (urlParams.get('discount_min')) activeFilterChips.push({ key: 'discount_min', label: `${urlParams.get('discount_min')}%+ Off`, href: removeFilterUrl('discount_min') });
   if (onSale) activeFilterChips.push({ key: 'on_sale', label: 'On Sale', href: removeFilterUrl('on_sale') });
+  if (isFeaturedView) activeFilterChips.push({ key: 'featured', label: 'Featured', href: removeFilterUrl('featured') });
+  if (isNewView) activeFilterChips.push({ key: 'new', label: 'New Arrivals', href: removeFilterUrl('new') });
+  if (isBestView) activeFilterChips.push({ key: 'best', label: 'Best Sellers', href: removeFilterUrl('best') });
   if (activeAvailability.includes('in_stock')) activeFilterChips.push({ key: 'avail-in_stock', label: 'In Stock', href: removeAvailabilityUrl('in_stock') });
   if (activeAvailability.includes('backorder')) activeFilterChips.push({ key: 'avail-backorder', label: 'Available to order', href: removeAvailabilityUrl('backorder') });
   if (activeAvailability.includes('out_of_stock')) activeFilterChips.push({ key: 'avail-out_of_stock', label: 'Out of Stock', href: removeAvailabilityUrl('out_of_stock') });

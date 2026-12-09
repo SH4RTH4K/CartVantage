@@ -777,11 +777,12 @@ class ShopController extends Controller
         $limit = max(1, min(8, (int) $request->input('limit', 5)));
         $categorySlug = trim((string) $request->input('category', ''));
         $flashOnly = $request->boolean('flash');
+        $strictCategory = $request->boolean('strict');
         $pages = app(StorefrontPageCache::class);
         $cacheVersion = (int) $pages->store()->get(StorefrontPageCache::VERSION_KEY, 1);
-        $cacheKey = 'storefront:search:v'.$cacheVersion.':'.sha1(mb_strtolower($term).'|'.$categorySlug.'|'.($flashOnly ? '1' : '0').'|'.$limit);
+        $cacheKey = 'storefront:search:v'.$cacheVersion.':'.sha1(mb_strtolower($term).'|'.$categorySlug.'|'.($flashOnly ? '1' : '0').'|'.($strictCategory ? '1' : '0').'|'.$limit);
 
-        $payload = $pages->store()->remember($cacheKey, 120, function () use ($term, $categorySlug, $flashOnly, $limit): array {
+        $payload = $pages->store()->remember($cacheKey, 120, function () use ($term, $categorySlug, $flashOnly, $limit, $strictCategory): array {
             $images = app(StorefrontImageService::class);
             $categoryTermAlternatives = $this->expandTokenVariants(mb_strtolower($term));
 
@@ -825,25 +826,32 @@ class ShopController extends Controller
                 ->values()
                 ->all();
 
-            $productQuery = Product::published()
-                ->select(['id', 'category_id', 'name', 'slug', 'sku', 'brand', 'regular_price', 'sale_price'])
-                ->with(['images:id,product_id,path,is_primary,position']);
+            $buildProductQuery = function (?array $restrictCategoryIds, array $excludeIds = []) use ($flashOnly, $term) {
+                $q = Product::published()
+                    ->select(['id', 'category_id', 'name', 'slug', 'sku', 'brand', 'regular_price', 'sale_price'])
+                    ->with(['images:id,product_id,path,is_primary,position']);
 
-            if ($categoryFilterIds) {
-                $productQuery->whereIn('category_id', $categoryFilterIds);
-            }
-            if ($flashOnly) {
-                if ($this->flashSaleTimerActive()) {
-                    $productQuery->where('is_flash_sale', true);
-                } else {
-                    $productQuery->whereRaw('1 = 0');
+                if ($restrictCategoryIds) {
+                    $q->whereIn('category_id', $restrictCategoryIds);
                 }
-            }
+                if ($excludeIds !== []) {
+                    $q->whereNotIn('id', $excludeIds);
+                }
+                if ($flashOnly) {
+                    if ($this->flashSaleTimerActive()) {
+                        $q->where('is_flash_sale', true);
+                    } else {
+                        $q->whereRaw('1 = 0');
+                    }
+                }
 
-            $this->applySearchFilter($productQuery, $term);
-            $this->applyRelevanceOrder($productQuery, $term);
+                $this->applySearchFilter($q, $term);
+                $this->applyRelevanceOrder($q, $term);
 
-            $products = $productQuery->limit($limit)->get()->map(function (Product $product) use ($images): array {
+                return $q;
+            };
+
+            $mapSuggestionProduct = function (Product $product, bool $inCategory) use ($images): array {
                 $primary = $product->primaryImage();
 
                 return [
@@ -853,8 +861,28 @@ class ShopController extends Controller
                     'price' => (float) ($product->sale_price ?: $product->regular_price),
                     'regular_price' => (float) $product->regular_price,
                     'image' => $primary ? $images->resolvedUrl('product', (int) $primary->id, $primary->path, 320, $product->name) : image_url(null, $product->name),
+                    'in_category' => $inCategory,
                 ];
-            })->values()->all();
+            };
+
+            $collected = $buildProductQuery($categoryFilterIds)
+                ->limit($limit)
+                ->get()
+                ->map(fn (Product $product) => $mapSuggestionProduct($product, true))
+                ->values();
+
+            // When browsing a specific category/PDP, backfill remaining suggestion slots from the
+            // broader catalog so typing a global term (e.g. "watch" inside Winter) stays helpful.
+            if ($categoryFilterIds && $collected->count() < $limit && ! $strictCategory) {
+                $existingIds = $collected->pluck('id')->all();
+                $globalMatches = $buildProductQuery(null, $existingIds)
+                    ->limit($limit - $collected->count())
+                    ->get()
+                    ->map(fn (Product $product) => $mapSuggestionProduct($product, false));
+                $collected = $collected->concat($globalMatches)->values();
+            }
+
+            $products = $collected->all();
 
             return [
                 'products' => $products,
@@ -911,7 +939,28 @@ class ShopController extends Controller
 
     private function applySearchFilter($query, string $term): void
     {
-        $tokens = collect(preg_split('/\s+/u', trim($term)) ?: [])
+        $trimmed = trim($term);
+        if (preg_match('/^#(\d+)$/', $trimmed, $idMatch)) {
+            $query->where('products.id', (int) $idMatch[1]);
+
+            return;
+        }
+        if (preg_match('~(?:https?://[^/\s]+)?/product/([^/?#\s]+)~i', $trimmed, $urlMatch)) {
+            $candidate = mb_strtolower(urldecode($urlMatch[1]));
+            $query->where(function ($urlQuery) use ($candidate) {
+                $escaped = '%'.$this->escapeLike($candidate).'%';
+                $urlQuery->whereRaw("LOWER(slug) = ?", [$candidate])
+                    ->orWhereRaw("LOWER(CONCAT(slug, '-', COALESCE(sku, ''))) = ?", [$candidate])
+                    ->orWhereRaw("LOWER(slug) LIKE ? ESCAPE '!'", [$escaped])
+                    ->orWhereExists(fn ($alias) => $alias->selectRaw('1')->from('product_slug_aliases')
+                        ->whereColumn('product_slug_aliases.product_id', 'products.id')
+                        ->whereRaw('LOWER(product_slug_aliases.slug) = ?', [$candidate]));
+            });
+
+            return;
+        }
+
+        $tokens = collect(preg_split('/\s+/u', $trimmed) ?: [])
             ->map(fn (string $token) => trim($token))
             ->filter(fn (string $token) => $token !== '')
             ->unique()

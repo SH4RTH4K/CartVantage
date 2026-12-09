@@ -4,6 +4,7 @@ import { Head } from '@inertiajs/react';
 import CategoryIcon from '@/Components/Storefront/CategoryIcon';
 import { imageUrl, money, whatsappNumber } from '@/lib/utils';
 import { sanitizeHtml } from '@/lib/sanitizeHtml';
+import { subscribeWishlist } from '@/lib/wishlist';
 import { trackSearch } from '@/lib/tracking';
 import { DesktopCategoryItem, MobileCategoryLinks } from '@/Components/Storefront/CategoryNavigation';
 import PageTransition from '@/Components/Storefront/PageTransition';
@@ -120,6 +121,7 @@ export default function StorefrontLayout({ children, title, description, activeC
   const [isScrolled, setIsScrolled] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [showBackToTop, setShowBackToTop] = useState(false);
+  const [wishlistCount, setWishlistCount] = useState(0);
   const [newsletterEmail, setNewsletterEmail] = useState('');
   const [newsletterFeedback, setNewsletterFeedback] = useState('');
   const chatRef = useRef(null);
@@ -133,6 +135,10 @@ export default function StorefrontLayout({ children, title, description, activeC
     window.addEventListener('scroll', updateBackToTopVisibility, { passive: true });
     return () => window.removeEventListener('scroll', updateBackToTopVisibility);
   }, []);
+
+  useEffect(() => subscribeWishlist((items) => {
+    setWishlistCount(Array.isArray(items) ? items.length : 0);
+  }), []);
 
   const scrollToTop = () => {
     const prefersReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -421,17 +427,6 @@ export default function StorefrontLayout({ children, title, description, activeC
             </div>
           </div>
         )}
-        {activeCategory?.slug && (
-          <div className="border-b border-gray-100 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 bg-orange-50/40 text-xs">
-            <Link
-              href={`/shop?q=${encodeURIComponent(trimmed)}&category=${encodeURIComponent(activeCategory.slug)}`}
-              onClick={() => { setSuggestionsOpen(false); setSearchOpen(false); }}
-              className="font-semibold text-[#c83e0b] hover:underline"
-            >
-              Search “{trimmed}” in {activeCategory.name} →
-            </Link>
-          </div>
-        )}
 
         {productItems.length > 0 && (
           <div className="divide-y divide-gray-50">
@@ -477,7 +472,7 @@ export default function StorefrontLayout({ children, title, description, activeC
 
         {activeCategory?.slug && activeCategory?.name && (
           <Link
-            href={`/category/${activeCategory.slug}?q=${encodeURIComponent(trimmed)}`}
+            href={`/shop?q=${encodeURIComponent(trimmed)}&category=${encodeURIComponent(activeCategory.slug)}`}
             onClick={() => { setSuggestionsOpen(false); setSearchOpen(false); trackSearch(trimmed); }}
             className="flex items-center justify-between border-t border-gray-100 bg-orange-50/70 px-4 py-2 text-xs font-semibold text-[#c2410c] hover:bg-orange-100 transition-colors"
           >
@@ -761,8 +756,15 @@ export default function StorefrontLayout({ children, title, description, activeC
                 </Link>
               )}
 
-              <Link href="/wishlist" className="hidden md:flex flex-col items-center justify-center gap-1 text-gray-700 hover:text-[#f15a24] transition-colors">
-                <svg className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/></svg>
+              <Link href="/wishlist" className="hidden md:flex flex-col items-center justify-center gap-1 text-gray-700 hover:text-[#f15a24] transition-colors relative">
+                <div className="relative">
+                  <svg className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/></svg>
+                  {wishlistCount > 0 && (
+                    <span className="absolute -top-2 -right-2 grid h-4 min-w-4 px-1 place-items-center rounded-full bg-[#c83e0b] text-[9px] font-bold text-white">
+                      {wishlistCount}
+                    </span>
+                  )}
+                </div>
                 <span className="text-[10px] font-semibold">Wishlist</span>
               </Link>
 
@@ -886,7 +888,12 @@ export default function StorefrontLayout({ children, title, description, activeC
               )}
 
               <div className="px-4 py-4 mt-2 text-xs font-bold text-gray-400 uppercase tracking-wider border-t border-gray-100">Support</div>
-              <Link href="/wishlist" prefetch="hover" cacheFor="30s" onClick={() => setMenuOpen(false)} className="flex items-center px-6 py-3 text-sm font-medium text-gray-700 hover:text-[#c83e0b] hover:bg-orange-50 transition-colors">Wishlist</Link>
+              <Link href="/wishlist" prefetch="hover" cacheFor="30s" onClick={() => setMenuOpen(false)} className="flex items-center justify-between px-6 py-3 text-sm font-medium text-gray-700 hover:text-[#c83e0b] hover:bg-orange-50 transition-colors">
+                <span>Wishlist</span>
+                {wishlistCount > 0 && (
+                  <span className="rounded-full bg-[#c83e0b]/10 px-2 py-0.5 text-xs font-bold text-[#c83e0b]">{wishlistCount}</span>
+                )}
+              </Link>
               <Link href="/contact" prefetch="hover" cacheFor="30s" onClick={() => setMenuOpen(false)} className="flex items-center px-6 py-3 text-sm font-medium text-gray-700 hover:text-[#c83e0b] hover:bg-orange-50 transition-colors">Contact Us</Link>
               <Link href="/track" prefetch="hover" cacheFor="30s" onClick={() => setMenuOpen(false)} className="flex items-center px-6 py-3 text-sm font-medium text-gray-700 hover:text-[#c83e0b] hover:bg-orange-50 transition-colors">Track Order</Link>
             </nav>
@@ -1194,9 +1201,10 @@ export default function StorefrontLayout({ children, title, description, activeC
 
       {/* Floating Live Chat Widget */}
       {showChat && (
-        <div ref={chatRef} className="fixed bottom-[84px] right-4 md:bottom-6 md:right-6 z-[999] flex flex-col items-end gap-2.5">
+        <div ref={chatRef} className="fixed bottom-[84px] right-3 md:bottom-4 md:right-4 lg:bottom-5 lg:right-5 z-[999] flex flex-col items-end gap-2.5">
           {/* Action buttons — shown when chatOpen */}
           <div
+            className={chatOpen ? 'pointer-events-auto visible' : 'pointer-events-none invisible'}
             style={{
               display: 'flex',
               flexDirection: 'column',
@@ -1268,7 +1276,7 @@ export default function StorefrontLayout({ children, title, description, activeC
             title={chatOpen ? 'Close' : 'Chat with us'}
             aria-expanded={chatOpen}
             aria-label={chatOpen ? 'Close customer support options' : 'Open customer support options'}
-            className="group relative flex h-14 w-14 items-center justify-center rounded-2xl border-2 border-white shadow-[0_14px_34px_rgba(15,23,42,0.24)] outline-none transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_18px_38px_rgba(15,23,42,0.3)] focus-visible:ring-4 focus-visible:ring-[#f2541c]/30 active:scale-95"
+            className="group relative flex h-12 w-12 items-center justify-center rounded-2xl border-2 border-white shadow-[0_14px_34px_rgba(15,23,42,0.24)] outline-none transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_18px_38px_rgba(15,23,42,0.3)] focus-visible:ring-4 focus-visible:ring-[#f2541c]/30 active:scale-95"
             style={{
               background: chatOpen
                 ? 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)'

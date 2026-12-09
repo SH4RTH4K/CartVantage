@@ -340,6 +340,12 @@ test('IMG-01..08: Product Template 1 renders real images without displayedImageU
   });
   assert.match(collectText(r2.toJSON()), /No Image Available/);
   assert.match(collectText(r2.toJSON()), /Shortlist/);
+  const shortlistBtn = r2.root.findAllByType('button').find(btn => btn.props['aria-label'] === 'Add to shortlist');
+  assert.ok(shortlistBtn, 'Expected compact single-button Shortlist control without nested button');
+  assert.equal(shortlistBtn.findAllByType('button').length, 1);
+  const shortlistSvg = shortlistBtn.findByType('svg');
+  assert.equal(shortlistSvg.props.width, '16');
+  assert.equal(shortlistSvg.props.height, '16');
   const qtyInput = r2.root.findAllByType('input').find(i => i.props.id === 'product-quantity');
   assert.ok(qtyInput);
   assert.equal(qtyInput.props['aria-label'], 'Quantity');

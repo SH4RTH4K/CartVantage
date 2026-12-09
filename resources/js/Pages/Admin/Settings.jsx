@@ -615,34 +615,6 @@ function buildSettingsFormState(settings, resolvedTypographyDefaults) {
     homepage_flash_sale_limit: settings.homepage_flash_sale_limit || '10',
     homepage_flash_sale_order: settings.homepage_flash_sale_order || 'manual',
 
-    // Storefront UI
-    product_card_bg_color: settings.product_card_bg_color || '#FFFFFF',
-    product_card_text_color: settings.product_card_text_color || '#111827',
-    product_card_btn_bg_color: settings.product_card_btn_bg_color || '#f15a24',
-    product_card_btn_text_color: settings.product_card_btn_text_color || '#ffffff',
-    product_card_buy_text: settings.product_card_buy_text || 'Order Now',
-    product_card_options_text: settings.product_card_options_text || 'Order Now',
-    product_page_add_cart_text: settings.product_page_add_cart_text || 'ADD TO CART',
-    product_page_add_cart_bg_color: settings.product_page_add_cart_bg_color || '#f15a24',
-    product_page_add_cart_text_color: settings.product_page_add_cart_text_color || '#ffffff',
-    product_page_buy_text: settings.product_page_buy_text || 'ORDER NOW',
-    product_page_buy_bg_color: settings.product_page_buy_bg_color || '#0b1c21',
-    product_page_buy_text_color: settings.product_page_buy_text_color || '#ffffff',
-    product_page_cod_enabled: settings.product_page_cod_enabled !== '0',
-    product_page_cod_text: settings.product_page_cod_text || 'ক্যাশ অন ডেলিভারিতে অর্ডার করুন',
-    product_page_cod_bg_color: settings.product_page_cod_bg_color || '#16a34a',
-    product_page_cod_text_color: settings.product_page_cod_text_color || '#ffffff',
-    product_page_whatsapp_enabled: settings.product_page_whatsapp_enabled !== '0',
-    product_page_whatsapp_text: settings.product_page_whatsapp_text || 'WhatsApp Order',
-    product_page_whatsapp_number: settings.whatsapp_number || settings.product_page_whatsapp_number || '',
-    product_page_whatsapp_bg_color: settings.product_page_whatsapp_bg_color || '#25D366',
-    product_page_whatsapp_text_color: settings.product_page_whatsapp_text_color || '#ffffff',
-    product_page_call_enabled: settings.product_page_call_enabled !== '0',
-    product_page_call_text: settings.product_page_call_text || 'Call For Order',
-    product_page_call_number: settings.product_page_call_number || settings.call_number || settings.contact_phone || '',
-    product_page_call_bg_color: settings.product_page_call_bg_color || '#294294',
-    product_page_call_text_color: settings.product_page_call_text_color || '#ffffff',
-
     // Payments
     bkash_number: settings.bkash_number || '', nagad_number: settings.nagad_number || '', rocket_number: settings.rocket_number || '',
     pay_cod_enabled: settings.pay_cod_enabled === '1', pay_bkash_enabled: settings.pay_bkash_enabled === '1', pay_nagad_enabled: settings.pay_nagad_enabled === '1', pay_rocket_enabled: settings.pay_rocket_enabled === '1',
@@ -720,6 +692,9 @@ function buildSettingsFormState(settings, resolvedTypographyDefaults) {
     template_2_products_per_page: settings.template_2_products_per_page || '12',
     shop_hide_out_of_stock: settings.shop_hide_out_of_stock === '1',
     shop_show_availability_counts: settings.shop_show_availability_counts !== '0',
+    product_page_hover_zoom_enabled: settings.product_page_hover_zoom_enabled !== '0' && settings.product_page_hover_zoom_enabled !== false,
+    product_page_lightbox_enabled: settings.product_page_lightbox_enabled !== '0' && settings.product_page_lightbox_enabled !== false,
+    product_page_zoom_scale: ['2', '2.5', '3'].includes(String(settings.product_page_zoom_scale || '2.5')) ? String(settings.product_page_zoom_scale || '2.5') : '2.5',
     template_1_hero_overlay_color: settings.template_1_hero_overlay_color || '#ffffff',
     template_1_hero_overlay_opacity: settings.template_1_hero_overlay_opacity ?? '0',
     template_1_hero_text_background_color: settings.template_1_hero_text_background_color || '#1f2430',
@@ -777,6 +752,7 @@ export default function Settings({
   canViewBanners = false,
   canViewFlashSale = false,
   canViewSeoCompletion = false,
+  canViewProductCta = false,
 }) {
   const resolvedTypographyDefaults = propTypographyDefaults || typographyDefaults;
   const [activeTab, setActiveTab] = useState(() => {
@@ -895,7 +871,7 @@ export default function Settings({
       icon: <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
     },
     {
-      id: 'theme', label: 'Template', keywords: 'theme template-1 template-2 coza hero overlay category typography footer preview',
+      id: 'theme', label: 'Template', keywords: 'theme template-1 template-2 coza hero overlay category typography footer preview zoom lightbox gallery',
       icon: <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
     },
     {
@@ -1935,6 +1911,58 @@ export default function Settings({
                               <span className="block text-xs text-gray-500 mt-0.5">Hide non-orderable zero-stock items from /shop unless “Out of Stock” filter is explicitly checked.</span>
                             </span>
                           </label>
+                        </div>
+                      </div>
+                    )}
+
+                    {(themeSection === 'all' || themeSection === 'layout') && (
+                      <div className="rounded-xl border border-gray-200 bg-white p-4 space-y-4">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div>
+                            <h4 className="text-sm font-bold text-gray-900">Product Gallery &amp; Zoom Controls</h4>
+                            <p className="text-xs text-gray-500 mt-1">Control interactive cursor hover magnification and the fullscreen click/tap gallery lightbox across Template 1 &amp; Template 2 product pages.</p>
+                          </div>
+                          {canViewProductCta && (
+                            <a href="/admin/product-button" className="text-xs font-semibold text-orange-600 hover:underline">Manage Product Page CTA Buttons ↗</a>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-start">
+                          <label className="flex items-start gap-3 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={!!data.product_page_hover_zoom_enabled}
+                              onChange={e => setData('product_page_hover_zoom_enabled', e.target.checked)}
+                              className={`${checkboxClass} mt-0.5`}
+                            />
+                            <span>
+                              <span className="block text-sm font-semibold text-gray-800">Enable desktop hover zoom</span>
+                              <span className="block text-xs text-gray-500 mt-0.5">Track pointer position over product images on mouse devices and load up to 1280px detail lazily.</span>
+                            </span>
+                          </label>
+                          <label className="flex items-start gap-3 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={!!data.product_page_lightbox_enabled}
+                              onChange={e => setData('product_page_lightbox_enabled', e.target.checked)}
+                              className={`${checkboxClass} mt-0.5`}
+                            />
+                            <span>
+                              <span className="block text-sm font-semibold text-gray-800">Enable fullscreen zoom lightbox</span>
+                              <span className="block text-xs text-gray-500 mt-0.5">Open an accessible click/tap image modal with arrow navigation, swipe/touch zoom, and 1280px preview.</span>
+                            </span>
+                          </label>
+                          <Field label="Hover magnification scale" error={errors.product_page_zoom_scale}>
+                            <select
+                              value={data.product_page_zoom_scale}
+                              onChange={e => setData('product_page_zoom_scale', e.target.value)}
+                              className={inputClass}
+                              disabled={!data.product_page_hover_zoom_enabled}
+                            >
+                              <option value="2">2.0× — Subtle detail</option>
+                              <option value="2.5">2.5× — Balanced (Recommended)</option>
+                              <option value="3">3.0× — Maximum fabric close-up</option>
+                            </select>
+                          </Field>
                         </div>
                       </div>
                     )}

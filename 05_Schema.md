@@ -125,7 +125,7 @@ dropship_suppliers ──< dropship_supplier_categories ──> dropship_categor
 - `contact_form_fields`: `id`, `key` (unique), `label`, `type`, `placeholder`, `help_text`, `options` (json), `is_required`, `is_system`, `is_active`, `position`, `accept`, `max_size_kb`, `timestamps`.
 - `contact_messages`: `id`, `status` (`new|read|archived`), `name`, `email`, `phone`, `subject`, `ip_address`, `user_agent`, `read_at`, `timestamps`.
 - `contact_message_values`: `id`, `contact_message_id` (FK, `cascadeOnDelete`), `field_key`, `field_label`, `field_type`, `value`, `file_path`, `file_name`, `position`, `timestamps`.
-- `settings`: `id`, `key` (unique), `value` (text), `timestamps`.
+- `settings`: `id`, `key` (unique), `value` (text), `timestamps` — stores site branding, shipping, payment, SEO/tracking toggles, template/typography JSON configs, and PDP zoom capabilities (`product_page_hover_zoom_enabled`, `product_page_lightbox_enabled`, `product_page_zoom_scale`).
 - `system_backups`: `id`, `filename`, `disk`, `size_bytes`, `status`, `created_by`, `error` (text), `timestamps`.
 - `application_update_settings` & `application_deployments`: GitHub repo config, encrypted secret, deployment history, failed stage, rollback links.
 - Framework tables: `password_reset_tokens`, `sessions`, `cache`, `cache_locks`, `jobs`, `job_batches`, `failed_jobs`.

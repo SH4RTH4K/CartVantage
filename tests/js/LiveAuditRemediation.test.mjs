@@ -350,4 +350,79 @@ test('IMG-01..08: Product Template 1 renders real images without displayedImageU
   assert.ok(qtyInput);
   assert.equal(qtyInput.props['aria-label'], 'Quantity');
   await act(async () => r2.unmount());
+
+  // ZOOM-01..05: Desktop mouse hover activates lazy 1280px zoom, touch does not, and clicking opens Lightbox modal
+  let zoomView;
+  await act(async () => {
+    zoomView = create(React.createElement(t2.Component, {
+      product: {
+        id: 260,
+        name: "Men's Cotton luxury Punjabi",
+        slug: 'mens-cotton-luxury-punjabi',
+        sku: '000260',
+        brand: 'Taqi Life',
+        regular_price: 990,
+        sale_price: 891,
+        stock_quantity: 30,
+        specifications: { Fabric: 'Cotton' },
+        images: [
+          { id: 1381, path: 'uploads/products/punjabi-1.webp', is_primary: true },
+          { id: 1382, path: 'uploads/products/punjabi-2.webp', is_primary: false },
+        ],
+      },
+      reviews: { total: 0, data: [] },
+      auth: { user: null },
+      seo: {},
+    }));
+  });
+
+  const stage = zoomView.root.findAll(node => node.props?.className?.includes?.('pdp-zoom-stage'))[0];
+  assert.ok(stage);
+  assert.equal(stage.props['data-zoom-active'], 'false');
+
+  // Touch pointer must not trigger stuck desktop hover zoom
+  await act(async () => {
+    stage.props.onPointerEnter({
+      pointerType: 'touch',
+      clientX: 120,
+      clientY: 120,
+      currentTarget: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 400 }) },
+    });
+  });
+  assert.equal(stage.props['data-zoom-active'], 'false');
+
+  // Fine mouse pointer activates hover zoom and loads 1280px zoom layer
+  await act(async () => {
+    stage.props.onPointerEnter({
+      pointerType: 'mouse',
+      clientX: 100,
+      clientY: 200,
+      currentTarget: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 400 }) },
+    });
+  });
+  assert.equal(stage.props['data-zoom-active'], 'true');
+  const zoomLayer = stage.findAllByType('img').find(img => img.props.className?.includes('pdp-zoom-layer'));
+  assert.ok(zoomLayer);
+  assert.equal(zoomLayer.props.src, '/media/product/1381/1280');
+  assert.equal(zoomLayer.props.style.transformOrigin, '25% 50%');
+
+  // Open accessible lightbox viewer
+  const openLightboxBtn = zoomView.root.findByProps({ 'aria-label': 'Open product image zoom viewer' });
+  await act(async () => openLightboxBtn.props.onClick({ stopPropagation: () => {} }));
+  const dialog = zoomView.root.findByProps({ role: 'dialog' });
+  assert.ok(dialog);
+  assert.match(collectText(dialog), /1 \/ 2/);
+  const lightboxImgs = dialog.findAllByType('img').map(i => i.props.src);
+  assert.ok(lightboxImgs.includes('/media/product/1381/1280'));
+
+  // Click Next switches to 2 / 2
+  const nextBtn = dialog.findByProps({ 'aria-label': 'Next product image' });
+  await act(async () => nextBtn.props.onClick());
+  assert.match(collectText(zoomView.root.findByProps({ role: 'dialog' })), /2 \/ 2/);
+
+  // Brand & SKU deep links present
+  const links = zoomView.root.findAllByType('a').map(a => a.props.href);
+  assert.ok(links.includes('/shop?q=000260'));
+  assert.ok(links.includes('/shop?brands[]=Taqi%20Life'));
+  await act(async () => zoomView.unmount());
 });

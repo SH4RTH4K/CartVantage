@@ -395,4 +395,102 @@ class ShopFilterAvailabilityTest extends TestCase
         $homeGraph = app(\App\Services\StorefrontSeoService::class)->organization();
         $this->assertSame('SearchAction', $homeGraph['@graph'][1]['potentialAction']['@type']);
     }
+
+    public function test_bidirectional_compound_synonyms_zero_sale_sort_spec_search_and_stock_suggestions(): void
+    {
+        $apparel = Category::create([
+            'name' => 'Mens Apparel',
+            'slug' => 'mens-apparel',
+            'is_active' => true,
+            'show_in_menu' => true,
+        ]);
+        $winter = Category::create([
+            'name' => 'Winter Wear',
+            'slug' => 'winter-wear',
+            'parent_id' => $apparel->id,
+            'is_active' => true,
+            'show_in_menu' => true,
+        ]);
+
+        $sweatshirt = Product::create([
+            'category_id' => $winter->id,
+            'name' => 'Fleece Crewneck Sweatshirt',
+            'slug' => 'fleece-crewneck-sweatshirt',
+            'sku' => 'SW-900',
+            'description' => 'Brushed pure French terry warm layer',
+            'specifications' => json_encode(['Fabric' => 'Organic Terry']),
+            'regular_price' => 1200,
+            'sale_price' => 0,
+            'stock_quantity' => 5,
+            'is_published' => true,
+        ]);
+
+        $tee = Product::create([
+            'category_id' => $apparel->id,
+            'name' => 'Heavyweight Cotton Tshirt',
+            'slug' => 'heavyweight-cotton-tshirt',
+            'sku' => 'TS-101',
+            'regular_price' => 550,
+            'sale_price' => 450,
+            'stock_quantity' => 8,
+            'is_published' => true,
+        ]);
+
+        $outOfStockTee = Product::create([
+            'category_id' => $apparel->id,
+            'name' => 'Sold Out Basic T-Shirt',
+            'slug' => 'sold-out-basic-tshirt',
+            'sku' => 'TS-000',
+            'regular_price' => 300,
+            'sale_price' => null,
+            'stock_quantity' => 0,
+            'allow_backorder' => false,
+            'is_published' => true,
+        ]);
+
+        // Compound phrase "sweat shirt" matches single-word "Sweatshirt"
+        $this->get('/shop?q=sweat+shirt')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('products.data', 1)
+                ->where('products.data.0.id', $sweatshirt->id));
+
+        // Symmetric "t-shirt" matches "Tshirt"
+        $this->get('/shop?q=t-shirt')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('products.data', 2)
+                ->where('products.data.0.id', $tee->id));
+
+        // price_low sort treats sale_price=0 on Sweatshirt as regular_price (1200), not ৳0
+        $this->get('/shop?sort=price_low')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('products.data.0.id', $outOfStockTee->id)
+                ->where('products.data.1.id', $tee->id)
+                ->where('products.data.2.id', $sweatshirt->id));
+
+        // Description / spec / parent category matching + min_price/max_price aliases
+        $this->get('/shop?q=organic+terry&min_price=1000&max_price=1500')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('products.data', 1)
+                ->where('products.data.0.id', $sweatshirt->id));
+
+        // Suggestions return sku, rank in-stock before out-of-stock, and obey shop_hide_out_of_stock
+        $suggest = $this->getJson('/search/suggestions?q=t-shirt')
+            ->assertOk()
+            ->json();
+        $this->assertSame('TS-101', $suggest['products'][0]['sku']);
+        $this->assertTrue($suggest['products'][0]['in_stock']);
+        $this->assertCount(2, $suggest['products']);
+
+        Setting::put('shop_hide_out_of_stock', '1');
+        \App\Services\StorefrontPageCache::invalidate();
+        $filteredSuggest = $this->getJson('/search/suggestions?q=t-shirt')
+            ->assertOk()
+            ->json();
+        $this->assertCount(1, $filteredSuggest['products']);
+        $this->assertSame($tee->id, $filteredSuggest['products'][0]['id']);
+    }
 }

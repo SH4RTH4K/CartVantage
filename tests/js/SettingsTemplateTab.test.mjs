@@ -283,3 +283,54 @@ test('Settings Template 2 footer editor exposes ordered categories column toggle
     await view.close();
   }
 });
+
+test('Settings Template tab renders Product Gallery & Zoom Controls and gates /admin/product-button by canViewProductCta', async () => {
+  const withoutCta = await renderSettings({
+    search: '?tab=theme',
+    props: {
+      initialTab: 'theme',
+      canEdit: true,
+      canViewProductCta: false,
+      settings: {
+        storefront_template: 'template-2',
+        product_page_hover_zoom_enabled: '1',
+        product_page_lightbox_enabled: '1',
+        product_page_zoom_scale: '2.5',
+      },
+    },
+  });
+
+  try {
+    const text = collectText(withoutCta.renderer.toJSON());
+    assert.match(text, /Product Gallery & Zoom Controls/);
+    assert.match(text, /Enable desktop hover zoom/);
+    assert.match(text, /Enable fullscreen zoom lightbox/);
+    assert.match(text, /Hover magnification scale/);
+    const links = withoutCta.renderer.root.findAllByType('a').map(a => a.props.href);
+    assert.equal(links.includes('/admin/product-button'), false);
+  } finally {
+    await withoutCta.close();
+  }
+
+  const withCta = await renderSettings({
+    search: '?tab=theme',
+    props: {
+      initialTab: 'theme',
+      canEdit: true,
+      canViewProductCta: true,
+      settings: {
+        storefront_template: 'template-2',
+        product_page_hover_zoom_enabled: '0',
+      },
+    },
+  });
+
+  try {
+    const links = withCta.renderer.root.findAllByType('a').map(a => a.props.href);
+    assert.equal(links.includes('/admin/product-button'), true);
+    const scaleSelect = withCta.renderer.root.findAllByType('select').find(s => s.props.value === '2.5');
+    assert.equal(scaleSelect?.props.disabled, true);
+  } finally {
+    await withCta.close();
+  }
+});

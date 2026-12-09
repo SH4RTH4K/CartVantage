@@ -19,20 +19,30 @@ use Throwable;
 
 class ShopController extends Controller
 {
-    private const SEARCH_SYNONYMS = [
-        'panjabi' => ['panjabi', 'punjabi'],
-        'punjabi' => ['punjabi', 'panjabi'],
-        'katua' => ['katua', 'fatua'],
-        'fatua' => ['fatua', 'katua'],
-        'tshirt' => ['tshirt', 't-shirt', 't shirt'],
-        'airpod' => ['airpod', 'airpods'],
-        'airpods' => ['airpods', 'airpod'],
-        'earbud' => ['earbud', 'earbuds'],
-        'earbuds' => ['earbuds', 'earbud'],
-        'sharee' => ['sharee', 'saree'],
-        'saree' => ['saree', 'sharee'],
-        'kameez' => ['kameez', 'kamiz'],
-        'kamiz' => ['kamiz', 'kameez'],
+    private const SYNONYM_GROUPS = [
+        ['panjabi', 'punjabi', 'panjabis', 'punjabis'],
+        ['katua', 'fatua'],
+        ['tshirt', 't-shirt', 't shirt', 'tshirts', 't-shirts'],
+        ['sweatshirt', 'sweat-shirt', 'sweat shirt', 'sweatshirts'],
+        ['smartwatch', 'smart-watch', 'smart watch', 'smartwatches'],
+        ['powerbank', 'power-bank', 'power bank', 'powerbanks'],
+        ['polo', 'polo shirt', 'polo-shirt'],
+        ['hoodie', 'hoody', 'hoodies'],
+        ['kurti', 'kurta', 'kurtis'],
+        ['jogger', 'joggers'],
+        ['sunglass', 'sunglasses'],
+        ['headphone', 'headphones'],
+        ['earphone', 'earphones'],
+        ['earbud', 'earbuds'],
+        ['airpod', 'airpods'],
+        ['watch', 'watches'],
+        ['shoe', 'shoes'],
+        ['sneaker', 'sneakers'],
+        ['backpack', 'back-pack', 'back pack', 'backpacks'],
+        ['sharee', 'saree'],
+        ['kameez', 'kamiz'],
+        ['typec', 'type-c', 'type c'],
+        ['gshock', 'g-shock', 'g shock'],
     ];
 
     public function index(Request $request, ?Category $category = null)
@@ -148,8 +158,10 @@ class ShopController extends Controller
             $this->applySearchFilter($query, $term);
         }
 
-        $minPrice = $request->filled('min') ? max(0, (float) $request->input('min')) : null;
-        $maxPrice = $request->filled('max') ? max(0, (float) $request->input('max')) : null;
+        $rawMin = $request->filled('min') ? $request->input('min') : $request->input('min_price');
+        $rawMax = $request->filled('max') ? $request->input('max') : $request->input('max_price');
+        $minPrice = ($rawMin !== null && $rawMin !== '') ? max(0, (float) $rawMin) : null;
+        $maxPrice = ($rawMax !== null && $rawMax !== '') ? max(0, (float) $rawMax) : null;
         if ($minPrice !== null && $maxPrice !== null && $minPrice > $maxPrice) {
             [$minPrice, $maxPrice] = [$maxPrice, $minPrice];
         }
@@ -313,13 +325,20 @@ class ShopController extends Controller
             ->filter(fn ($values, $type) => trim((string) $type) !== '' && count($values) > 0)
             ->all();
 
+        $restrictVariantStock = $inStock && ! $outOfStock && ! $backorderOnly;
         foreach ($selectedVariants as $type => $values) {
             $lowerType = mb_strtolower(trim((string) $type));
             $lowerValues = array_values(array_unique(array_map(fn ($v) => mb_strtolower(trim((string) $v)), $values)));
             $placeholders = implode(', ', array_fill(0, count($lowerValues), '?'));
-            $query->whereHas('variants', function ($variantQuery) use ($lowerType, $placeholders, $lowerValues) {
+            $query->whereHas('variants', function ($variantQuery) use ($lowerType, $placeholders, $lowerValues, $restrictVariantStock) {
                 $variantQuery->whereRaw('LOWER(TRIM(type)) = ?', [$lowerType])
-                    ->whereRaw("LOWER(TRIM(value)) IN ({$placeholders})", $lowerValues);
+                    ->whereRaw("LOWER(TRIM(value)) IN ({$placeholders})", $lowerValues)
+                    ->when($restrictVariantStock, function ($vq) {
+                        $vq->where(function ($stockCheck) {
+                            $stockCheck->where('stock', '>', 0)
+                                ->orWhereRaw('(SELECT COALESCE(MAX(pv2.stock), 0) FROM product_variants pv2 WHERE pv2.product_id = product_variants.product_id) = 0');
+                        });
+                    });
             });
         }
 
@@ -353,8 +372,8 @@ class ShopController extends Controller
             $this->applyRelevanceOrder($query, $term);
         } else {
             match ($sort) {
-                'price_low' => $query->orderByRaw('COALESCE(sale_price, regular_price) asc')->orderByDesc('id'),
-                'price_high' => $query->orderByRaw('COALESCE(sale_price, regular_price) desc')->orderByDesc('id'),
+                'price_low' => $query->orderByRaw('COALESCE(NULLIF(sale_price, 0), regular_price) asc')->orderByDesc('id'),
+                'price_high' => $query->orderByRaw('COALESCE(NULLIF(sale_price, 0), regular_price) desc')->orderByDesc('id'),
                 'discount' => $query->orderByRaw('CASE WHEN sale_price IS NOT NULL AND regular_price > 0 AND sale_price < regular_price THEN ((regular_price - sale_price) / regular_price) ELSE 0 END DESC')->orderByDesc('is_flash_sale')->orderByDesc('id'),
                 'rating' => $query->orderByDesc('rating')->orderByDesc('reviews_count')->orderByDesc('id'),
                 'most_reviewed' => $query->orderByDesc('reviews_count')->orderByDesc('rating')->orderByDesc('id'),
@@ -399,7 +418,7 @@ class ShopController extends Controller
         $stats = null;
         $catalogueStats = static function () use (&$stats) {
             return $stats ??= Product::published()
-                ->selectRaw('COUNT(*) as total, MAX(COALESCE(sale_price, regular_price)) as max_price')
+                ->selectRaw('COUNT(*) as total, MAX(COALESCE(NULLIF(sale_price, 0), regular_price)) as max_price')
                 ->first();
         };
 
@@ -778,13 +797,14 @@ class ShopController extends Controller
         $categorySlug = trim((string) $request->input('category', ''));
         $flashOnly = $request->boolean('flash');
         $strictCategory = $request->boolean('strict');
+        $hideOutOfStockByDefault = setting('shop_hide_out_of_stock', '0') === '1';
         $pages = app(StorefrontPageCache::class);
         $cacheVersion = (int) $pages->store()->get(StorefrontPageCache::VERSION_KEY, 1);
-        $cacheKey = 'storefront:search:v'.$cacheVersion.':'.sha1(mb_strtolower($term).'|'.$categorySlug.'|'.($flashOnly ? '1' : '0').'|'.($strictCategory ? '1' : '0').'|'.$limit);
+        $cacheKey = 'storefront:search:v'.$cacheVersion.':'.sha1(mb_strtolower($term).'|'.$categorySlug.'|'.($flashOnly ? '1' : '0').'|'.($strictCategory ? '1' : '0').'|'.($hideOutOfStockByDefault ? '1' : '0').'|'.$limit);
 
-        $payload = $pages->store()->remember($cacheKey, 120, function () use ($term, $categorySlug, $flashOnly, $limit, $strictCategory): array {
+        $payload = $pages->store()->remember($cacheKey, 120, function () use ($term, $categorySlug, $flashOnly, $limit, $strictCategory, $hideOutOfStockByDefault): array {
             $images = app(StorefrontImageService::class);
-            $categoryTermAlternatives = $this->expandTokenVariants(mb_strtolower($term));
+            $categoryTokens = $this->tokenizeSearchTerm(mb_strtolower($term));
 
             $categoryFilterIds = null;
             if ($categorySlug !== '') {
@@ -797,10 +817,16 @@ class ShopController extends Controller
             $categories = Category::query()
                 ->with('parent:id,name')
                 ->where('is_active', true)
-                ->where(function ($q) use ($categoryTermAlternatives) {
-                    foreach ($categoryTermAlternatives as $variant) {
-                        $like = '%'.$this->escapeLike($variant).'%';
-                        $q->orWhereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$like]);
+                ->where(function ($outer) use ($categoryTokens) {
+                    foreach ($categoryTokens as $tok) {
+                        $variants = $this->expandTokenVariants($tok);
+                        $outer->where(function ($q) use ($variants) {
+                            foreach ($variants as $variant) {
+                                $like = '%'.$this->escapeLike($variant).'%';
+                                $q->orWhereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$like])
+                                    ->orWhereHas('parent', fn ($pq) => $pq->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$like]));
+                            }
+                        });
                     }
                 })
                 ->orderBy('menu_order')
@@ -826,10 +852,14 @@ class ShopController extends Controller
                 ->values()
                 ->all();
 
-            $buildProductQuery = function (?array $restrictCategoryIds, array $excludeIds = []) use ($flashOnly, $term) {
+            $buildProductQuery = function (?array $restrictCategoryIds, array $excludeIds = []) use ($flashOnly, $term, $hideOutOfStockByDefault) {
                 $q = Product::published()
-                    ->select(['id', 'category_id', 'name', 'slug', 'sku', 'brand', 'regular_price', 'sale_price'])
-                    ->with(['images:id,product_id,path,is_primary,position']);
+                    ->select(['id', 'category_id', 'name', 'slug', 'sku', 'brand', 'regular_price', 'sale_price', 'stock_quantity', 'sourced_stock_quantity', 'allow_backorder'])
+                    ->with([
+                        'images:id,product_id,path,is_primary,position',
+                        'supplierLinks:id,product_id,supplier_product_row_id',
+                        'supplierLinks.supplierProduct:id,product_code,supplier_product_id',
+                    ]);
 
                 if ($restrictCategoryIds) {
                     $q->whereIn('category_id', $restrictCategoryIds);
@@ -844,8 +874,16 @@ class ShopController extends Controller
                         $q->whereRaw('1 = 0');
                     }
                 }
+                if ($hideOutOfStockByDefault) {
+                    $q->where(function ($stockQuery) {
+                        $stockQuery->where('stock_quantity', '>', 0)
+                            ->orWhere('sourced_stock_quantity', '>', 0)
+                            ->orWhere('allow_backorder', true);
+                    });
+                }
 
                 $this->applySearchFilter($q, $term);
+                $q->orderByRaw('CASE WHEN stock_quantity > 0 OR sourced_stock_quantity > 0 THEN 0 WHEN allow_backorder = 1 THEN 1 ELSE 2 END ASC');
                 $this->applyRelevanceOrder($q, $term);
 
                 return $q;
@@ -853,15 +891,19 @@ class ShopController extends Controller
 
             $mapSuggestionProduct = function (Product $product, bool $inCategory) use ($images): array {
                 $primary = $product->primaryImage();
+                $supplierProduct = $product->supplierLinks->first()?->supplierProduct;
+                $sku = $product->sku ?: ($supplierProduct?->product_code ?: $supplierProduct?->supplier_product_id);
 
                 return [
                     'id' => $product->id,
                     'name' => $product->name,
+                    'sku' => $sku ?: null,
                     'url' => '/product/'.$product->url_key,
                     'price' => (float) ($product->sale_price ?: $product->regular_price),
                     'regular_price' => (float) $product->regular_price,
                     'image' => $primary ? $images->resolvedUrl('product', (int) $primary->id, $primary->path, 320, $product->name) : image_url(null, $product->name),
                     'in_category' => $inCategory,
+                    'in_stock' => $product->availableStockQuantity() > 0,
                 ];
             };
 
@@ -902,10 +944,89 @@ class ShopController extends Controller
         return $raw !== '' ? mb_substr($raw, 0, $maxLength) : '';
     }
 
+    /** @return array<string, list<string>> */
+    private static function synonymLookup(): array
+    {
+        static $lookup = null;
+        if ($lookup !== null) {
+            return $lookup;
+        }
+
+        $lookup = [];
+        foreach (self::SYNONYM_GROUPS as $group) {
+            $normalizedGroup = array_values(array_unique(array_map('mb_strtolower', $group)));
+            foreach ($normalizedGroup as $term) {
+                $lookup[$term] = array_values(array_unique(array_merge($lookup[$term] ?? [], $normalizedGroup)));
+            }
+        }
+
+        return $lookup;
+    }
+
+    /** @return list<string> */
+    private static function compoundPhrases(): array
+    {
+        static $phrases = null;
+        if ($phrases !== null) {
+            return $phrases;
+        }
+
+        $list = [];
+        foreach (self::SYNONYM_GROUPS as $group) {
+            foreach ($group as $item) {
+                if (str_contains($item, ' ')) {
+                    $list[] = mb_strtolower($item);
+                }
+            }
+        }
+        $list = array_values(array_unique($list));
+        usort($list, fn (string $a, string $b) => mb_strlen($b) <=> mb_strlen($a));
+
+        return $phrases = $list;
+    }
+
+    /** @return list<string> */
+    private function tokenizeSearchTerm(string $lowerTerm): array
+    {
+        $normalized = trim((string) preg_replace('/\s+/u', ' ', mb_strtolower($lowerTerm)));
+        if ($normalized === '') {
+            return [];
+        }
+
+        $tokens = [];
+        foreach (self::compoundPhrases() as $phrase) {
+            $pattern = '/(?<!\p{L}|\p{N})'.preg_quote($phrase, '/').'(?!\p{L}|\p{N})/u';
+            if (preg_match($pattern, $normalized) === 1) {
+                $tokens[] = $phrase;
+                $normalized = trim((string) preg_replace($pattern, ' ', $normalized));
+            }
+        }
+
+        foreach (preg_split('/\s+/u', $normalized) ?: [] as $part) {
+            $part = trim($part);
+            if ($part !== '') {
+                $tokens[] = $part;
+            }
+        }
+
+        return array_slice(array_values(array_unique($tokens)), 0, 6);
+    }
+
     /** @return list<string> */
     private function expandTokenVariants(string $lowerToken): array
     {
-        return self::SEARCH_SYNONYMS[$lowerToken] ?? [$lowerToken];
+        $lowerToken = mb_strtolower(trim($lowerToken));
+        $lookup = self::synonymLookup();
+        if (isset($lookup[$lowerToken])) {
+            return $lookup[$lowerToken];
+        }
+
+        $compact = str_replace(['-', '_'], '', $lowerToken);
+        if ($compact !== '' && $compact !== $lowerToken) {
+            return $lookup[$compact] ?? [$lowerToken, $compact];
+        }
+
+        return [$lowerToken];
     }
 
     /** @return list<int>|null Null when uncached or above threshold so SQL executes inline */
@@ -960,12 +1081,7 @@ class ShopController extends Controller
             return;
         }
 
-        $tokens = collect(preg_split('/\s+/u', $trimmed) ?: [])
-            ->map(fn (string $token) => trim($token))
-            ->filter(fn (string $token) => $token !== '')
-            ->unique()
-            ->take(6)
-            ->values();
+        $tokens = collect($this->tokenizeSearchTerm(mb_strtolower($trimmed)));
 
         $isMysqlFamily = in_array(DB::getDriverName(), ['mysql', 'mariadb'], true);
         $canUseFulltext = $isMysqlFamily
@@ -987,7 +1103,7 @@ class ShopController extends Controller
             $booleanQuery = implode(' ', $booleanParts);
 
             // Combine indexed MySQL FULLTEXT across name/brand/short_description/sku with
-            // relational category/variant/supplier matching so hybrid terms (e.g. "panjabi black") match fast.
+            // relational category/variant/supplier/spec matching so hybrid terms (e.g. "panjabi black") match fast.
             $query->where(function ($outer) use ($booleanQuery, $tokens) {
                 $outer->whereRaw('MATCH(name, brand, short_description, sku) AGAINST (? IN BOOLEAN MODE)', [$booleanQuery])
                     ->orWhere(function ($rel) use ($tokens) {
@@ -1015,11 +1131,18 @@ class ShopController extends Controller
             $q->orWhereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$escaped])
                 ->orWhereRaw("LOWER(COALESCE(brand, '')) LIKE ? ESCAPE '!'", [$escaped])
                 ->orWhereRaw("LOWER(COALESCE(short_description, '')) LIKE ? ESCAPE '!'", [$escaped])
+                ->orWhereRaw("LOWER(COALESCE(description, '')) LIKE ? ESCAPE '!'", [$escaped])
+                ->orWhereRaw("LOWER(COALESCE(specifications, '')) LIKE ? ESCAPE '!'", [$escaped])
+                ->orWhereRaw("LOWER(COALESCE(meta_keywords, '')) LIKE ? ESCAPE '!'", [$escaped])
+                ->orWhereRaw("LOWER(COALESCE(slug, '')) LIKE ? ESCAPE '!'", [$escaped])
                 ->orWhereRaw("LOWER(COALESCE(sku, '')) LIKE ? ESCAPE '!'", [$escaped])
                 ->orWhereHas('category', fn ($categoryQuery) => $categoryQuery
-                    ->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$escaped]))
+                    ->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$escaped])
+                    ->orWhereHas('parent', fn ($parentQuery) => $parentQuery
+                        ->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$escaped])))
                 ->orWhereHas('variants', fn ($variantQuery) => $variantQuery
-                    ->whereRaw("LOWER(COALESCE(value, '')) LIKE ? ESCAPE '!'", [$escaped]))
+                    ->whereRaw("LOWER(COALESCE(value, '')) LIKE ? ESCAPE '!'", [$escaped])
+                    ->orWhereRaw("LOWER(COALESCE(type, '')) LIKE ? ESCAPE '!'", [$escaped]))
                 ->orWhereHas('supplierLinks.supplierProduct', fn ($supplierProductQuery) => $supplierProductQuery
                     ->whereRaw("LOWER(COALESCE(supplier_product_id, '')) LIKE ? ESCAPE '!'", [$escaped])
                     ->orWhereRaw("LOWER(COALESCE(product_code, '')) LIKE ? ESCAPE '!'", [$escaped]));

@@ -731,3 +731,21 @@
     width: 100%;
     margin-top: 20px;
 }
+
+/* PDP interactive hover zoom and accessible lightbox isolation */
+.pdp-zoom-stage {
+    touch-action: manipulation;
+}
+.storefront-theme-root .storefront-main-area .pdp-lightbox-overlay button {
+    font-family: inherit !important;
+    text-transform: none !important;
+    letter-spacing: normal !important;
+    font-style: normal !important;
+}
+@media (prefers-reduced-motion: reduce) {
+    .pdp-zoom-stage img,
+    .pdp-lightbox-overlay img {
+        transition: none !important;
+        transform: none !important;
+    }
+}

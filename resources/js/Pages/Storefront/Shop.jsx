@@ -138,8 +138,8 @@ export default function ShopPage({
   
   // Get query params from current URL
   const urlParams = new URLSearchParams(urlQueryString);
-  const minVal = appliedMin !== '' ? String(appliedMin) : (urlParams.get('min') || '');
-  const maxVal = appliedMax !== '' ? String(appliedMax) : (urlParams.get('max') || '');
+  const minVal = appliedMin !== '' ? String(appliedMin) : (urlParams.get('min') || urlParams.get('min_price') || '');
+  const maxVal = appliedMax !== '' ? String(appliedMax) : (urlParams.get('max') || urlParams.get('max_price') || '');
   const isFlashView = urlParams.get('flash') === '1';
   const onSale = urlParams.get('on_sale') === '1';
   const isFreeShipping = Boolean(freeShipping || urlParams.get('free_shipping') === '1');
@@ -304,6 +304,7 @@ export default function ShopPage({
       {isFeaturedView && <input type="hidden" name="featured" value="1" />}
       {isNewView && <input type="hidden" name="new" value="1" />}
       {isBestView && <input type="hidden" name="best" value="1" />}
+      {urlParams.get('discount_min') && <input type="hidden" name="discount_min" value={urlParams.get('discount_min')} />}
       {sort && sort !== defaultSort && <input type="hidden" name="sort" value={sort} />}
       {urlParams.get('per_page') && <input type="hidden" name="per_page" value={urlParams.get('per_page')} />}
       {!activeCategory && selectedCategories?.map((cat) => (
@@ -367,6 +368,8 @@ export default function ShopPage({
     nextParams.delete('page');
     if (valueToRemove === null) {
       nextParams.delete(key);
+      if (key === 'min') nextParams.delete('min_price');
+      if (key === 'max') nextParams.delete('max_price');
     } else {
       const baseKey = key.replace(/\[[^\]]*\]$/, '');
       return removeGroupValueUrl([baseKey], valueToRemove);
@@ -427,6 +430,7 @@ export default function ShopPage({
   const clearFiltersUrl = (() => {
     const keepParams = new URLSearchParams();
     if (q) keepParams.set('q', q);
+    if (isFlashView) keepParams.set('flash', '1');
     if (isFeaturedView) keepParams.set('featured', '1');
     if (isNewView) keepParams.set('new', '1');
     if (isBestView) keepParams.set('best', '1');
@@ -1139,7 +1143,7 @@ export default function ShopPage({
                   </p>
                 )}
                 {activeCategory && <p className="mt-2 max-w-3xl text-sm leading-relaxed text-gray-600">{String(activeCategory.description || activeCategory.meta_description || '').replace(/<[^>]*>/g, '')}</p>}
-                <p className="text-sm text-gray-500 mt-1 hidden lg:block"><span className="font-bold text-gray-900">{products.total}</span> products found</p>
+                <p className="text-sm text-gray-500 mt-1 hidden lg:block"><span className="font-bold text-gray-900">{products.total}</span> {Number(products.total) === 1 ? 'product' : 'products'} found</p>
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto">
                 <select

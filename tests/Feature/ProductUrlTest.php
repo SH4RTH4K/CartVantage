@@ -266,6 +266,35 @@ class ProductUrlTest extends TestCase
         $this->get('/sitemaps/products.xml')->assertOk()->assertDontSee('<loc>'.$newUrl.'</loc>', false);
     }
 
+    public function test_pdp_gracefully_resolves_named_and_partial_or_stale_variant_query_parameters(): void
+    {
+        $product = $this->product(['slug' => 'cotton-luxury-punjabi']);
+        $opt40 = \App\Models\ProductVariant::create([
+            'product_id' => $product->id,
+            'type' => 'Size',
+            'value' => '40',
+            'stock' => 5,
+        ]);
+        \App\Models\ProductVariant::create([
+            'product_id' => $product->id,
+            'type' => 'Size',
+            'value' => '42',
+            'stock' => 5,
+        ]);
+
+        // Group-named query param ?Size=42 preselects cleanly
+        $this->get(route('product.show', $product).'?Size=42')
+            ->assertOk()
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->where('initialVariants.Size', '42'));
+
+        // Stale or partial ?variant= falls back gracefully to default without 404
+        $this->get(route('product.show', $product).'?variant=999999')
+            ->assertOk()
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->where('initialVariants.Size', '40'));
+    }
+
     private function category(): Category
     {
         return Category::firstOrCreate(['slug' => 'speakers'], ['name' => 'Speakers', 'is_active' => true]);

@@ -268,6 +268,31 @@ class ThemeSettingsTest extends TestCase
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->where('app.settings.template_1_inner_page_banner', null)
+                ->where('app.settings.product_page_hover_zoom_enabled', true)
+                ->where('app.settings.product_page_lightbox_enabled', true)
+                ->where('app.settings.product_page_zoom_scale', '2.5')
+            );
+
+        // Theme settings persist PDP zoom controls and pass canViewProductCta to Settings page
+        $this->actingAs($admin)
+            ->put('/admin/settings/theme', [
+                'storefront_template' => 'template-2',
+                'product_page_hover_zoom_enabled' => false,
+                'product_page_lightbox_enabled' => true,
+                'product_page_zoom_scale' => '3',
+                'theme_typography_template_1' => json_encode(TemplateConfig::TYPOGRAPHY_DEFAULTS['template-1']),
+                'theme_typography_template_2' => json_encode(TemplateConfig::TYPOGRAPHY_DEFAULTS['template-2']),
+            ])
+            ->assertRedirect();
+
+        $this->actingAs($admin)
+            ->get('/admin/settings?tab=template')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('canViewProductCta', true)
+                ->where('app.settings.product_page_hover_zoom_enabled', false)
+                ->where('app.settings.product_page_lightbox_enabled', true)
+                ->where('app.settings.product_page_zoom_scale', '3')
             );
     }
 }

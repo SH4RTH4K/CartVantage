@@ -81,6 +81,8 @@ const compactDescriptionLines = (text) => text
   .replace(/:[ \t]*(?=(?:[A-Z][a-z0-9]*[ \t]+){1,3}[A-Z][a-z0-9]*:)/g, ':\n')
   .replace(/(")(?=[A-Z]{1,4}\s*=)/g, '$1\n')
   .replace(descriptionBenefitPattern, (_, phrase) => `\n${phrase}`)
+  .replace(/(?<=\.\d)(?=\d{2}\s*=)/g, '\n')
+  .replace(/(?<=-\s*\d{2,3})(?=(?:3[468]|4[02468])\s*=)/g, '\n')
   .replace(/(?<!\s)#(?=[A-Za-z])/g, '\n#')
   .split(/\r?\n+/)
   .map(line => line.trim().replace(/:\s*/g, ': '))
@@ -350,6 +352,387 @@ function ProductShortlistButton({ shortlisted, onClick, className = '' }) {
   );
 }
 
+const supportsFinePointerHover = (pointerType) => {
+  if (pointerType === 'touch') return false;
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return pointerType === 'mouse' || pointerType === '';
+  }
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+  if (pointerType === 'mouse') return true;
+  return window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+};
+
+function ProductGalleryStage({
+  isTemplateOne = false,
+  productName,
+  priceData,
+  mainImageUrl,
+  zoomImageUrl,
+  activeImageRecord,
+  imageError,
+  imageLoaded,
+  mainImgRef,
+  onImageLoad,
+  onImageError,
+  hoverZoomEnabled,
+  lightboxEnabled,
+  zoomScale,
+  onOpenLightbox,
+}) {
+  const [isHoverZooming, setIsHoverZooming] = useState(false);
+  const [zoomOrigin, setZoomOrigin] = useState({ x: 50, y: 50 });
+  const [zoomActivated, setZoomActivated] = useState(false);
+  const [zoomFallback, setZoomFallback] = useState(false);
+
+  useEffect(() => {
+    setIsHoverZooming(false);
+    setZoomOrigin({ x: 50, y: 50 });
+    setZoomFallback(false);
+  }, [mainImageUrl, activeImageRecord?.id]);
+
+  const canHoverZoom = Boolean(hoverZoomEnabled && mainImageUrl && !imageError && supportsFinePointerHover(''));
+
+  const updateZoomOrigin = (clientX, clientY, target) => {
+    if (!target || typeof target.getBoundingClientRect !== 'function') return;
+    const rect = target.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const x = Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100));
+    const y = Math.max(0, Math.min(100, ((clientY - rect.top) / rect.height) * 100));
+    setZoomOrigin({ x, y });
+  };
+
+  const handlePointerEnter = (event) => {
+    if (!hoverZoomEnabled || !mainImageUrl || imageError || !supportsFinePointerHover(event.pointerType)) return;
+    setZoomActivated(true);
+    setIsHoverZooming(true);
+    updateZoomOrigin(event.clientX, event.clientY, event.currentTarget);
+  };
+
+  const handlePointerMove = (event) => {
+    if (!hoverZoomEnabled || !mainImageUrl || imageError || !supportsFinePointerHover(event.pointerType)) {
+      if (isHoverZooming) setIsHoverZooming(false);
+      return;
+    }
+    setZoomActivated(true);
+    if (!isHoverZooming) setIsHoverZooming(true);
+    updateZoomOrigin(event.clientX, event.clientY, event.currentTarget);
+  };
+
+  const handlePointerLeave = () => {
+    setIsHoverZooming(false);
+  };
+
+  const resolvedZoomSrc = zoomFallback ? mainImageUrl : (zoomImageUrl || mainImageUrl);
+  const containerClass = isTemplateOne
+    ? 'template-1-gallery-main pdp-zoom-stage'
+    : 'pdp-zoom-stage flex-1 min-w-0 w-full md:w-auto self-start relative rounded-2xl border border-gray-100 bg-white aspect-square flex items-center justify-center p-6 overflow-hidden group';
+
+  return (
+    <div
+      className={containerClass}
+      data-zoom-enabled={hoverZoomEnabled ? 'true' : 'false'}
+      data-zoom-active={isHoverZooming ? 'true' : 'false'}
+      style={{ cursor: mainImageUrl && !imageError && (hoverZoomEnabled || lightboxEnabled) ? 'zoom-in' : 'default' }}
+      onPointerEnter={handlePointerEnter}
+      onPointerMove={handlePointerMove}
+      onPointerLeave={handlePointerLeave}
+      onClick={() => {
+        if (lightboxEnabled && mainImageUrl && !imageError) onOpenLightbox?.();
+      }}
+    >
+      {!isTemplateOne && priceData.onSale && (
+        <span className={`absolute top-4 left-4 z-10 bg-[#c83e0b] text-white text-xs font-black px-2.5 py-1 rounded-md shadow-sm shadow-[#c83e0b]/30 transition-opacity duration-200 ${isHoverZooming ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}>
+          {money(priceData.discountAmount)} OFF
+        </span>
+      )}
+
+      {mainImageUrl && !imageError ? (
+        <>
+          {!imageLoaded && (
+            <div className="absolute inset-0 pointer-events-none bg-gray-100/70 animate-pulse" aria-hidden="true" />
+          )}
+          <img
+            ref={mainImgRef}
+            src={mainImageUrl}
+            srcSet={productGallerySrcSet(activeImageRecord)}
+            sizes="(max-width: 768px) 100vw, 600px"
+            width="960"
+            height="960"
+            fetchPriority="high"
+            decoding="async"
+            onLoad={onImageLoad}
+            onError={onImageError}
+            className={isTemplateOne
+              ? 'pdp-zoom-base'
+              : `pdp-zoom-base w-full h-full object-contain object-center transition-transform duration-500 ${canHoverZoom ? '' : 'group-hover:scale-105'}`}
+            alt={productName}
+          />
+          {hoverZoomEnabled && zoomActivated && (
+            <img
+              src={resolvedZoomSrc}
+              alt=""
+              aria-hidden="true"
+              decoding="async"
+              onError={() => setZoomFallback(true)}
+              className={`pdp-zoom-layer pointer-events-none absolute inset-0 w-full h-full object-contain ${isTemplateOne ? 'p-[10px]' : 'p-6'}`}
+              style={{
+                opacity: isHoverZooming ? 1 : 0,
+                transformOrigin: `${zoomOrigin.x}% ${zoomOrigin.y}%`,
+                transform: isHoverZooming ? `scale(${zoomScale})` : 'scale(1)',
+                transition: 'opacity 140ms ease',
+                willChange: isHoverZooming ? 'transform' : 'auto',
+              }}
+            />
+          )}
+          {hoverZoomEnabled && !isTemplateOne && (
+            <span className={`hidden lg:inline-flex items-center gap-1 absolute bottom-3 left-3 z-10 rounded-full bg-white/90 border border-gray-200 px-2.5 py-1 text-[11px] font-semibold text-gray-600 shadow-xs pointer-events-none transition-opacity duration-200 ${isHoverZooming ? 'opacity-0' : 'opacity-100'}`}>
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5M11 8v6M8 11h6" strokeLinecap="round" /></svg>
+              Hover to zoom
+            </span>
+          )}
+          {lightboxEnabled && (
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                onOpenLightbox?.();
+              }}
+              aria-label="Open product image zoom viewer"
+              title="View full-size image"
+              className={isTemplateOne
+                ? ''
+                : 'absolute bottom-3 right-3 z-10 inline-flex h-10 w-10 items-center justify-center rounded-full border border-gray-200 bg-white/95 text-gray-700 shadow-sm transition hover:border-orange-300 hover:text-[#c83e0b]'}
+            >
+              <svg width="16" height="16" className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="7" />
+                <path d="m20 20-3.5-3.5M11 8v6M8 11h6" />
+              </svg>
+            </button>
+          )}
+        </>
+      ) : isTemplateOne ? (
+        <span>No image available</span>
+      ) : (
+        <div className="w-full h-full flex flex-col items-center justify-center text-gray-300">
+          <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+          <span className="text-sm mt-3 font-medium text-gray-400">No Image Available</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ProductZoomLightbox({
+  open,
+  images = [],
+  activeImageId,
+  activeImage,
+  productName,
+  onSelectImage,
+  onClose,
+}) {
+  const [zoomed, setZoomed] = useState(false);
+  const [panOrigin, setPanOrigin] = useState({ x: 50, y: 50 });
+  const [hiResFailedIds, setHiResFailedIds] = useState(() => new Set());
+  const closeButtonRef = useRef(null);
+  const touchStartX = useRef(null);
+
+  const safeImages = images.length > 0 ? images : (activeImage ? [{ id: activeImageId || null, path: activeImage }] : []);
+  const currentIndex = Math.max(0, safeImages.findIndex(img => (
+    (img?.id && activeImageId) ? Number(img.id) === Number(activeImageId) : img?.path === activeImage
+  )));
+  const currentImage = safeImages[currentIndex] || safeImages[0];
+
+  useEffect(() => {
+    if (!open) {
+      setZoomed(false);
+      setPanOrigin({ x: 50, y: 50 });
+      return undefined;
+    }
+
+    const previousFocus = typeof document !== 'undefined' ? document.activeElement : null;
+    const focusTimer = typeof window !== 'undefined'
+      ? window.setTimeout(() => closeButtonRef.current?.focus(), 0)
+      : null;
+
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose();
+      } else if (event.key === 'ArrowRight' && safeImages.length > 1) {
+        event.preventDefault();
+        setZoomed(false);
+        onSelectImage(safeImages[(currentIndex + 1) % safeImages.length]);
+      } else if (event.key === 'ArrowLeft' && safeImages.length > 1) {
+        event.preventDefault();
+        setZoomed(false);
+        onSelectImage(safeImages[(currentIndex - 1 + safeImages.length) % safeImages.length]);
+      }
+    };
+
+    if (typeof window !== 'undefined') window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      if (focusTimer !== null && typeof window !== 'undefined') window.clearTimeout(focusTimer);
+      if (typeof window !== 'undefined') window.removeEventListener('keydown', handleKeyDown);
+      if (previousFocus && typeof previousFocus.focus === 'function') previousFocus.focus();
+    };
+  }, [open, currentIndex, safeImages.length]);
+
+  if (!open || !currentImage) return null;
+
+  const keyId = currentImage?.id ? `id:${currentImage.id}` : `path:${currentImage?.path}`;
+  const fullSrc = hiResFailedIds.has(keyId)
+    ? productGalleryImageUrl(currentImage, 640)
+    : productGalleryImageUrl(currentImage, 1280);
+
+  const updatePan = (clientX, clientY, target) => {
+    if (!zoomed || !target || typeof target.getBoundingClientRect !== 'function') return;
+    const rect = target.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    setPanOrigin({
+      x: Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100)),
+      y: Math.max(0, Math.min(100, ((clientY - rect.top) / rect.height) * 100)),
+    });
+  };
+
+  return (
+    <div
+      className="pdp-lightbox-overlay fixed inset-0 z-[10050] flex flex-col bg-slate-950/92 text-white backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${productName} image zoom viewer`}
+      onClick={onClose}
+    >
+      <div className="flex items-center justify-between gap-3 px-4 py-3 sm:px-6 border-b border-white/10" onClick={(e) => e.stopPropagation()}>
+        <div className="min-w-0 flex items-center gap-3">
+          <span className="truncate text-sm font-semibold text-white">{productName}</span>
+          {safeImages.length > 1 && (
+            <span className="shrink-0 rounded-full bg-white/10 px-2.5 py-0.5 text-xs font-semibold text-gray-200">
+              {currentIndex + 1} / {safeImages.length}
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setZoomed(z => !z)}
+            aria-pressed={zoomed}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs font-semibold text-white hover:bg-white/20"
+          >
+            {zoomed ? 'Reset 1×' : 'Zoom 2×'}
+          </button>
+          <button
+            ref={closeButtonRef}
+            type="button"
+            onClick={onClose}
+            aria-label="Close zoom viewer"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-white/20 bg-white/10 text-white hover:bg-white/20"
+          >
+            <svg width="20" height="20" className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+              <path strokeLinecap="round" d="m6 6 12 12M18 6 6 18" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div
+        className="relative flex-1 min-h-0 flex items-center justify-center p-3 sm:p-6 overflow-hidden select-none"
+        onClick={(e) => e.stopPropagation()}
+        onTouchStart={(e) => {
+          touchStartX.current = e.touches?.[0]?.clientX ?? null;
+        }}
+        onTouchEnd={(e) => {
+          if (zoomed || touchStartX.current === null || safeImages.length <= 1) {
+            touchStartX.current = null;
+            return;
+          }
+          const deltaX = (e.changedTouches?.[0]?.clientX ?? touchStartX.current) - touchStartX.current;
+          touchStartX.current = null;
+          if (Math.abs(deltaX) >= 45) {
+            setZoomed(false);
+            const step = deltaX < 0 ? 1 : -1;
+            onSelectImage(safeImages[(currentIndex + step + safeImages.length) % safeImages.length]);
+          }
+        }}
+      >
+        {safeImages.length > 1 && (
+          <button
+            type="button"
+            onClick={() => {
+              setZoomed(false);
+              onSelectImage(safeImages[(currentIndex - 1 + safeImages.length) % safeImages.length]);
+            }}
+            aria-label="Previous product image"
+            className="absolute left-3 sm:left-5 z-10 inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/20 bg-slate-900/75 text-white hover:bg-slate-800"
+          >
+            ‹
+          </button>
+        )}
+
+        <div
+          className="relative max-w-4xl max-h-full w-full h-full flex items-center justify-center overflow-hidden rounded-2xl bg-white/5"
+          style={{ cursor: zoomed ? 'zoom-out' : 'zoom-in' }}
+          onPointerMove={(e) => updatePan(e.clientX, e.clientY, e.currentTarget)}
+          onClick={() => setZoomed(z => !z)}
+        >
+          <img
+            src={fullSrc}
+            alt={productName}
+            decoding="async"
+            onError={() => {
+              if (!hiResFailedIds.has(keyId)) {
+                setHiResFailedIds(prev => new Set(prev).add(keyId));
+              }
+            }}
+            className="max-w-full max-h-full object-contain transition-transform duration-200"
+            style={{
+              transformOrigin: `${panOrigin.x}% ${panOrigin.y}%`,
+              transform: zoomed ? 'scale(2)' : 'scale(1)',
+            }}
+          />
+        </div>
+
+        {safeImages.length > 1 && (
+          <button
+            type="button"
+            onClick={() => {
+              setZoomed(false);
+              onSelectImage(safeImages[(currentIndex + 1) % safeImages.length]);
+            }}
+            aria-label="Next product image"
+            className="absolute right-3 sm:right-5 z-10 inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/20 bg-slate-900/75 text-white hover:bg-slate-800"
+          >
+            ›
+          </button>
+        )}
+      </div>
+
+      {safeImages.length > 1 && (
+        <div className="flex items-center justify-center gap-2.5 px-4 py-3 border-t border-white/10 overflow-x-auto" onClick={(e) => e.stopPropagation()}>
+          {safeImages.map((img, idx) => {
+            const active = idx === currentIndex;
+            return (
+              <button
+                key={img.id || img.path || idx}
+                type="button"
+                aria-label={`View image ${idx + 1} of ${safeImages.length}`}
+                aria-current={active ? 'true' : undefined}
+                onClick={() => {
+                  setZoomed(false);
+                  onSelectImage(img);
+                }}
+                className={`h-14 w-14 shrink-0 overflow-hidden rounded-lg border-2 bg-white p-0.5 transition ${active ? 'border-[#f15a24]' : 'border-white/20 opacity-75 hover:opacity-100'}`}
+              >
+                <img src={productGalleryImageUrl(img, 320)} alt="" className="h-full w-full object-contain" />
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function ProductPage(props) {
   return <ProductDetail key={`${props.product.id}:${JSON.stringify(props.initialVariants || {})}`} {...props} />;
 }
@@ -388,6 +771,10 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
   const buyText = settings.product_page_buy_text || 'ORDER NOW';
   const buyBgColor = settings.product_page_buy_bg_color || '#0b1c21';
   const buyTextColor = settings.product_page_buy_text_color || '#ffffff';
+  const hoverZoomEnabled = settings.product_page_hover_zoom_enabled !== false && settings.product_page_hover_zoom_enabled !== '0';
+  const lightboxEnabled = settings.product_page_lightbox_enabled !== false && settings.product_page_lightbox_enabled !== '0';
+  const parsedZoomScale = Number(settings.product_page_zoom_scale || 2.5);
+  const zoomScale = Number.isFinite(parsedZoomScale) && parsedZoomScale >= 1.5 && parsedZoomScale <= 4 ? parsedZoomScale : 2.5;
   const productButtonClass = 'storefront-product-button w-full rounded-xl text-[11px] sm:text-[13px] font-bold py-2.5 sm:py-3 transition-all hover:brightness-95 active:scale-[0.99] flex items-center justify-center gap-1.5 shadow-sm text-center cursor-pointer disabled:cursor-not-allowed disabled:opacity-50';
 
   const initialImage = product.images?.find(image => image.is_primary) || product.images?.[0];
@@ -439,6 +826,7 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
   const [qty, setQty] = useState(1);
   const [imageError, setImageError] = useState(false);
   const [imageLoaded, setImageLoaded] = useState(false);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
   const [inWishlist, setInWishlist] = useState(false);
   const [showQuickOrder, setShowQuickOrder] = useState(false);
   const failedImageKeys = useRef(new Set());
@@ -467,13 +855,17 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
   };
 
   const selectImage = imageOrPath => {
-    const nextPath = typeof imageOrPath === 'string' ? imageOrPath : (imageOrPath?.path || '');
-    const nextId = typeof imageOrPath === 'object' ? (imageOrPath?.id || null) : null;
+    const matchedImage = typeof imageOrPath === 'string'
+      ? (product.images || []).find(image => image?.path === imageOrPath || (image?.path && imageOrPath.endsWith(image.path)))
+      : imageOrPath;
+    const resolved = matchedImage || imageOrPath;
+    const nextPath = typeof resolved === 'string' ? resolved : (resolved?.path || '');
+    const nextId = typeof resolved === 'object' ? (resolved?.id || null) : null;
     setActiveImage(nextPath);
     setActiveImageId(nextId);
     setImageError(false);
     setImageLoaded(false);
-    if (typeof imageOrPath === 'object') preloadGalleryImage(imageOrPath);
+    if (typeof resolved === 'object') preloadGalleryImage(resolved);
   };
 
   const handleMainImageError = () => {
@@ -667,6 +1059,9 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
   const mainImageUrl = hasValidMainSource
     ? productGalleryImageUrl(activeImageRecord || { path: activeImage, alt: product.name }, 640)
     : '';
+  const zoomImageUrl = activeImageRecord?.id
+    ? productGalleryImageUrl(activeImageRecord, 1280)
+    : mainImageUrl;
   const reviewCount = reviews?.total ?? product.reviews_count ?? 0;
 
   useEffect(() => {
@@ -710,12 +1105,14 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
           <div className="template-1-detail-grid">
             <div className="template-1-gallery">
               <div className="template-1-gallery-thumbs">
-                {(product.images || []).map(image => {
+                {(product.images || []).map((image, idx) => {
                   const isCurrent = (image.id && activeImageId) ? image.id === activeImageId : activeImage === image.path;
                   return (
                   <button
                     key={image.id || image.path}
                     type="button"
+                    aria-label={`View image ${idx + 1} of ${(product.images || []).length}`}
+                    aria-current={isCurrent && !imageError ? 'true' : undefined}
                     className={isCurrent && !imageError ? 'is-active' : ''}
                     onClick={() => selectImage(image)}
                     onMouseEnter={() => preloadGalleryImage(image)}
@@ -726,10 +1123,23 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
                   );
                 })}
               </div>
-              <div className="template-1-gallery-main">
-                {mainImageUrl && !imageError ? <img ref={mainImgRef} src={mainImageUrl} srcSet={productGallerySrcSet(activeImageRecord)} sizes="(max-width: 768px) 100vw, 600px" width="960" height="960" fetchPriority="high" decoding="async" onLoad={() => setImageLoaded(true)} onError={handleMainImageError} alt={product.name} /> : <span>No image available</span>}
-                {mainImageUrl && !imageError && <button type="button" onClick={() => window.open(mainImageUrl, '_blank', 'noopener,noreferrer')} aria-label="View larger image">&#8599;</button>}
-              </div>
+              <ProductGalleryStage
+                isTemplateOne
+                productName={product.name}
+                priceData={priceData}
+                mainImageUrl={mainImageUrl}
+                zoomImageUrl={zoomImageUrl}
+                activeImageRecord={activeImageRecord}
+                imageError={imageError}
+                imageLoaded={imageLoaded}
+                mainImgRef={mainImgRef}
+                onImageLoad={() => setImageLoaded(true)}
+                onImageError={handleMainImageError}
+                hoverZoomEnabled={hoverZoomEnabled}
+                lightboxEnabled={lightboxEnabled}
+                zoomScale={zoomScale}
+                onOpenLightbox={() => setLightboxOpen(true)}
+              />
             </div>
 
             <div className="template-1-product-info">
@@ -743,7 +1153,7 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
                   Save {money(priceData.discountAmount)} ({priceData.discountPercent}%)
                 </span>
               )}
-              <p className="mt-2 text-sm text-gray-500">SKU: <span className="font-mono font-semibold text-gray-700">{product.sku || '—'}</span></p>
+              <p className="mt-2 text-sm text-gray-500">SKU: {product.sku ? <Link href={`/shop?q=${encodeURIComponent(product.sku)}`} className="font-mono font-semibold text-gray-700 hover:text-[#f2541c] underline-offset-2 hover:underline">{product.sku}</Link> : <span className="font-mono font-semibold text-gray-700">—</span>}</p>
               <ProductAvailability product={product} quantity={qty} showMessage className="mt-2" />
               <ProductRating rating={product.rating} reviewCount={reviewCount} className="template-1-product-rating" />
               <ProductShareButton productName={product.name} productUrl={productShareUrl} price={money(priceData.price)} className="mt-3 w-fit" />
@@ -752,7 +1162,16 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
               {(variantGroups || []).map(group => (
                 <div className="template-1-variant-row" key={group.name}>
                   <label htmlFor={`template-1-${group.name}`}>{group.name}</label>
-                  <select id={`template-1-${group.name}`} value={selectedVariants[group.name] || ''} onChange={event => setSelectedVariants(prev => ({ ...prev, [group.name]: event.target.value }))}>
+                  <select
+                    id={`template-1-${group.name}`}
+                    value={selectedVariants[group.name] || ''}
+                    onChange={event => {
+                      const val = event.target.value;
+                      setSelectedVariants(prev => ({ ...prev, [group.name]: val }));
+                      const matchedOpt = (group.options || []).find(option => option.value === val);
+                      if (matchedOpt?.image_path) selectImage(matchedOpt.image_path);
+                    }}
+                  >
                     {(group.options || []).map(option => <option key={option.id || option.value} value={option.value}>{option.value}</option>)}
                   </select>
                 </div>
@@ -898,6 +1317,15 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
           </section>
 
           {related?.length > 0 && <section className="template-1-related"><h2>Related Products</h2><div className="template-1-related-grid">{related.slice(0, 4).map(item => <ProductCard key={item.id} product={item} />)}</div></section>}
+          <ProductZoomLightbox
+            open={lightboxOpen}
+            images={product.images || []}
+            activeImageId={activeImageId}
+            activeImage={activeImage}
+            productName={product.name}
+            onSelectImage={selectImage}
+            onClose={() => setLightboxOpen(false)}
+          />
         </main>
         {typeof CodOrderModal === 'function' ? (
           <CodOrderModal open={showQuickOrder} onClose={() => setShowQuickOrder(false)} product={product} qty={qty} variant={getVariantString() || null} unitPrice={priceData.price} imageUrl={imageUrl} />
@@ -932,17 +1360,21 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
         <div className="bg-white rounded-2xl border border-gray-100 p-4 sm:p-6 lg:p-8 grid lg:grid-cols-2 gap-8 lg:gap-12 shadow-sm mb-8">
           
           {/* Gallery */}
-          <div className="flex flex-col-reverse md:flex-row gap-4 select-none min-w-0">
+          <div className="flex flex-col-reverse md:flex-row gap-4 select-none min-w-0 lg:self-start">
             
             {product.images?.length > 1 && (
               <div className="flex md:flex-col gap-3 overflow-x-auto md:overflow-y-auto pb-2 md:pb-0 md:pr-2 custom-scrollbar shrink-0 max-h-[500px] w-full md:w-auto min-w-0">
-                {product.images.map(img => {
+                {product.images.map((img, idx) => {
                   const isCurrent = (img.id && activeImageId) ? img.id === activeImageId : activeImage === img.path;
                   return (
                   <button 
                     key={img.id || img.path}
                     type="button" 
+                    aria-label={`View image ${idx + 1} of ${product.images.length}`}
+                    aria-current={isCurrent && !imageError ? 'true' : undefined}
                     onClick={() => selectImage(img)}
+                    onMouseEnter={() => preloadGalleryImage(img)}
+                    onFocus={() => preloadGalleryImage(img)}
                     className={`relative rounded-xl border-2 shrink-0 overflow-hidden w-20 h-20 bg-white transition-all ${isCurrent && !imageError ? 'border-[#f15a24]' : 'border-gray-100 hover:border-[#f15a24]/50'}`}
                   >
                     <img
@@ -964,31 +1396,22 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
               </div>
             )}
 
-            <div className="flex-1 relative rounded-2xl border border-gray-100 bg-white aspect-square flex items-center justify-center p-6 overflow-hidden group">
-              {priceData.onSale && (
-                <span className="absolute top-4 left-4 z-10 bg-[#c83e0b] text-white text-xs font-black px-2.5 py-1 rounded-md shadow-sm shadow-[#c83e0b]/30">
-                  {money(priceData.discountAmount)} OFF
-                </span>
-              )}
-              {mainImageUrl && !imageError ? (
-                <img 
-                  ref={mainImgRef}
-                  src={mainImageUrl} 
-                  srcSet={productGallerySrcSet(activeImageRecord)}
-                  sizes="(max-width: 768px) 100vw, 600px"
-                  width="960" height="960" fetchPriority="high" decoding="async"
-                  onLoad={() => setImageLoaded(true)}
-                  onError={handleMainImageError}
-                  className="w-full h-full object-contain object-center transform group-hover:scale-105 transition-transform duration-500" 
-                  alt={product.name} 
-                />
-              ) : (
-                <div className="w-full h-full flex flex-col items-center justify-center text-gray-300">
-                  <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
-                  <span className="text-sm mt-3 font-medium text-gray-400">No Image Available</span>
-                </div>
-              )}
-            </div>
+            <ProductGalleryStage
+              productName={product.name}
+              priceData={priceData}
+              mainImageUrl={mainImageUrl}
+              zoomImageUrl={zoomImageUrl}
+              activeImageRecord={activeImageRecord}
+              imageError={imageError}
+              imageLoaded={imageLoaded}
+              mainImgRef={mainImgRef}
+              onImageLoad={() => setImageLoaded(true)}
+              onImageError={handleMainImageError}
+              hoverZoomEnabled={hoverZoomEnabled}
+              lightboxEnabled={lightboxEnabled}
+              zoomScale={zoomScale}
+              onOpenLightbox={() => setLightboxOpen(true)}
+            />
           </div>
 
           {/* Info */}
@@ -1008,10 +1431,10 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
               <ProductRating rating={product.rating} reviewCount={reviewCount} />
               <ProductShareButton productName={product.name} productUrl={productShareUrl} price={money(priceData.price)} />
               <ProductShortlistButton shortlisted={inWishlist} onClick={() => handleToggleWishlist(!inWishlist)} />
-              <>
-                <span className="text-gray-300 hidden sm:inline">|</span>
-                <span className="text-sm text-gray-500">SKU: <span className="font-semibold text-gray-900">{product.sku || '—'}</span></span>
-              </>
+              <span className="inline-flex items-center gap-2 text-sm text-gray-500">
+                <span className="text-gray-300" aria-hidden="true">|</span>
+                <span>SKU: {product.sku ? <Link href={`/shop?q=${encodeURIComponent(product.sku)}`} className="font-semibold text-gray-900 hover:text-[#f15a24] underline-offset-2 hover:underline">{product.sku}</Link> : <span className="font-semibold text-gray-900">—</span>}</span>
+              </span>
             </div>
 
             <div className="flex items-baseline gap-3 mb-5 mt-3">
@@ -1291,13 +1714,21 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
                           {product.brand && (
                             <tr>
                               <td className="py-3 text-gray-500 font-medium">Brand</td>
-                              <td className="py-3 text-gray-900 font-semibold text-right">{product.brand}</td>
+                              <td className="py-3 text-gray-900 font-semibold text-right">
+                                <Link href={`/shop?brands[]=${encodeURIComponent(product.brand)}`} className="hover:text-[#f15a24] underline-offset-2 hover:underline">
+                                  {product.brand}
+                                </Link>
+                              </td>
                             </tr>
                           )}
                           {product.sku && (
                             <tr>
                               <td className="py-3 text-gray-500 font-medium">SKU</td>
-                              <td className="py-3 text-gray-900 font-semibold text-right">{product.sku}</td>
+                              <td className="py-3 text-gray-900 font-semibold text-right">
+                                <Link href={`/shop?q=${encodeURIComponent(product.sku)}`} className="hover:text-[#f15a24] underline-offset-2 hover:underline">
+                                  {product.sku}
+                                </Link>
+                              </td>
                             </tr>
                           )}
                           {specRows.map((row, i) => (
@@ -1507,6 +1938,16 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
           />
         </React.Suspense>
       ) : null}
+
+      <ProductZoomLightbox
+        open={lightboxOpen}
+        images={product.images || []}
+        activeImageId={activeImageId}
+        activeImage={activeImage}
+        productName={product.name}
+        onSelectImage={selectImage}
+        onClose={() => setLightboxOpen(false)}
+      />
     </StorefrontLayout>
   );
 }

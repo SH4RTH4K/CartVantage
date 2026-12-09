@@ -451,10 +451,13 @@ export default function StorefrontLayout({ children, title, description, activeC
                   />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium text-gray-800">{product.name}</p>
-                    <div className="flex items-center gap-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
                       <span className="font-semibold text-[#f15a24]">{money(product.price)}</span>
                       {hasDiscount && (
                         <span className="text-gray-400 line-through">{money(product.regular_price)}</span>
+                      )}
+                      {product.sku && (
+                        <span className="rounded bg-gray-100 px-1.5 py-0.5 font-mono text-[10px] text-gray-500">#{product.sku}</span>
                       )}
                     </div>
                   </div>
@@ -1201,7 +1204,7 @@ export default function StorefrontLayout({ children, title, description, activeC
 
       {/* Floating Live Chat Widget */}
       {showChat && (
-        <div ref={chatRef} className="fixed bottom-[84px] right-3 md:bottom-4 md:right-4 lg:bottom-5 lg:right-5 z-[999] flex flex-col items-end gap-2.5">
+        <div ref={chatRef} className="fixed bottom-[84px] right-3 md:bottom-4 md:right-4 lg:bottom-3 lg:right-3 xl:bottom-5 xl:right-5 z-[999] flex flex-col items-end gap-2.5">
           {/* Action buttons — shown when chatOpen */}
           <div
             className={chatOpen ? 'pointer-events-auto visible' : 'pointer-events-none invisible'}

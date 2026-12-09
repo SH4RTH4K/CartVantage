@@ -232,6 +232,7 @@ test('Settings Homepage tab gates Flash Sale shortcut via canViewFlashSale and b
     props: {
       initialTab: 'homepage',
       canEdit: true,
+      canViewOrdering: true,
       canViewBanners: true,
       canViewFeatures: false,
       canViewFlashSale: false,
@@ -244,13 +245,40 @@ test('Settings Homepage tab gates Flash Sale shortcut via canViewFlashSale and b
 
   try {
     const text = collectText(view.renderer.toJSON());
-    assert.match(text, /Max sections \(1–12\)/);
+    assert.match(text, /Max sections \(0 = All, 1–50\)/);
     const links = view.renderer.root.findAllByType('a').map(a => a.props.href);
     assert.equal(links.includes('/admin/banners'), true);
+    assert.equal(links.includes('/admin/categories/ordering'), true);
     assert.equal(links.includes('/admin/features'), false);
     assert.equal(links.includes('/admin/flash-sale'), false);
-    const limitInput = view.renderer.root.findAllByType('input').find(i => i.props.type === 'number' && i.props.max === '12');
+    const limitInput = view.renderer.root.findAllByType('input').find(i => i.props.type === 'number' && i.props.max === '50');
     assert.equal(limitInput.props.value, '8');
+    assert.equal(limitInput.props.min, '0');
+  } finally {
+    await view.close();
+  }
+});
+
+test('Settings Template 2 footer editor exposes ordered categories column toggles and menu ordering link', async () => {
+  const view = await renderSettings({
+    search: '?tab=theme',
+    props: {
+      initialTab: 'theme',
+      canEdit: true,
+      canViewOrdering: true,
+      settings: {
+        storefront_template: 'template-2',
+      },
+    },
+  });
+
+  try {
+    const text = collectText(view.renderer.toJSON());
+    assert.match(text, /Show ordered categories column/);
+    assert.match(text, /Include Offer Zone link/);
+    assert.match(text, /Categories column heading/);
+    const links = view.renderer.root.findAllByType('a').map(a => a.props.href);
+    assert.equal(links.includes('/admin/categories/ordering'), true);
   } finally {
     await view.close();
   }

@@ -290,4 +290,77 @@ class CategoryHierarchyWorkflowTest extends TestCase
         $this->assertSame('Sports', $menu[0]['name']);
         $this->assertSame('Electronics', $menu[1]['name']);
     }
+
+    public function test_bottom_homepage_category_sections_render_all_ordered_categories_by_default_and_sync_creating_order(): void
+    {
+        $positionOnly = Category::create([
+            'name' => 'Position Only Category',
+            'slug' => 'position-only-category',
+            'position' => 42,
+            'is_active' => true,
+            'show_in_menu' => true,
+        ]);
+        $this->assertSame(42, (int) $positionOnly->menu_order);
+
+        $orderedNames = [
+            "Men's Fashion",
+            "Women's Fashion",
+            'Kids Zone',
+            'Gadgets',
+            'Watches',
+            'Home & Lifestyle',
+            'Foods',
+            'Customize & Gift',
+            'Winter',
+        ];
+
+        $positionOnly->delete();
+
+        foreach ($orderedNames as $idx => $name) {
+            $category = Category::create([
+                'name' => $name,
+                'slug' => \Illuminate\Support\Str::slug($name),
+                'menu_order' => $idx + 1,
+                'is_active' => true,
+                'show_in_menu' => true,
+            ]);
+
+            Product::create([
+                'category_id' => $category->id,
+                'name' => "{$name} Product",
+                'slug' => \Illuminate\Support\Str::slug($name).'-item',
+                'regular_price' => 500 + $idx,
+                'stock_quantity' => 5,
+                'is_published' => true,
+            ]);
+        }
+
+        \App\Models\Setting::put('storefront_template', 'template-2');
+
+        $this->get('/')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Storefront/Home')
+                ->has('templateTwoCategorySections', 9)
+                ->where('templateTwoCategorySections.0.name', "Men's Fashion")
+                ->where('templateTwoCategorySections.6.name', 'Foods')
+                ->where('templateTwoCategorySections.7.name', 'Customize & Gift')
+                ->where('templateTwoCategorySections.8.name', 'Winter'));
+
+        // Explicit admin cap still works when set > 0
+        \App\Models\Setting::put('homepage_category_sections_limit', '6');
+
+        $this->get('/')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('templateTwoCategorySections', 6)
+                ->where('templateTwoCategorySections.5.name', 'Home & Lifestyle'));
+
+        // Ordering view exposes canViewSettings per role permission
+        $viewer = User::factory()->create(['role' => 'staff', 'permissions' => ['menu_ordering.view']]);
+        $this->actingAs($viewer)
+            ->get('/admin/categories/ordering')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->where('canViewSettings', false));
+    }
 }

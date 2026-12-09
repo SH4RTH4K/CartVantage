@@ -307,4 +307,92 @@ class ShopFilterAvailabilityTest extends TestCase
                 ->where('app.settings.meta_pixel_consent_active', true)
             );
     }
+
+    public function test_shop_resolves_category_and_categories_params_scopes_flash_counts_and_disambiguates_suggestions(): void
+    {
+        $mens = Category::create(['name' => "Men's Fashion", 'slug' => 'mens-fashion', 'menu_order' => 1, 'is_active' => true, 'show_in_menu' => true]);
+        $womens = Category::create(['name' => "Women's Fashion", 'slug' => 'womens-fashion', 'menu_order' => 2, 'is_active' => true, 'show_in_menu' => true]);
+        $watches = Category::create(['name' => 'Watches', 'slug' => 'watches', 'menu_order' => 3, 'is_active' => true, 'show_in_menu' => true]);
+        $mensWatch = Category::create(['name' => 'Watch', 'slug' => 'mens-watch', 'parent_id' => $mens->id, 'menu_order' => 1, 'is_active' => true, 'show_in_menu' => true]);
+        $womensWatch = Category::create(['name' => 'Watch', 'slug' => 'womens-watch', 'parent_id' => $womens->id, 'menu_order' => 2, 'is_active' => true, 'show_in_menu' => true]);
+
+        $mensFlashWatch = Product::create([
+            'category_id' => $mensWatch->id,
+            'name' => 'Mens Classic Watch',
+            'slug' => 'mens-classic-watch',
+            'regular_price' => 1500,
+            'stock_quantity' => 5,
+            'is_flash_sale' => true,
+            'is_published' => true,
+        ]);
+        $womensRegularWatch = Product::create([
+            'category_id' => $womensWatch->id,
+            'name' => 'Womens Classic Watch',
+            'slug' => 'womens-classic-watch',
+            'regular_price' => 1600,
+            'stock_quantity' => 0,
+            'allow_backorder' => true,
+            'is_flash_sale' => false,
+            'is_published' => true,
+        ]);
+        $standaloneWatch = Product::create([
+            'category_id' => $watches->id,
+            'name' => 'Standalone Watch',
+            'slug' => 'standalone-watch',
+            'regular_price' => 2200,
+            'stock_quantity' => 4,
+            'is_flash_sale' => false,
+            'is_published' => true,
+        ]);
+
+        // ?category=watches filters strictly on /shop instead of ignoring the parameter
+        $this->get('/shop?q=watch&category=watches')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('activeCategory.id', $watches->id)
+                ->has('products.data', 1)
+                ->where('products.data.0.id', $standaloneWatch->id));
+
+        // ?categories[]=... supports multi-category union filtering
+        $this->get('/shop?categories[]=mens-fashion&categories[]=watches')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('selectedCategories', 2)
+                ->has('products.data', 2));
+
+        // ?flash=1 populates scopedCategoryCounts so sidebar matches only Flash Sale products
+        $this->get('/shop?flash=1')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('products.data', 1)
+                ->where('scopedAllProductsCount', 1)
+                ->where("scopedCategoryCounts.{$mens->id}", 1)
+                ->where("scopedCategoryCounts.{$womens->id}", 0)
+                ->where("scopedCategoryCounts.{$watches->id}", 0));
+
+        // ?in_stock_only=1 excludes backorder-only items while ?in_stock=1 keeps legacy backorder compat
+        $this->get('/shop?q=watch&in_stock_only=1')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->has('products.data', 2));
+        $this->get('/shop?q=watch&in_stock=1')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->has('products.data', 3));
+
+        // /search/suggestions orders categories by menu_order, includes parent_name/display_name & respects flash=1
+        $suggest = $this->getJson('/search/suggestions?q=watch')
+            ->assertOk()
+            ->json();
+        $this->assertSame("Men's Fashion › Watch", $suggest['categories'][0]['display_name']);
+        $this->assertSame("Women's Fashion › Watch", $suggest['categories'][1]['display_name']);
+
+        $flashSuggest = $this->getJson('/search/suggestions?q=watch&flash=1')
+            ->assertOk()
+            ->json();
+        $this->assertCount(1, $flashSuggest['products']);
+        $this->assertSame($mensFlashWatch->id, $flashSuggest['products'][0]['id']);
+
+        // StorefrontSeoService organization JSON-LD includes WebSite SearchAction
+        $homeGraph = app(\App\Services\StorefrontSeoService::class)->organization();
+        $this->assertSame('SearchAction', $homeGraph['@graph'][1]['potentialAction']['@type']);
+    }
 }

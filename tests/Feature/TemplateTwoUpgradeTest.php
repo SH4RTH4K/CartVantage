@@ -101,7 +101,7 @@ class TemplateTwoUpgradeTest extends TestCase
             ->has('products.data', 1)
             ->where('products.data.0.id', $freeInRange->id)
             ->where('app.settings.search_placeholder', '')
-            ->where('app.settings.homepage_category_sections_limit', 6)
+            ->where('app.settings.homepage_category_sections_limit', 0)
         );
 
         // Invalid per_page falls back to default 12; un-filtered includes paidShipping
@@ -129,6 +129,7 @@ class TemplateTwoUpgradeTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->component('Admin/Settings')
                 ->where('canEdit', true)
+                ->where('canViewOrdering', false)
                 ->where('canViewBanners', true)
                 ->where('canViewFeatures', false)
                 ->where('canViewFlashSale', false)
@@ -146,5 +147,19 @@ class TemplateTwoUpgradeTest extends TestCase
             ->assertRedirect();
 
         $this->assertSame('8', Setting::get('homepage_category_sections_limit'));
+
+        // Setting 0 enables unlimited (all active ordered categories up to 50)
+        $this->actingAs($staff)
+            ->put('/admin/settings/homepage', [
+                'homepage_category_sections_enabled' => true,
+                'homepage_category_sections_limit' => 0,
+                'homepage_category_product_order' => 'newest',
+                'homepage_flash_sale_enabled' => true,
+                'homepage_flash_sale_limit' => 10,
+                'homepage_flash_sale_order' => 'manual',
+            ])
+            ->assertRedirect();
+
+        $this->assertSame('0', Setting::get('homepage_category_sections_limit'));
     }
 }

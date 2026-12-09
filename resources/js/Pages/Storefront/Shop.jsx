@@ -456,7 +456,7 @@ export default function ShopPage({
       currentParams.set('sort', newSort);
     }
     const qs = currentParams.toString();
-    router.get(qs ? `${formAction}?${qs}` : formAction, {}, { preserveState: true });
+    router.get(qs ? `${formAction}?${qs}` : formAction, {}, { preserveState: true, only: ['products', 'sort', 'perPage', 'seo'] });
   };
 
   const handlePerPageChange = (e) => {
@@ -469,7 +469,7 @@ export default function ShopPage({
       currentParams.delete('per_page');
     }
     const qs = currentParams.toString();
-    router.get(qs ? `${formAction}?${qs}` : formAction, {}, { preserveState: true });
+    router.get(qs ? `${formAction}?${qs}` : formAction, {}, { preserveState: true, only: ['products', 'sort', 'perPage', 'seo'] });
   };
 
   const availabilityOptions = [

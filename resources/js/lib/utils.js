@@ -53,6 +53,10 @@ export function imageUrl(path, seed = 'SHARTHAK') {
   if (path) {
     const value = String(path).trim();
 
+    if (value.startsWith('data:')) {
+      return value;
+    }
+
     if (value.startsWith('//')) {
       return 'https:' + value;
     }

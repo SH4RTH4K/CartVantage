@@ -13,11 +13,28 @@ use App\Services\StorefrontSeoService;
 use App\Support\TemplateConfig;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Throwable;
 
 class ShopController extends Controller
 {
+    private const SEARCH_SYNONYMS = [
+        'panjabi' => ['panjabi', 'punjabi'],
+        'punjabi' => ['punjabi', 'panjabi'],
+        'katua' => ['katua', 'fatua'],
+        'fatua' => ['fatua', 'katua'],
+        'tshirt' => ['tshirt', 't-shirt', 't shirt'],
+        'airpod' => ['airpod', 'airpods'],
+        'airpods' => ['airpods', 'airpod'],
+        'earbud' => ['earbud', 'earbuds'],
+        'earbuds' => ['earbuds', 'earbud'],
+        'sharee' => ['sharee', 'saree'],
+        'saree' => ['saree', 'sharee'],
+        'kameez' => ['kameez', 'kamiz'],
+        'kamiz' => ['kamiz', 'kameez'],
+    ];
+
     public function index(Request $request, ?Category $category = null)
     {
         $categoryPath = $category ? app(CategoryHierarchyService::class)->path($category) : [];
@@ -51,9 +68,15 @@ class ShopController extends Controller
             $query->whereIn('category_id', $categoryIds);
         }
 
-        $rawTerm = trim((string) ($request->input('q') ?: $request->input('search') ?: ''));
-        $term = $rawTerm !== '' ? mb_substr($rawTerm, 0, 120) : '';
-        if ($term !== '') {
+        $term = $this->extractSearchTerm($request, 120);
+        $matchedSearchIds = $term !== '' ? $this->resolveMatchedSearchIds($term) : null;
+        if ($matchedSearchIds !== null) {
+            if ($matchedSearchIds === []) {
+                $query->whereRaw('1 = 0');
+            } else {
+                $query->whereIn('products.id', $matchedSearchIds);
+            }
+        } elseif ($term !== '') {
             $this->applySearchFilter($query, $term);
         }
 
@@ -194,6 +217,7 @@ class ShopController extends Controller
             ->map(fn ($b) => trim((string) $b))
             ->filter()
             ->unique()
+            ->take(20)
             ->values()
             ->all();
 
@@ -208,10 +232,12 @@ class ShopController extends Controller
         }
 
         $selectedVariants = collect((array) $request->input('variants', []))
+            ->take(5)
             ->map(fn ($values) => collect((array) $values)
                 ->map(fn ($value) => trim((string) $value))
                 ->filter()
                 ->unique()
+                ->take(20)
                 ->values()
                 ->all())
             ->filter(fn ($values, $type) => trim((string) $type) !== '' && count($values) > 0)
@@ -282,7 +308,8 @@ class ShopController extends Controller
             ? $requestedPerPage
             : $defaultPerPage;
 
-        $products = $query->paginate($productsPerPage)->withQueryString();
+        $requestedPage = max(1, min(500, (int) $request->input('page', 1)));
+        $products = $query->paginate($productsPerPage, ['*'], 'page', $requestedPage)->withQueryString();
         abort_if($products->currentPage() > $products->lastPage(), 404);
         $products->getCollection()->each(static function (Product $product): void {
             $supplierProduct = $product->supplierLinks->first()?->supplierProduct;
@@ -291,7 +318,7 @@ class ShopController extends Controller
                 ?: $supplierProduct?->supplier_product_id;
             $product->unsetRelation('supplierLinks');
         });
-        app(\App\Services\StorefrontImageService::class)->attachProductImageUrls($products->getCollection(), [320, 640]);
+        app(\App\Services\StorefrontImageService::class)->attachProductImageUrls($products->getCollection(), [320, 640], true);
 
         $isPlainShop = ! $category && ! $term;
         $shopDescription = 'Shop fashion, gadgets, electronics, home essentials and daily-use products at '.site_name().', with reliable delivery across Bangladesh.';
@@ -306,10 +333,17 @@ class ShopController extends Controller
                 ->first();
         };
 
-        $scopeBase = function ($productQuery) use ($categoryIds, $term, $isFlashPage, $flashSaleActive, $request, $hideOutOfStockByDefault, $selectedAvailability, $applyAvailabilityBuckets): void {
+        $scopeBase = function ($productQuery) use ($categoryIds, $term, $matchedSearchIds, $isFlashPage, $flashSaleActive, $request, $hideOutOfStockByDefault, $selectedAvailability, $applyAvailabilityBuckets): void {
             $productQuery->published()
                 ->when($categoryIds, fn ($q) => $q->whereIn('category_id', $categoryIds))
-                ->when($term !== '', fn ($q) => $this->applySearchFilter($q, $term))
+                ->when($matchedSearchIds !== null, function ($q) use ($matchedSearchIds) {
+                    if ($matchedSearchIds === []) {
+                        $q->whereRaw('1 = 0');
+                    } else {
+                        $q->whereIn('products.id', $matchedSearchIds);
+                    }
+                })
+                ->when($matchedSearchIds === null && $term !== '', fn ($q) => $this->applySearchFilter($q, $term))
                 ->when($isFlashPage, fn ($q) => $flashSaleActive ? $q->where('is_flash_sale', true) : $q->whereRaw('1 = 0'))
                 ->when($request->boolean('featured'), fn ($q) => $q->where('is_featured', true))
                 ->when($request->boolean('new'), fn ($q) => $q->where('is_new_arrival', true))
@@ -317,69 +351,106 @@ class ShopController extends Controller
                 ->when($hideOutOfStockByDefault && ! in_array('out_of_stock', $selectedAvailability, true), fn ($q) => $applyAvailabilityBuckets($q, ['in_stock', 'backorder']));
         };
 
+        $pagesCache = app(StorefrontPageCache::class);
+        $cacheVer = $pagesCache->version();
+        $facetKeyBase = sha1(json_encode([
+            'v' => $cacheVer,
+            'cat' => $category?->id,
+            'q' => $term,
+            'min' => $minPrice,
+            'max' => $maxPrice,
+            'avail' => $selectedAvailability,
+            'brands' => $selectedBrands,
+            'variants' => $selectedVariants,
+            'on_sale' => $request->boolean('on_sale'),
+            'free_ship' => $request->boolean('free_shipping'),
+            'flash' => $isFlashPage && $flashSaleActive,
+            'featured' => $request->boolean('featured'),
+            'new' => $request->boolean('new'),
+            'best' => $request->boolean('best'),
+            'hide_oos' => $hideOutOfStockByDefault,
+            'free_min' => $freeShippingMin,
+        ]));
+
         $facetSummary = null;
-        $resolveFacetSummary = function () use (&$facetSummary, $scopeBase, $applyPriceBounds, $selectedBrands, $selectedVariants, $flashSaleActive, $freeShippingMin) {
+        $resolveFacetSummary = function () use (&$facetSummary, $pagesCache, $facetKeyBase, $scopeBase, $applyPriceBounds, $selectedBrands, $selectedVariants, $flashSaleActive, $freeShippingMin) {
             if ($facetSummary !== null) {
                 return $facetSummary;
             }
-            $onSaleSql = $flashSaleActive
-                ? '(is_flash_sale = 1 OR (sale_price IS NOT NULL AND sale_price > 0 AND sale_price < regular_price))'
-                : '(sale_price IS NOT NULL AND sale_price > 0 AND sale_price < regular_price)';
-            $freeShipSql = $freeShippingMin > 0
-                ? '(is_free_shipping = 1 OR COALESCE(NULLIF(sale_price, 0), regular_price) >= '.number_format($freeShippingMin, 2, '.', '').')'
-                : 'is_free_shipping = 1';
 
-            $priceStats = Product::query()
-                ->tap($scopeBase)
-                ->selectRaw('MIN(COALESCE(NULLIF(sale_price, 0), regular_price)) as min_price, MAX(COALESCE(NULLIF(sale_price, 0), regular_price)) as max_price')
-                ->first();
+            $compute = function () use ($scopeBase, $applyPriceBounds, $selectedBrands, $selectedVariants, $flashSaleActive, $freeShippingMin) {
+                $onSaleSql = $flashSaleActive
+                    ? '(is_flash_sale = 1 OR (sale_price IS NOT NULL AND sale_price > 0 AND sale_price < regular_price))'
+                    : '(sale_price IS NOT NULL AND sale_price > 0 AND sale_price < regular_price)';
+                $freeShipSql = $freeShippingMin > 0
+                    ? '(is_free_shipping = 1 OR COALESCE(NULLIF(sale_price, 0), regular_price) >= '.number_format($freeShippingMin, 2, '.', '').')'
+                    : 'is_free_shipping = 1';
 
-            $counts = Product::query()
-                ->tap($scopeBase)
-                ->tap($applyPriceBounds)
-                ->when($selectedBrands !== [], fn ($q) => $q->whereIn('brand', $selectedBrands))
-                ->when($selectedVariants !== [], function ($q) use ($selectedVariants) {
-                    foreach ($selectedVariants as $type => $values) {
-                        $q->whereHas('variants', fn ($vq) => $vq->where('type', (string) $type)->whereIn('value', $values));
-                    }
-                })
-                ->selectRaw("
-                    SUM(CASE WHEN stock_quantity > 0 OR sourced_stock_quantity > 0 THEN 1 ELSE 0 END) as in_stock_count,
-                    SUM(CASE WHEN stock_quantity <= 0 AND sourced_stock_quantity <= 0 AND allow_backorder = 1 THEN 1 ELSE 0 END) as backorder_count,
-                    SUM(CASE WHEN stock_quantity <= 0 AND sourced_stock_quantity <= 0 AND allow_backorder = 0 THEN 1 ELSE 0 END) as out_of_stock_count,
-                    SUM(CASE WHEN {$onSaleSql} THEN 1 ELSE 0 END) as on_sale_count,
-                    SUM(CASE WHEN {$freeShipSql} THEN 1 ELSE 0 END) as free_shipping_count,
-                    SUM(CASE WHEN ROUND(rating) >= 5 THEN 1 ELSE 0 END) as rating_5_count,
-                    SUM(CASE WHEN ROUND(rating) >= 4 THEN 1 ELSE 0 END) as rating_4_count,
-                    SUM(CASE WHEN ROUND(rating) >= 3 THEN 1 ELSE 0 END) as rating_3_count,
-                    SUM(CASE WHEN ROUND(rating) >= 2 THEN 1 ELSE 0 END) as rating_2_count,
-                    SUM(CASE WHEN ROUND(rating) >= 1 THEN 1 ELSE 0 END) as rating_1_count
-                ")
-                ->first();
+                $priceStats = Product::query()
+                    ->tap($scopeBase)
+                    ->selectRaw('MIN(COALESCE(NULLIF(sale_price, 0), regular_price)) as min_price, MAX(COALESCE(NULLIF(sale_price, 0), regular_price)) as max_price')
+                    ->first();
 
-            return $facetSummary = [
-                'scope_min_price' => $priceStats?->min_price !== null ? (int) floor((float) $priceStats->min_price) : 0,
-                'scope_max_price' => $priceStats?->max_price !== null ? (int) ceil((float) $priceStats->max_price) : 0,
-                'availability' => [
-                    'in_stock' => (int) ($counts?->in_stock_count ?? 0),
-                    'backorder' => (int) ($counts?->backorder_count ?? 0),
-                    'out_of_stock' => (int) ($counts?->out_of_stock_count ?? 0),
-                    'on_sale' => (int) ($counts?->on_sale_count ?? 0),
-                    'free_shipping' => (int) ($counts?->free_shipping_count ?? 0),
-                ],
-                'ratings' => [
-                    5 => (int) ($counts?->rating_5_count ?? 0),
-                    4 => (int) ($counts?->rating_4_count ?? 0),
-                    3 => (int) ($counts?->rating_3_count ?? 0),
-                    2 => (int) ($counts?->rating_2_count ?? 0),
-                    1 => (int) ($counts?->rating_1_count ?? 0),
-                ],
-            ];
+                $counts = Product::query()
+                    ->tap($scopeBase)
+                    ->tap($applyPriceBounds)
+                    ->when($selectedBrands !== [], fn ($q) => $q->whereIn('brand', $selectedBrands))
+                    ->when($selectedVariants !== [], function ($q) use ($selectedVariants) {
+                        foreach ($selectedVariants as $type => $values) {
+                            $lowerType = mb_strtolower(trim((string) $type));
+                            $lowerValues = array_values(array_unique(array_map(fn ($v) => mb_strtolower(trim((string) $v)), $values)));
+                            $placeholders = implode(', ', array_fill(0, count($lowerValues), '?'));
+                            $q->whereHas('variants', fn ($vq) => $vq->whereRaw('LOWER(TRIM(type)) = ?', [$lowerType])->whereRaw("LOWER(TRIM(value)) IN ({$placeholders})", $lowerValues));
+                        }
+                    })
+                    ->selectRaw("
+                        SUM(CASE WHEN stock_quantity > 0 OR sourced_stock_quantity > 0 THEN 1 ELSE 0 END) as in_stock_count,
+                        SUM(CASE WHEN stock_quantity <= 0 AND sourced_stock_quantity <= 0 AND allow_backorder = 1 THEN 1 ELSE 0 END) as backorder_count,
+                        SUM(CASE WHEN stock_quantity <= 0 AND sourced_stock_quantity <= 0 AND allow_backorder = 0 THEN 1 ELSE 0 END) as out_of_stock_count,
+                        SUM(CASE WHEN {$onSaleSql} THEN 1 ELSE 0 END) as on_sale_count,
+                        SUM(CASE WHEN {$freeShipSql} THEN 1 ELSE 0 END) as free_shipping_count,
+                        SUM(CASE WHEN ROUND(rating) >= 5 THEN 1 ELSE 0 END) as rating_5_count,
+                        SUM(CASE WHEN ROUND(rating) >= 4 THEN 1 ELSE 0 END) as rating_4_count,
+                        SUM(CASE WHEN ROUND(rating) >= 3 THEN 1 ELSE 0 END) as rating_3_count,
+                        SUM(CASE WHEN ROUND(rating) >= 2 THEN 1 ELSE 0 END) as rating_2_count,
+                        SUM(CASE WHEN ROUND(rating) >= 1 THEN 1 ELSE 0 END) as rating_1_count
+                    ")
+                    ->first();
+
+                return [
+                    'scope_min_price' => $priceStats?->min_price !== null ? (int) floor((float) $priceStats->min_price) : 0,
+                    'scope_max_price' => $priceStats?->max_price !== null ? (int) ceil((float) $priceStats->max_price) : 0,
+                    'availability' => [
+                        'in_stock' => (int) ($counts?->in_stock_count ?? 0),
+                        'backorder' => (int) ($counts?->backorder_count ?? 0),
+                        'out_of_stock' => (int) ($counts?->out_of_stock_count ?? 0),
+                        'on_sale' => (int) ($counts?->on_sale_count ?? 0),
+                        'free_shipping' => (int) ($counts?->free_shipping_count ?? 0),
+                    ],
+                    'ratings' => [
+                        5 => (int) ($counts?->rating_5_count ?? 0),
+                        4 => (int) ($counts?->rating_4_count ?? 0),
+                        3 => (int) ($counts?->rating_3_count ?? 0),
+                        2 => (int) ($counts?->rating_2_count ?? 0),
+                        1 => (int) ($counts?->rating_1_count ?? 0),
+                    ],
+                ];
+            };
+
+            try {
+                return $facetSummary = $pagesCache->store()->remember("shop-facets:sum:{$facetKeyBase}", 300, $compute);
+            } catch (\Throwable) {
+                return $facetSummary = $compute();
+            }
         };
 
         $brandRows = null;
-        $resolveBrandRows = function () use (&$brandRows, $scopeBase, $applyPriceBounds, $request, $applyOnSale, $applyFreeShipping, $selectedAvailability, $applyAvailabilityBuckets) {
-            return $brandRows ??= Product::query()
+        $resolveBrandRows = function () use (&$brandRows, $pagesCache, $facetKeyBase, $scopeBase, $applyPriceBounds, $request, $applyOnSale, $applyFreeShipping, $selectedAvailability, $applyAvailabilityBuckets) {
+            if ($brandRows !== null) {
+                return $brandRows;
+            }
+
+            $compute = fn (): array => Product::query()
                 ->tap($scopeBase)
                 ->tap($applyPriceBounds)
                 ->when($request->boolean('on_sale'), $applyOnSale)
@@ -390,59 +461,77 @@ class ShopController extends Controller
                 ->selectRaw('brand as name, COUNT(*) as products_count')
                 ->groupBy('brand')
                 ->orderBy('brand')
+                ->toBase()
                 ->get()
                 ->map(fn ($row) => [
                     'name' => (string) $row->name,
                     'products_count' => (int) $row->products_count,
                 ])
-                ->values();
+                ->values()
+                ->all();
+
+            try {
+                return $brandRows = $pagesCache->store()->remember("shop-facets:brands:{$facetKeyBase}", 300, $compute);
+            } catch (\Throwable) {
+                return $brandRows = $compute();
+            }
         };
 
-        $brands = fn () => $resolveBrandRows()->pluck('name')->values();
+        $brands = fn () => collect($resolveBrandRows())->pluck('name')->values()->all();
         $brandCounts = fn () => $resolveBrandRows();
 
-        $variantFilters = fn () => ProductVariant::query()
-            ->selectRaw('LOWER(TRIM(type)) as type_key, MAX(TRIM(type)) as type, LOWER(TRIM(value)) as value_key, MAX(TRIM(value)) as value, COUNT(DISTINCT product_id) as products_count')
-            ->whereHas('product', function ($pq) use ($scopeBase, $applyPriceBounds, $request, $applyOnSale, $applyFreeShipping, $selectedAvailability, $applyAvailabilityBuckets, $selectedBrands) {
-                $pq->tap($scopeBase)
-                    ->tap($applyPriceBounds)
-                    ->when($request->boolean('on_sale'), $applyOnSale)
-                    ->when($request->boolean('free_shipping'), $applyFreeShipping)
-                    ->when($selectedAvailability !== [], fn ($q) => $applyAvailabilityBuckets($q, $selectedAvailability))
-                    ->when($selectedBrands !== [], fn ($q) => $q->whereIn('brand', $selectedBrands));
-            })
-            ->whereNotNull('type')
-            ->where('type', '!=', '')
-            ->whereNotNull('value')
-            ->where('value', '!=', '')
-            ->groupByRaw('LOWER(TRIM(type)), LOWER(TRIM(value))')
-            ->orderByRaw('LOWER(TRIM(type))')
-            ->orderByRaw('LOWER(TRIM(value))')
-            ->get()
-            ->groupBy('type_key')
-            ->map(function ($values) {
-                $rawType = (string) $values->first()->type;
-                $displayType = $rawType === mb_strtolower($rawType)
-                    ? mb_convert_case($rawType, MB_CASE_TITLE)
-                    : $rawType;
+        $variantFilters = function () use ($pagesCache, $facetKeyBase, $scopeBase, $applyPriceBounds, $request, $applyOnSale, $applyFreeShipping, $selectedAvailability, $applyAvailabilityBuckets, $selectedBrands) {
+            $compute = fn (): array => ProductVariant::query()
+                ->selectRaw('LOWER(TRIM(type)) as type_key, MAX(TRIM(type)) as type, LOWER(TRIM(value)) as value_key, MAX(TRIM(value)) as value, COUNT(DISTINCT product_id) as products_count')
+                ->whereHas('product', function ($pq) use ($scopeBase, $applyPriceBounds, $request, $applyOnSale, $applyFreeShipping, $selectedAvailability, $applyAvailabilityBuckets, $selectedBrands) {
+                    $pq->tap($scopeBase)
+                        ->tap($applyPriceBounds)
+                        ->when($request->boolean('on_sale'), $applyOnSale)
+                        ->when($request->boolean('free_shipping'), $applyFreeShipping)
+                        ->when($selectedAvailability !== [], fn ($q) => $applyAvailabilityBuckets($q, $selectedAvailability))
+                        ->when($selectedBrands !== [], fn ($q) => $q->whereIn('brand', $selectedBrands));
+                })
+                ->whereNotNull('type')
+                ->where('type', '!=', '')
+                ->whereNotNull('value')
+                ->where('value', '!=', '')
+                ->groupByRaw('LOWER(TRIM(type)), LOWER(TRIM(value))')
+                ->orderByRaw('LOWER(TRIM(type))')
+                ->orderByRaw('LOWER(TRIM(value))')
+                ->toBase()
+                ->get()
+                ->groupBy('type_key')
+                ->map(function ($values) {
+                    $rawType = (string) $values->first()->type;
+                    $displayType = $rawType === mb_strtolower($rawType)
+                        ? mb_convert_case($rawType, MB_CASE_TITLE)
+                        : $rawType;
 
-                return [
-                    'type' => $displayType,
-                    'options' => $values->map(function ($row) {
-                        $val = (string) $row->value;
-                        // Tidy all-lowercase color/material labels while preserving uppercase sizes/acronyms (XL, M, USB)
-                        $display = $val === mb_strtolower($val) && ! preg_match('/^\d/', $val)
-                            ? mb_convert_case($val, MB_CASE_TITLE)
-                            : $val;
+                    return [
+                        'type' => $displayType,
+                        'options' => $values->map(function ($row) {
+                            $val = (string) $row->value;
+                            // Tidy all-lowercase color/material labels while preserving uppercase sizes/acronyms (XL, M, USB)
+                            $display = $val === mb_strtolower($val) && ! preg_match('/^\d/', $val)
+                                ? mb_convert_case($val, MB_CASE_TITLE)
+                                : $val;
 
-                        return [
-                            'value' => $display,
-                            'products_count' => (int) $row->products_count,
-                        ];
-                    })->values(),
-                ];
-            })
-            ->values();
+                            return [
+                                'value' => $display,
+                                'products_count' => (int) $row->products_count,
+                            ];
+                        })->values()->all(),
+                    ];
+                })
+                ->values()
+                ->all();
+
+            try {
+                return $pagesCache->store()->remember("shop-facets:variants:{$facetKeyBase}", 300, $compute);
+            } catch (\Throwable) {
+                return $compute();
+            }
+        };
 
         return Inertia::render('Storefront/Shop', [
             'structuredData' => fn () => $category ? app(StorefrontSeoService::class)->breadcrumbs($categoryPath) : null,
@@ -487,23 +576,30 @@ class ShopController extends Controller
     /** Lightweight cached search autocomplete suggestions (public, never leaks cost fields). */
     public function suggestions(Request $request)
     {
-        $raw = trim((string) ($request->input('q') ?: $request->input('search') ?: ''));
-        $term = mb_substr($raw, 0, 80);
+        $term = $this->extractSearchTerm($request, 80);
         if (mb_strlen($term) < 2) {
-            return response()->json(['products' => [], 'categories' => []]);
+            return response()->json(['products' => [], 'categories' => []])
+                ->header('Cache-Control', 'public, max-age=60, s-maxage=60');
         }
 
+        $limit = max(1, min(8, (int) $request->input('limit', 5)));
+        $categorySlug = trim((string) $request->input('category', ''));
         $pages = app(StorefrontPageCache::class);
         $cacheVersion = (int) $pages->store()->get(StorefrontPageCache::VERSION_KEY, 1);
-        $cacheKey = 'storefront:search:v'.$cacheVersion.':'.sha1(mb_strtolower($term));
+        $cacheKey = 'storefront:search:v'.$cacheVersion.':'.sha1(mb_strtolower($term).'|'.$categorySlug.'|'.$limit);
 
-        $payload = $pages->store()->remember($cacheKey, 120, function () use ($term): array {
+        $payload = $pages->store()->remember($cacheKey, 120, function () use ($term, $categorySlug, $limit): array {
             $images = app(StorefrontImageService::class);
-            $likeTerm = '%'.$this->escapeLike(mb_strtolower($term)).'%';
+            $categoryTermAlternatives = $this->expandTokenVariants(mb_strtolower($term));
 
             $categories = Category::query()
                 ->where('is_active', true)
-                ->whereRaw('LOWER(name) LIKE ? ESCAPE \'!\'', [$likeTerm])
+                ->where(function ($q) use ($categoryTermAlternatives) {
+                    foreach ($categoryTermAlternatives as $variant) {
+                        $like = '%'.$this->escapeLike($variant).'%';
+                        $q->orWhereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$like]);
+                    }
+                })
                 ->orderBy('name')
                 ->limit(3)
                 ->get(['id', 'name', 'slug'])
@@ -516,14 +612,26 @@ class ShopController extends Controller
                 ->values()
                 ->all();
 
+            $categoryFilterIds = null;
+            if ($categorySlug !== '') {
+                $cat = Category::where('slug', $categorySlug)->where('is_active', true)->first();
+                if ($cat) {
+                    $categoryFilterIds = $cat->selfAndDescendantIds(true);
+                }
+            }
+
             $productQuery = Product::published()
                 ->select(['id', 'category_id', 'name', 'slug', 'sku', 'brand', 'regular_price', 'sale_price'])
                 ->with(['images:id,product_id,path,is_primary,position']);
 
+            if ($categoryFilterIds) {
+                $productQuery->whereIn('category_id', $categoryFilterIds);
+            }
+
             $this->applySearchFilter($productQuery, $term);
             $this->applyRelevanceOrder($productQuery, $term);
 
-            $products = $productQuery->limit(5)->get()->map(function (Product $product) use ($images): array {
+            $products = $productQuery->limit($limit)->get()->map(function (Product $product) use ($images): array {
                 $primary = $product->primaryImage();
 
                 return [
@@ -542,33 +650,118 @@ class ShopController extends Controller
             ];
         });
 
-        return response()->json($payload);
+        return response()->json($payload)
+            ->header('Cache-Control', 'public, max-age=60, s-maxage=60');
+    }
+
+    private function extractSearchTerm(Request $request, int $maxLength): string
+    {
+        $q = trim((string) $request->input('q', ''));
+        $raw = $q !== '' ? $q : trim((string) $request->input('search', ''));
+
+        return $raw !== '' ? mb_substr($raw, 0, $maxLength) : '';
+    }
+
+    /** @return list<string> */
+    private function expandTokenVariants(string $lowerToken): array
+    {
+        return self::SEARCH_SYNONYMS[$lowerToken] ?? [$lowerToken];
+    }
+
+    /** @return list<int>|null Null when uncached or above threshold so SQL executes inline */
+    private function resolveMatchedSearchIds(string $term): ?array
+    {
+        $pages = app(StorefrontPageCache::class);
+        $cacheKey = 'storefront:search-ids:v'.$pages->version().':'.sha1(mb_strtolower($term));
+
+        try {
+            $cached = $pages->store()->get($cacheKey);
+            if (is_array($cached)) {
+                return $cached;
+            }
+        } catch (\Throwable) {
+        }
+
+        $idQuery = Product::published();
+        $this->applySearchFilter($idQuery, $term);
+        $ids = $idQuery->limit(5001)->pluck('id')->map(fn ($id) => (int) $id)->all();
+        if (count($ids) > 5000) {
+            return null;
+        }
+
+        try {
+            $pages->store()->put($cacheKey, $ids, 120);
+        } catch (\Throwable) {
+        }
+
+        return $ids;
     }
 
     private function applySearchFilter($query, string $term): void
     {
         $tokens = collect(preg_split('/\s+/u', trim($term)) ?: [])
             ->map(fn (string $token) => trim($token))
-            ->filter()
+            ->filter(fn (string $token) => $token !== '')
             ->unique()
             ->take(6)
             ->values();
 
-        foreach ($tokens as $token) {
-            $escaped = '%'.$this->escapeLike(mb_strtolower($token)).'%';
-            $query->where(function ($q) use ($escaped) {
-                $q->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$escaped])
-                    ->orWhereRaw("LOWER(COALESCE(brand, '')) LIKE ? ESCAPE '!'", [$escaped])
-                    ->orWhereRaw("LOWER(COALESCE(short_description, '')) LIKE ? ESCAPE '!'", [$escaped])
-                    ->orWhereRaw("LOWER(COALESCE(sku, '')) LIKE ? ESCAPE '!'", [$escaped])
-                    ->orWhereHas('category', fn ($categoryQuery) => $categoryQuery
-                        ->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$escaped]))
-                    ->orWhereHas('variants', fn ($variantQuery) => $variantQuery
-                        ->whereRaw("LOWER(COALESCE(value, '')) LIKE ? ESCAPE '!'", [$escaped]))
-                    ->orWhereHas('supplierLinks.supplierProduct', fn ($supplierProductQuery) => $supplierProductQuery
-                        ->whereRaw("LOWER(COALESCE(supplier_product_id, '')) LIKE ? ESCAPE '!'", [$escaped])
-                        ->orWhereRaw("LOWER(COALESCE(product_code, '')) LIKE ? ESCAPE '!'", [$escaped]));
+        $isMysqlFamily = in_array(DB::getDriverName(), ['mysql', 'mariadb'], true);
+        $canUseFulltext = $isMysqlFamily
+            && $tokens->isNotEmpty()
+            && $tokens->every(fn (string $t) => preg_match('/^[a-zA-Z0-9]{4,}$/', $t) === 1);
+
+        if ($canUseFulltext) {
+            $booleanParts = $tokens->map(function (string $token): string {
+                $forms = array_values(array_filter(
+                    $this->expandTokenVariants(mb_strtolower($token)),
+                    fn (string $v) => preg_match('/^[a-z0-9]{3,}$/', $v) === 1
+                ));
+                if (count($forms) > 1) {
+                    return '+('.implode(' ', array_map(fn (string $v) => $v.'*', $forms)).')';
+                }
+
+                return '+'.mb_strtolower($token).'*';
+            })->all();
+            $booleanQuery = implode(' ', $booleanParts);
+
+            // Combine indexed MySQL FULLTEXT across name/brand/short_description/sku with
+            // relational category/variant/supplier matching so hybrid terms (e.g. "panjabi black") match fast.
+            $query->where(function ($outer) use ($booleanQuery, $tokens) {
+                $outer->whereRaw('MATCH(name, brand, short_description, sku) AGAINST (? IN BOOLEAN MODE)', [$booleanQuery])
+                    ->orWhere(function ($rel) use ($tokens) {
+                        foreach ($tokens as $token) {
+                            $variants = $this->expandTokenVariants(mb_strtolower($token));
+                            $rel->where(fn ($tq) => $this->applyTokenClauses($tq, $variants));
+                        }
+                    });
             });
+
+            return;
+        }
+
+        foreach ($tokens as $token) {
+            $variants = $this->expandTokenVariants(mb_strtolower($token));
+            $query->where(fn ($q) => $this->applyTokenClauses($q, $variants));
+        }
+    }
+
+    /** @param list<string> $lowerTokenVariants */
+    private function applyTokenClauses($q, array $lowerTokenVariants): void
+    {
+        foreach ($lowerTokenVariants as $variant) {
+            $escaped = '%'.$this->escapeLike($variant).'%';
+            $q->orWhereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$escaped])
+                ->orWhereRaw("LOWER(COALESCE(brand, '')) LIKE ? ESCAPE '!'", [$escaped])
+                ->orWhereRaw("LOWER(COALESCE(short_description, '')) LIKE ? ESCAPE '!'", [$escaped])
+                ->orWhereRaw("LOWER(COALESCE(sku, '')) LIKE ? ESCAPE '!'", [$escaped])
+                ->orWhereHas('category', fn ($categoryQuery) => $categoryQuery
+                    ->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$escaped]))
+                ->orWhereHas('variants', fn ($variantQuery) => $variantQuery
+                    ->whereRaw("LOWER(COALESCE(value, '')) LIKE ? ESCAPE '!'", [$escaped]))
+                ->orWhereHas('supplierLinks.supplierProduct', fn ($supplierProductQuery) => $supplierProductQuery
+                    ->whereRaw("LOWER(COALESCE(supplier_product_id, '')) LIKE ? ESCAPE '!'", [$escaped])
+                    ->orWhereRaw("LOWER(COALESCE(product_code, '')) LIKE ? ESCAPE '!'", [$escaped]));
         }
     }
 

@@ -137,12 +137,12 @@ class Product extends Model
 
     public function images(): HasMany
     {
-        return $this->hasMany(ProductImage::class)->orderByDesc('is_primary')->orderBy('position');
+        return $this->hasMany(ProductImage::class)->orderByDesc('is_primary')->orderBy('position')->orderBy('id');
     }
 
     public function variants(): HasMany
     {
-        return $this->hasMany(ProductVariant::class)->orderBy('position');
+        return $this->hasMany(ProductVariant::class)->orderBy('position')->orderBy('id');
     }
 
     public function supplierLinks(): HasMany

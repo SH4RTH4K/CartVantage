@@ -333,6 +333,9 @@ function readTypography(raw, template, defaultsSource = typographyDefaults) {
 const templateTwoFooterDefaults = {
   show_stats: true,
   show_newsletter: true,
+  show_categories: true,
+  include_offer_zone: true,
+  categories_title: 'Categories',
   services: [
     { title: 'Free Shipping', text: 'On orders over Tk 2,000' },
     { title: 'Secure Payment', text: 'Protected checkout' },
@@ -383,6 +386,9 @@ function readTemplateTwoFooter(raw) {
   return {
     ...templateTwoFooterDefaults,
     ...(saved || {}),
+    show_categories: saved?.show_categories !== false,
+    include_offer_zone: saved?.include_offer_zone !== false,
+    categories_title: String(saved?.categories_title ?? '').trim() || templateTwoFooterDefaults.categories_title,
     services: mergeItems(templateTwoFooterDefaults.services, saved?.services),
     shop: { ...templateTwoFooterDefaults.shop, ...(saved?.shop || {}), links: mergeItems(templateTwoFooterDefaults.shop.links, saved?.shop?.links) },
     quick: { ...templateTwoFooterDefaults.quick, ...(saved?.quick || {}), links: mergeItems(templateTwoFooterDefaults.quick.links, saved?.quick?.links) },
@@ -391,7 +397,7 @@ function readTemplateTwoFooter(raw) {
   };
 }
 
-function TemplateTwoFooterEditor({ value, onChange, errors, enabledPayments, canViewFeatures = false }) {
+function TemplateTwoFooterEditor({ value, onChange, errors, enabledPayments, canViewFeatures = false, canViewOrdering = false }) {
   const update = (path, nextValue) => {
     const next = structuredClone(value);
     let target = next;
@@ -409,10 +415,12 @@ function TemplateTwoFooterEditor({ value, onChange, errors, enabledPayments, can
         <p className="mt-1 text-xs text-gray-500">Every label and link in the Template 2 footer can be changed here. Store description, contact details, social links, copyright, and developer credit use Brand &amp; General settings.</p>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {[
           ['show_stats', 'Show statistics strip'],
           ['show_newsletter', 'Show newsletter section'],
+          ['show_categories', 'Show ordered categories column'],
+          ['include_offer_zone', 'Include Offer Zone link'],
         ].map(([key, label]) => <label key={key} className="flex cursor-pointer items-center gap-2 rounded-xl border border-orange-100 bg-white px-3 py-3 text-sm font-semibold text-gray-700"><input type="checkbox" checked={value[key] !== false} onChange={e => update([key], e.target.checked)} className={checkboxClass} />{label}</label>)}
       </div>
 
@@ -430,7 +438,21 @@ function TemplateTwoFooterEditor({ value, onChange, errors, enabledPayments, can
         </div>
       </section>
 
-      <section className="grid grid-cols-1 gap-4 border-t border-orange-100 pt-5 lg:grid-cols-2">
+      <section className="space-y-4 border-t border-orange-100 pt-5">
+        <div className="rounded-xl border border-orange-100 bg-white p-4 flex flex-wrap items-end justify-between gap-4">
+          <div className="flex-1 min-w-[220px] space-y-1">
+            <Field label="Categories column heading (auto-ordered via Menu Ordering)">
+              <input value={value.categories_title ?? 'Categories'} onChange={e => update(['categories_title'], e.target.value)} className={inputClass} placeholder="Categories" />
+            </Field>
+            <p className="text-xs text-gray-500">All active top-level menu categories automatically render in exact <strong>Menu Ordering</strong> priority across Template 1 &amp; Template 2 footers.</p>
+          </div>
+          {canViewOrdering && (
+            <a href="/admin/categories/ordering" className="rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-xs font-bold text-orange-700 hover:bg-orange-100">
+              Manage Menu Ordering ↗
+            </a>
+          )}
+        </div>
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {['shop', 'quick'].map(column => (
           <div key={column} className="rounded-xl border border-gray-100 bg-white p-4 space-y-3">
             <Field label={`${column === 'shop' ? 'Shop' : 'Quick links'} column heading`}>
@@ -451,6 +473,7 @@ function TemplateTwoFooterEditor({ value, onChange, errors, enabledPayments, can
             })}
           </div>
         ))}
+        </div>
       </section>
 
       <section className="border-t border-orange-100 pt-5">
@@ -586,7 +609,7 @@ function buildSettingsFormState(settings, resolvedTypographyDefaults) {
     hero_fallback_badge: settings.hero_fallback_badge || '', hero_fallback_title: settings.hero_fallback_title || '',
     hero_fallback_subtitle: settings.hero_fallback_subtitle || '',
     homepage_category_sections_enabled: settings.homepage_category_sections_enabled !== '0' && settings.homepage_category_sections_enabled !== false,
-    homepage_category_sections_limit: settings.homepage_category_sections_limit || '6',
+    homepage_category_sections_limit: (settings.homepage_category_sections_limit !== undefined && settings.homepage_category_sections_limit !== null && String(settings.homepage_category_sections_limit) !== '') ? String(settings.homepage_category_sections_limit) : '0',
     homepage_category_product_order: settings.homepage_category_product_order || settings.template_2_category_product_order || 'newest',
     homepage_flash_sale_enabled: settings.homepage_flash_sale_enabled !== '0' && settings.homepage_flash_sale_enabled !== false,
     homepage_flash_sale_limit: settings.homepage_flash_sale_limit || '10',
@@ -750,6 +773,7 @@ export default function Settings({
   canEditFraudGuard = false,
   canExecuteMail = false,
   canViewFeatures = false,
+  canViewOrdering = false,
   canViewBanners = false,
   canViewFlashSale = false,
   canViewSeoCompletion = false,
@@ -1349,18 +1373,21 @@ export default function Settings({
                 </div>
 
                 <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 space-y-4">
-                  <div className="flex items-center justify-between pb-3 border-b border-gray-50">
-                    <h3 className="font-bold text-gray-900"><svg className="w-4 h-4 text-orange-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h7"/></svg> Category Product Sections</h3>
-                    <a href="/" target="_blank" rel="noreferrer" className="text-xs text-orange-500 hover:underline">Preview Homepage â†—</a>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-gray-50">
+                    <h3 className="font-bold text-gray-900 flex items-center gap-2"><svg className="w-4 h-4 text-orange-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h7"/></svg> Category Product Sections</h3>
+                    <div className="flex items-center gap-3">
+                      {canViewOrdering && <a href="/admin/categories/ordering" className="text-xs font-semibold text-orange-600 hover:underline">Manage Category Order ↗</a>}
+                      <a href="/" target="_blank" rel="noreferrer" className="text-xs text-orange-500 hover:underline">Preview Homepage ↗</a>
+                    </div>
                   </div>
-                  <p className="text-xs text-gray-400">Global homepage control for category-based product rails such as Other's. Manage each section's products from Admin â†’ Products by assigning products to categories.</p>
+                  <p className="text-xs text-gray-400">Global homepage control for bottom category product rails. Section sequence follows Admin → Menu Ordering; set limit to <strong>0</strong> to display every active ordered category.</p>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <label className="flex items-center gap-3 rounded-xl border border-gray-100 bg-gray-50 px-4 py-3">
                       <input type="checkbox" checked={data.homepage_category_sections_enabled} onChange={e => setData('homepage_category_sections_enabled', e.target.checked)} className={checkboxClass} />
                       <span className="text-sm font-medium text-gray-700">Show category product sections on homepage</span>
                     </label>
-                    <Field label="Max sections (1–12)" error={errors.homepage_category_sections_limit}>
-                      <input type="number" min="1" max="12" value={data.homepage_category_sections_limit} onChange={e => setData('homepage_category_sections_limit', e.target.value)} className={inputClass} />
+                    <Field label="Max sections (0 = All, 1–50)" error={errors.homepage_category_sections_limit}>
+                      <input type="number" min="0" max="50" value={data.homepage_category_sections_limit} onChange={e => setData('homepage_category_sections_limit', e.target.value)} className={inputClass} />
                     </Field>
                     <Field label="Product order" error={errors.homepage_category_product_order}>
                       <select value={data.homepage_category_product_order} onChange={e => setData('homepage_category_product_order', e.target.value)} className={inputClass}>
@@ -1873,6 +1900,7 @@ export default function Settings({
                         errors={errors}
                         enabledPayments={{ cod: data.pay_cod_enabled, bkash: data.pay_bkash_enabled, nagad: data.pay_nagad_enabled, rocket: data.pay_rocket_enabled }}
                         canViewFeatures={canViewFeatures}
+                        canViewOrdering={canViewOrdering}
                       />
                     )}
 

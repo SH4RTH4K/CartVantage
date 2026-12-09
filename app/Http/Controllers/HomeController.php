@@ -169,10 +169,12 @@ class HomeController extends Controller
         $templateTwoCategoryOrder = $homepageCategoryOrder === 'shuffle'
             ? fn ($query) => $query->inRandomOrder()
             : fn ($query) => $query->latest('id');
+        $rawCategorySectionsLimit = setting('homepage_category_sections_limit', '0');
+        $categorySectionsLimit = is_numeric($rawCategorySectionsLimit) ? (int) $rawCategorySectionsLimit : 0;
         $categorySectionMeta = $isTemplateTwo && $showHomepageCategorySections
             ? $categories
                 ->filter(fn (array $category) => $category['products_count'] > 0)
-                ->take(min(12, max(1, (int) setting('homepage_category_sections_limit', '6'))))
+                ->take($categorySectionsLimit > 0 ? min(50, $categorySectionsLimit) : 50)
                 ->map(fn (array $category): array => [
                     'id' => $category['id'],
                     'name' => $category['name'],

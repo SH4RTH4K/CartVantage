@@ -20,6 +20,15 @@ class Category extends Model
 
     protected static function booted(): void
     {
+        static::creating(function (self $category): void {
+            $attributes = $category->getAttributes();
+            if (! array_key_exists('menu_order', $attributes) && array_key_exists('position', $attributes) && $category->position !== null) {
+                $category->menu_order = (int) $category->position;
+            } elseif (! array_key_exists('position', $attributes) && array_key_exists('menu_order', $attributes) && $category->menu_order !== null) {
+                $category->position = (int) $category->menu_order;
+            }
+        });
+
         static::saved(function () {
             app(StorefrontPageCache::class)->invalidate();
             app(SitemapService::class)->invalidate();

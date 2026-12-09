@@ -191,6 +191,7 @@ class DatabaseSeeder extends Seeder
                     'icon'             => $icon,
                     'image'            => "https://loremflickr.com/400/400/marketplace,category,{$slug}",
                     'description'      => $desc,
+                    'menu_order'       => $i,
                     'position'         => $i,
                     'is_active'        => true,
                     'meta_title'       => "{$name} - Buy Online in Bangladesh | SHARTHAK",

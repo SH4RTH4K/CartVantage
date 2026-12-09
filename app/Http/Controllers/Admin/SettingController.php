@@ -88,6 +88,7 @@ class SettingController extends Controller
             'canEdit' => (bool) $user?->hasPermission('settings.edit'),
             'canEditFraudGuard' => (bool) $user?->hasPermission('fraud_guard.edit'),
             'canExecuteMail' => (bool) $user?->hasPermission('settings.execute'),
+            'canViewOrdering' => (bool) $user?->hasPermission('menu_ordering.view'),
             'canViewFeatures' => (bool) $user?->hasPermission('features.view'),
             'canViewBanners' => (bool) $user?->hasPermission('banners.view'),
             'canViewFlashSale' => (bool) $user?->hasPermission('flash_sale.view'),
@@ -255,7 +256,7 @@ class SettingController extends Controller
                 'hero_fallback_title'   => ['nullable', 'string', 'max:120'],
                 'hero_fallback_subtitle'=> ['nullable', 'string', 'max:255'],
                 'homepage_category_sections_enabled' => ['nullable', 'boolean'],
-                'homepage_category_sections_limit' => ['nullable', 'integer', 'min:1', 'max:12'],
+                'homepage_category_sections_limit' => ['nullable', 'integer', 'min:0', 'max:50'],
                 'homepage_category_product_order' => ['nullable', 'in:newest,shuffle'],
                 'homepage_flash_sale_enabled' => ['nullable', 'boolean'],
                 'homepage_flash_sale_limit' => ['nullable', 'integer', 'min:1', 'max:48'],
@@ -580,6 +581,9 @@ class SettingController extends Controller
 
         if ($section === 'homepage') {
             $batch['homepage_category_sections_enabled'] = $request->boolean('homepage_category_sections_enabled', true) ? '1' : '0';
+            if (array_key_exists('homepage_category_sections_limit', $batch) && $batch['homepage_category_sections_limit'] === '') {
+                $batch['homepage_category_sections_limit'] = '0';
+            }
             $batch['show_brands_marquee'] = $request->boolean('show_brands_marquee') ? '1' : '0';
             $batch['homepage_flash_sale_enabled'] = $request->boolean('homepage_flash_sale_enabled') ? '1' : '0';
             foreach (['deal_ends_at'] as $dtKey) {

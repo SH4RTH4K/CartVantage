@@ -216,7 +216,13 @@ class TemplateConfig
             }
         }
 
-        foreach (['contact_title', 'contact_empty_text', 'stats_title', 'newsletter_title', 'newsletter_text', 'newsletter_placeholder', 'newsletter_button'] as $textKey) {
+        foreach (['show_categories', 'include_offer_zone'] as $boolKey) {
+            if (array_key_exists($boolKey, $decoded)) {
+                $decoded[$boolKey] = filter_var($decoded[$boolKey], FILTER_VALIDATE_BOOLEAN);
+            }
+        }
+
+        foreach (['categories_title', 'contact_title', 'contact_empty_text', 'stats_title', 'newsletter_title', 'newsletter_text', 'newsletter_placeholder', 'newsletter_button'] as $textKey) {
             if (array_key_exists($textKey, $decoded)) {
                 $decoded[$textKey] = strip_tags(trim((string) $decoded[$textKey]));
             }

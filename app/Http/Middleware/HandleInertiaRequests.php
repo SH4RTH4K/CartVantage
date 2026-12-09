@@ -167,7 +167,7 @@ class HandleInertiaRequests extends Middleware
                     'template_1_overview_new_count' => (int) setting('template_1_overview_new_count', '12'),
                     'template_1_overview_best_count' => (int) setting('template_1_overview_best_count', '12'),
                     'homepage_category_sections_enabled' => setting('homepage_category_sections_enabled', '1') === '1',
-                    'homepage_category_sections_limit' => (int) setting('homepage_category_sections_limit', '6'),
+                    'homepage_category_sections_limit' => (int) setting('homepage_category_sections_limit', '0'),
                     'homepage_category_product_order' => setting('homepage_category_product_order', setting('template_2_category_product_order', 'newest')),
                     'home_hot_deal_title' => setting('home_hot_deal_title', 'Flash Sale'),
                     'search_placeholder' => setting('search_placeholder', ''),

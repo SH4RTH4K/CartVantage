@@ -181,6 +181,7 @@ class CategoryController extends Controller
             'filters' => $filters,
             'summary' => $summary,
             'canEdit' => $user->hasPermission('menu_ordering.edit'),
+            'canViewSettings' => $user->hasPermission('settings.view'),
             'canViewCategories' => $user->hasPermission('categories.view'),
             'canEditCategories' => $user->hasPermission('categories.edit'),
             'canViewProducts' => $user->hasPermission('products.view'),

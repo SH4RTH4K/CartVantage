@@ -60,6 +60,7 @@ export default function CategoryOrdering({
   filters = {},
   summary = null,
   canEdit = false,
+  canViewSettings = false,
   canViewCategories = false,
   canEditCategories = false,
   canViewProducts = false,
@@ -222,7 +223,7 @@ export default function CategoryOrdering({
               )}
               <h1 className="mt-1 text-xl font-bold text-gray-900">Navbar & Menu Ordering</h1>
               <p className="mt-1 text-sm text-gray-500">
-                Lower priority numbers appear first in the storefront navbar and category menus. Reorder by number or sibling arrows.
+                Lower priority numbers appear first across the Top Navbar, Featured Categories, Homepage Bottom Category Sections, Footer Categories, Shop Sidebar, and Search Suggestions. Reorder by number or sibling arrows.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -230,6 +231,12 @@ export default function CategoryOrdering({
                 <span className="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700">
                   Read-only view
                 </span>
+              )}
+              {canViewSettings && (
+                <>
+                  <a href="/admin/settings?tab=homepage" className={buttonClass}>Homepage Sections</a>
+                  <a href="/admin/settings?tab=theme" className={buttonClass}>Footer &amp; Theme</a>
+                </>
               )}
               <button
                 type="button"

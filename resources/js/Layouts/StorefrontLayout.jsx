@@ -33,7 +33,8 @@ function CartIcon({ count = 0, onClick }) {
 }
 
 const templateTwoFooterDefaults = {
-  show_stats: true, show_newsletter: true,
+  show_stats: true, show_newsletter: true, show_categories: true, include_offer_zone: true,
+  categories_title: 'Categories',
   services: [
     { title: 'Free Shipping', text: 'On orders over Tk 2,000' }, { title: 'Secure Payment', text: 'Protected checkout' },
     { title: 'Easy Returns', text: 'Simple return policy' }, { title: 'Customer Support', text: 'We are here to help' }, { title: 'Best Value', text: 'Quality products, fair prices' },
@@ -65,6 +66,9 @@ function readTemplateTwoFooter(raw) {
   }));
   return {
     ...templateTwoFooterDefaults, ...(saved || {}),
+    show_categories: saved?.show_categories !== false,
+    include_offer_zone: saved?.include_offer_zone !== false,
+    categories_title: String(saved?.categories_title ?? '').trim() || templateTwoFooterDefaults.categories_title,
     services: mergeItems(templateTwoFooterDefaults.services, saved?.services),
     shop: { ...templateTwoFooterDefaults.shop, ...(saved?.shop || {}), links: sanitizeLinks(mergeItems(templateTwoFooterDefaults.shop.links, saved?.shop?.links)) },
     quick: { ...templateTwoFooterDefaults.quick, ...(saved?.quick || {}), links: sanitizeLinks(mergeItems(templateTwoFooterDefaults.quick.links, saved?.quick?.links)) },
@@ -105,6 +109,7 @@ export default function StorefrontLayout({ children, title, description, activeC
     ? rawCategories
     : (typeof rawCategories === 'object' && rawCategories !== null ? Object.values(rawCategories) : []);
   const activeCategoryId = activeCategory?.id || null;
+  const isFlashContext = String(url || '').includes('flash=1');
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQ, setSearchQ] = useState(readSearchQueryFromLocation);
@@ -329,7 +334,10 @@ export default function StorefrontLayout({ children, title, description, activeC
     setSuggestLoading(true);
     const timerId = setTimeout(async () => {
       try {
-        const response = await fetch(`/search/suggestions?q=${encodeURIComponent(trimmed)}`, {
+        const suggestParams = new URLSearchParams({ q: trimmed });
+        if (activeCategory?.slug) suggestParams.set('category', activeCategory.slug);
+        if (isFlashContext) suggestParams.set('flash', '1');
+        const response = await fetch(`/search/suggestions?${suggestParams.toString()}`, {
           headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
           signal: controller?.signal,
         });
@@ -340,7 +348,7 @@ export default function StorefrontLayout({ children, title, description, activeC
         const data = await response.json();
         setSuggestions({
           products: Array.isArray(data?.products) ? data.products.slice(0, 5) : [],
-          categories: Array.isArray(data?.categories) ? data.categories.slice(0, 3) : [],
+          categories: Array.isArray(data?.categories) ? data.categories.slice(0, 5) : [],
         });
       } catch (error) {
         if (error?.name !== 'AbortError') {
@@ -355,7 +363,7 @@ export default function StorefrontLayout({ children, title, description, activeC
       clearTimeout(timerId);
       controller?.abort();
     };
-  }, [searchQ, suggestionsOpen]);
+  }, [searchQ, suggestionsOpen, activeCategory?.slug, isFlashContext]);
 
   const handleSearchChange = (value) => {
     setSearchQ(value);
@@ -407,10 +415,21 @@ export default function StorefrontLayout({ children, title, description, activeC
                   onClick={() => { setSuggestionsOpen(false); setSearchOpen(false); }}
                   className="inline-flex items-center rounded-full bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-[#f15a24]/10 hover:text-[#f15a24] transition-colors"
                 >
-                  {category.name}
+                  {category.display_name || (category.parent_name ? `${category.parent_name} › ${category.name}` : category.name)}
                 </Link>
               ))}
             </div>
+          </div>
+        )}
+        {activeCategory?.slug && (
+          <div className="border-b border-gray-100 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 bg-orange-50/40 text-xs">
+            <Link
+              href={`/shop?q=${encodeURIComponent(trimmed)}&category=${encodeURIComponent(activeCategory.slug)}`}
+              onClick={() => { setSuggestionsOpen(false); setSearchOpen(false); }}
+              className="font-semibold text-[#c83e0b] hover:underline"
+            >
+              Search “{trimmed}” in {activeCategory.name} →
+            </Link>
           </div>
         )}
 
@@ -835,7 +854,7 @@ export default function StorefrontLayout({ children, title, description, activeC
               </button>
             </div>
             
-            <nav className="flex-1 overflow-y-auto py-2">
+            <nav className="flex-1 overflow-y-auto py-2 pb-6">
               <div className="px-4 py-2 text-xs font-bold text-gray-400 uppercase tracking-wider">Main Menu</div>
               <Link href="/" prefetch="hover" cacheFor="30s" onClick={() => setMenuOpen(false)} className="flex items-center px-6 py-3 text-sm font-medium text-gray-700 hover:text-[#c83e0b] hover:bg-orange-50 transition-colors">Home</Link>
               <Link href="/shop" prefetch="hover" cacheFor="30s" onClick={() => setMenuOpen(false)} className="flex items-center px-6 py-3 text-sm font-medium text-gray-700 hover:text-[#c83e0b] hover:bg-orange-50 transition-colors">Shop</Link>
@@ -853,6 +872,17 @@ export default function StorefrontLayout({ children, title, description, activeC
                   <div className="px-4 py-4 mt-2 text-xs font-bold text-gray-400 uppercase tracking-wider border-t border-gray-100">Categories</div>
                   <MobileCategoryLinks categories={categoryList} activeId={activeCategoryId} />
                 </>
+              )}
+              {hasFlashSale && (
+                <Link
+                  href="/shop?flash=1"
+                  prefetch="hover"
+                  cacheFor="30s"
+                  onClick={() => setMenuOpen(false)}
+                  className={`flex items-center gap-2 px-6 py-3 text-sm font-semibold transition-colors ${isFlashContext ? 'bg-orange-50 text-[#c83e0b]' : 'text-[#c83e0b] hover:bg-orange-50'}`}
+                >
+                  ⚡ Offer Zone
+                </Link>
               )}
 
               <div className="px-4 py-4 mt-2 text-xs font-bold text-gray-400 uppercase tracking-wider border-t border-gray-100">Support</div>
@@ -908,9 +938,12 @@ export default function StorefrontLayout({ children, title, description, activeC
               <div>
                 <h4>Categories</h4>
                 <ul>
-                  {categoryList.slice(0, 4).map(cat => (
+                  {categoryList.map(cat => (
                     <li key={cat.id}><Link href={`/category/${cat.slug}`} prefetch="hover" cacheFor="30s">{cat.name}</Link></li>
                   ))}
+                  {hasFlashSale && (
+                    <li><Link href="/shop?flash=1" prefetch="hover" cacheFor="30s">⚡ Offer Zone</Link></li>
+                  )}
                   <li><Link href="/shop" prefetch="hover" cacheFor="30s">All Products</Link></li>
                 </ul>
               </div>
@@ -1050,15 +1083,31 @@ export default function StorefrontLayout({ children, title, description, activeC
         </div>}
 
         <div className="template-2-footer-main">
-          <div className="template-2-footer-shell template-2-footer-columns">
-            <div className="template-2-footer-about">
-              <Link href="/" prefetch="hover" cacheFor="30s" className="template-2-footer-logo">
-                {app?.logo_url ? <img src={app.logo_url} alt={siteName} width="320" height="320" loading="lazy" decoding="async" /> : <span>{siteName}</span>}
-              </Link>
-              <p>{app?.settings?.footer_text || app?.footer_text || 'Your one-stop marketplace for quality products at great prices. We deliver the best items directly to your doorstep with care.'}</p>
-            </div>
-            <div>
-              <h4>{templateTwoFooter.shop.title}</h4>
+          {(() => {
+            const showFooterCategories = templateTwoFooter.show_categories !== false && (categoryList.length > 0 || (templateTwoFooter.include_offer_zone !== false && hasFlashSale));
+            return (
+              <div className={`template-2-footer-shell template-2-footer-columns ${showFooterCategories ? 'template-2-footer-columns--five' : ''}`}>
+                <div className="template-2-footer-about">
+                  <Link href="/" prefetch="hover" cacheFor="30s" className="template-2-footer-logo">
+                    {app?.logo_url ? <img src={app.logo_url} alt={siteName} width="320" height="320" loading="lazy" decoding="async" /> : <span>{siteName}</span>}
+                  </Link>
+                  <p>{app?.settings?.footer_text || app?.footer_text || 'Your one-stop marketplace for quality products at great prices. We deliver the best items directly to your doorstep with care.'}</p>
+                </div>
+                {showFooterCategories && (
+                  <div className="template-2-footer-categories">
+                    <h4>{templateTwoFooter.categories_title || 'Categories'}</h4>
+                    <ul className={`template-2-footer-category-list ${categoryList.length > 10 ? 'is-dense' : ''}`}>
+                      {categoryList.map(cat => (
+                        <li key={cat.id}><Link href={`/category/${cat.slug}`} prefetch="hover" cacheFor="30s">{cat.name}</Link></li>
+                      ))}
+                      {templateTwoFooter.include_offer_zone !== false && hasFlashSale && (
+                        <li><Link href="/shop?flash=1" prefetch="hover" cacheFor="30s" className="font-semibold text-[#c83e0b]">⚡ Offer Zone</Link></li>
+                      )}
+                    </ul>
+                  </div>
+                )}
+                <div>
+                  <h4>{templateTwoFooter.shop.title}</h4>
               <ul>
                 {templateTwoFooter.shop.links.filter(link => link.label && link.url).map((link, index) => <li key={`${link.url}-${index}`}><NavLink href={link.url}>{link.label}</NavLink></li>)}
               </ul>
@@ -1079,7 +1128,9 @@ export default function StorefrontLayout({ children, title, description, activeC
               {footerEmail && <p><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="3" y="5" width="18" height="14" rx="2" /><path strokeLinecap="round" strokeLinejoin="round" d="m4 7 8 6 8-6" /></svg><a href={`mailto:${footerEmail}`}>{footerEmail}</a></p>}
               {!footerAddress && !footerPhone && !footerEmail && <p className="template-2-footer-contact-empty"><Link href="/contact" prefetch="hover" cacheFor="30s">{templateTwoFooter.contact_empty_text}</Link></p>}
             </div>
-          </div>
+              </div>
+            );
+          })()}
         </div>
 
         <div className="template-2-footer-bottom">

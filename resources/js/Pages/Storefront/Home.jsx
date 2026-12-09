@@ -1245,10 +1245,10 @@ export default function HomePage({
             onBlurCapture={() => setIsCategoryCarouselPaused(false)}
           >
             {/* Scrollable Container */}
-            <div ref={catSliderRef} className="template-two-category-track flex overflow-x-auto snap-x snap-mandatory gap-4 sm:gap-6 pb-4 no-scrollbar scroll-smooth">
+            <div ref={catSliderRef} className="template-two-category-track flex overflow-x-auto snap-x snap-mandatory gap-3.5 sm:gap-4 pb-4 no-scrollbar scroll-smooth">
               {featuredCategories.map((cat) => (
-                <Link key={cat.id} href={`/category/${cat.slug}`} className="template-two-category-item group/item flex flex-col items-center shrink-0 w-24 sm:w-32 snap-start" style={{ textAlign: templateTwoCategoryTextAlign }}>
-                  <div className="relative w-24 h-24 sm:w-32 sm:h-32 rounded-[24px] bg-gradient-to-br from-[#fff7ed] via-white to-slate-50 text-[#f2541c] shadow-sm border border-slate-200/80 overflow-hidden group-hover/item:shadow-lg group-hover/item:border-[#f2541c]/35 transition-all duration-300 group-hover/item:-translate-y-1 flex items-center justify-center p-3">
+                <Link key={cat.id} href={`/category/${cat.slug}`} className="template-two-category-item group/item flex flex-col items-center shrink-0 w-24 sm:w-28 snap-start" style={{ textAlign: templateTwoCategoryTextAlign }}>
+                  <div className="relative w-24 h-24 sm:w-28 sm:h-28 rounded-[24px] bg-gradient-to-br from-[#fff7ed] via-white to-slate-50 text-[#f2541c] shadow-sm border border-slate-200/80 overflow-hidden group-hover/item:shadow-lg group-hover/item:border-[#f2541c]/35 transition-all duration-300 group-hover/item:-translate-y-1 flex items-center justify-center p-3">
                     {cat.image ? (
                       <img src={cat.urls?.[320] || `/media/category/${cat.id}/320`} alt={cat.name} width="160" height="160" loading="lazy" decoding="async" className="w-full h-full object-contain" />
                     ) : (
@@ -1273,7 +1273,7 @@ export default function HomePage({
             <button 
               type="button"
               onClick={() => moveCategorySlide(-1)}
-              className="template-two-category-arrow template-two-category-prev hidden md:flex"
+              className="template-two-category-arrow template-two-category-prev flex"
               aria-label="Previous"
             >
               <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7"/></svg>
@@ -1281,7 +1281,7 @@ export default function HomePage({
             <button 
               type="button"
               onClick={() => moveCategorySlide(1)}
-              className="template-two-category-arrow template-two-category-next hidden md:flex"
+              className="template-two-category-arrow template-two-category-next flex"
               aria-label="Next"
             >
               <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7"/></svg>

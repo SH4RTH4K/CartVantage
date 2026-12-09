@@ -21,7 +21,7 @@ class BulkProductRequest extends FormRequest
         return [
             'ids' => ['required', 'array', 'min:1', 'max:100'],
             'ids.*' => ['required', 'integer', 'distinct', 'exists:products,id'],
-            'bulk_action' => ['required', 'string', 'in:activate,deactivate,delete,move_category,enable_sourcing,disable_sourcing,feature,unfeature,free_shipping_on,free_shipping_off'],
+            'bulk_action' => ['required', 'string', 'in:activate,deactivate,delete,move_category,enable_sourcing,disable_sourcing,feature,unfeature,free_shipping_on,free_shipping_off,audit_images,mirror_images'],
             'category_id' => ['required_if:bulk_action,move_category', 'nullable', 'integer', 'exists:categories,id'],
         ];
     }

@@ -1,7 +1,7 @@
 import AdminLayout from '@/Layouts/AdminLayout';
 import { Head, useForm, router } from '@inertiajs/react';
 import { useState } from 'react';
-import { fileToBase64 } from '@/lib/utils';
+import { fileToBase64, imageUrl } from '@/lib/utils';
 import RichTextEditor from '@/Components/Admin/RichTextEditor';
 import CategoryPicker from '@/Components/Admin/CategoryPicker';
 import ProductPricingFields, { pricingConflicts, pricingValues } from '@/Components/Admin/ProductPricingFields';
@@ -240,7 +240,7 @@ export default function ProductForm({
     stock: v.stock || 0,
     image_path: v.image_path || '',
     image_file: null,
-    image_preview: v.image_path ? (v.image_path.startsWith('http') ? v.image_path : `/${v.image_path}`) : '',
+    image_preview: v.image_path ? imageUrl(v.image_path, v.value || product?.name || 'variant') : '',
   });
 
   const [colors, setColors] = useState(existingVariants.filter(v => v.type === 'Color').map(v => mapExistingVariant(v, true)));
@@ -975,7 +975,7 @@ export default function ProductForm({
                   <div className="flex flex-wrap gap-3 mb-4">
                     {product.images.map(img => (
                       <div key={img.id} className="relative group">
-                        <img src={img.path.startsWith('http') ? img.path : `/${img.path}`} alt="" className="h-20 w-20 rounded-xl object-cover border border-gray-100" />
+                        <img src={imageUrl(img.path, product?.name || 'product')} alt="" className="h-20 w-20 rounded-xl object-cover border border-gray-100" />
                         {img.is_primary && <span className="absolute top-1 left-1 bg-orange-500 text-white text-[9px] font-bold px-1.5 py-0.5 rounded">Primary</span>}
                         {canDelete && (
                           <button

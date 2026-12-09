@@ -1,7 +1,8 @@
 import StorefrontLayout from '@/Layouts/StorefrontLayout';
 import { Head, usePage, useForm, Link, router } from '@inertiajs/react';
 import { useState, useEffect } from 'react';
-import { money, imageUrl, readStoredJson, writeBrowserStorage } from '@/lib/utils';
+import { money, imageUrl } from '@/lib/utils';
+import { subscribeWishlist, toggleWishlistItem, resolveLiveWishlistItems, readStoredWishlist } from '@/lib/wishlist';
 
 const Icon = ({ path, className = 'w-5 h-5' }) => (
   <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
@@ -50,20 +51,18 @@ export default function AccountIndex({ user, orders }) {
   }, [url]);
 
   useEffect(() => {
-    const load = () => {
-      const saved = readStoredJson('localStorage', 'sharthak_wishlist', []);
+    const unsubscribe = subscribeWishlist((saved) => {
       setWishlist(Array.isArray(saved) ? saved : []);
-    };
-    load();
-    window.addEventListener('wishlist-updated', load);
-    return () => window.removeEventListener('wishlist-updated', load);
+    });
+    const initialItems = readStoredWishlist();
+    if (initialItems.length > 0) {
+      resolveLiveWishlistItems(initialItems);
+    }
+    return unsubscribe;
   }, []);
 
   const removeFromWishlist = (id) => {
-    const updated = wishlist.filter(p => p.id !== id);
-    writeBrowserStorage('localStorage', 'sharthak_wishlist', JSON.stringify(updated));
-    setWishlist(updated);
-    window.dispatchEvent(new Event('wishlist-updated'));
+    toggleWishlistItem({ id }, false, true);
   };
 
   const addAllToCart = async () => {

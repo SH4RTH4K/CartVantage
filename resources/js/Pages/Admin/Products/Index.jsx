@@ -16,6 +16,7 @@ const EMPTY_FILTERS = {
   type: '',
   flag: '',
   health: '',
+  image_status: '',
   min_price: '',
   max_price: '',
 };
@@ -131,7 +132,13 @@ function ProductBadges({ product }) {
   if (product.is_best_seller) badges.push(['Best Seller', 'bg-amber-50 text-amber-800']);
   if (product.is_new_arrival) badges.push(['New', 'bg-sky-50 text-sky-700']);
   if (product.is_free_shipping) badges.push(['Free Ship', 'bg-teal-50 text-teal-700']);
-  if (product.images_count === 0) badges.push(['No image', 'bg-red-50 text-red-600']);
+  if (product.images_count === 0) {
+    badges.push(['No image', 'bg-red-50 text-red-600']);
+  } else if (product.image_health?.status === 'broken') {
+    badges.push(['Broken image', 'bg-red-50 text-red-700']);
+  } else if (product.image_health?.status === 'external') {
+    badges.push(['External URL', 'bg-amber-50 text-amber-700']);
+  }
   if (product.has_seo === false) badges.push(['Missing SEO', 'bg-slate-100 text-slate-600']);
   if (!product.category?.name) badges.push(['Uncategorized', 'bg-slate-100 text-slate-600']);
 
@@ -144,6 +151,33 @@ function ProductBadges({ product }) {
           {label}
         </span>
       ))}
+    </div>
+  );
+}
+
+function ProductThumbnail({ product }) {
+  const [imgFailed, setImgFailed] = useState(false);
+  const flaggedBroken = product.images_count === 0 || product.image_health?.status === 'broken' || imgFailed;
+
+  return (
+    <div
+      className={`relative h-12 w-12 rounded-xl border shrink-0 overflow-hidden bg-white ${
+        flaggedBroken ? 'border-red-300 bg-red-50/40' : 'border-gray-100'
+      }`}
+      title={product.image_health?.error || undefined}
+    >
+      <img
+        src={product.image_url}
+        alt=""
+        onError={() => setImgFailed(true)}
+        className="h-full w-full object-contain"
+      />
+      {flaggedBroken && (
+        <span
+          aria-label="Image issue"
+          className="absolute right-0.5 top-0.5 h-2.5 w-2.5 rounded-full bg-red-600 ring-2 ring-white"
+        />
+      )}
     </div>
   );
 }
@@ -233,6 +267,10 @@ export default function ProductsIndex({
     bulkAction === 'delete'
       ? window.showConfirm(`Delete ${selectedRows.length} selected products permanently?`, save)
       : save();
+  };
+  const auditAllImages = () => {
+    if (!canEdit || busy) return;
+    router.post('/admin/products/audit-images', { verify_remote: true, repair: true }, options);
   };
 
   const inventoryParams = catalogParameters({
@@ -363,10 +401,21 @@ export default function ProductsIndex({
     ]],
     ['health', 'Catalog health', [
       ['', 'All catalog health'],
-      ['missing_image', 'Missing image'],
+      ['image_issues', 'All image issues'],
+      ['missing_image', 'Missing image (0 rows)'],
+      ['broken_image', 'Broken image'],
+      ['external_image', 'External image URLs'],
       ['missing_seo', 'Missing SEO'],
       ['uncategorized', 'Uncategorized'],
       ['zero_price', 'Zero customer price'],
+    ]],
+    ['image_status', 'Image filter', [
+      ['', 'All image states'],
+      ['image_issues', 'All image issues'],
+      ['broken_image', 'Broken / missing file'],
+      ['missing_image', 'No images in DB'],
+      ['external_unmirrored', 'Pending external URLs'],
+      ['healthy', 'Healthy images'],
     ]],
   ];
 
@@ -393,6 +442,7 @@ export default function ProductsIndex({
       case 'source': return `Source: ${val}`;
       case 'flag': return `Promo: ${String(val).replace(/_/g, ' ')}`;
       case 'health': return `Health: ${String(val).replace(/_/g, ' ')}`;
+      case 'image_status': return `Images: ${String(val).replace(/_/g, ' ')}`;
       case 'min_price': return `Min: ${money(val)}`;
       case 'max_price': return `Max: ${money(val)}`;
       default: return `${key}: ${val}`;
@@ -421,6 +471,16 @@ export default function ProductsIndex({
                   SEO audit
                 </a>
               )}
+              {canEdit && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={auditAllImages}
+                  className="rounded-xl bg-white border border-gray-200 px-4 py-2.5 text-sm font-semibold text-gray-700 hover:border-orange-300 hover:text-orange-700 disabled:opacity-50"
+                >
+                  Audit images
+                </button>
+              )}
               {canExport && (
                 <a href={exportHref} className="rounded-xl bg-white border border-gray-200 px-4 py-2.5 text-sm font-semibold text-gray-600 hover:border-gray-300">
                   Export CSV
@@ -434,13 +494,14 @@ export default function ProductsIndex({
             </div>
           </header>
 
-          <nav aria-label="Product visibility segments" className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3">
+          <nav aria-label="Product visibility segments" className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3">
             {[
-              ['status', '', 'All products', summary.all, initial.status === '' && !initial.stock && !initial.flag && !initial.health],
+              ['status', '', 'All products', summary.all, initial.status === '' && !initial.stock && !initial.flag && !initial.health && !initial.image_status],
               ['status', 'published', 'Published', summary.published, initial.status === 'published'],
               ['status', 'draft', 'Draft', summary.draft, initial.status === 'draft'],
               ['stock', 'out', 'Out of stock', summary.out_of_stock, initial.stock === 'out'],
               ['flag', 'on_sale', 'On sale', summary.on_sale, initial.flag === 'on_sale'],
+              ['health', 'image_issues', 'Image issues', summary.image_issues, initial.health === 'image_issues' || initial.image_status === 'image_issues'],
             ].map(([field, value, label, count, active]) => (
               <button
                 key={label}
@@ -680,6 +741,8 @@ export default function ProductsIndex({
                             <option value="unfeature">Remove from Featured</option>
                             <option value="free_shipping_on">Enable free shipping</option>
                             <option value="free_shipping_off">Disable free shipping</option>
+                            <option value="audit_images">Check image health</option>
+                            <option value="mirror_images">Mirror external images</option>
                           </>
                         )}
                         {canDelete && <option value="delete">Delete</option>}
@@ -751,11 +814,7 @@ export default function ProductsIndex({
                               className="mt-1 shrink-0"
                             />
                           )}
-                          <img
-                            src={product.image_url}
-                            alt=""
-                            className="h-12 w-12 rounded-xl border border-gray-100 object-contain shrink-0"
-                          />
+                          <ProductThumbnail product={product} />
                           {description(product)}
                         </div>
                         <div className="shrink-0">
@@ -803,11 +862,7 @@ export default function ProductsIndex({
                           )}
                           <td className="px-4 py-4 max-w-sm align-top">
                             <div className="flex gap-3">
-                              <img
-                                src={product.image_url}
-                                alt=""
-                                className="h-12 w-12 rounded-xl border border-gray-100 object-contain shrink-0"
-                              />
+                              <ProductThumbnail product={product} />
                               {description(product)}
                             </div>
                           </td>

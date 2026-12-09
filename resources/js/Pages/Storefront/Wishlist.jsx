@@ -1,29 +1,44 @@
 import StorefrontLayout from '@/Layouts/StorefrontLayout';
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, usePage } from '@inertiajs/react';
 import { useState, useEffect } from 'react';
 import ProductCard from '@/Components/Storefront/ProductCard';
-import { readStoredJson, removeBrowserStorage } from '@/lib/utils';
+import { subscribeWishlist, clearWishlistItems, resolveLiveWishlistItems, writeStoredWishlist, readStoredWishlist } from '@/lib/wishlist';
 
-export default function Wishlist() {
-  const [wishlist, setWishlist] = useState([]);
+export default function Wishlist({ serverWishlist = null }) {
+  const { auth } = usePage().props;
+  const [wishlist, setWishlist] = useState(() => readStoredWishlist());
   const [confirmClear, setConfirmClear] = useState(false);
-  
+
   useEffect(() => {
-    const loadWishlist = () => {
-      const saved = readStoredJson('localStorage', 'sharthak_wishlist', []);
-      setWishlist(Array.isArray(saved) ? saved : []);
-    };
-    loadWishlist();
-    
-    window.addEventListener('wishlist-updated', loadWishlist);
-    return () => window.removeEventListener('wishlist-updated', loadWishlist);
+    const unsubscribe = subscribeWishlist((items) => {
+      setWishlist(Array.isArray(items) ? items : []);
+    });
+
+    const localItems = readStoredWishlist();
+    const mergedMap = new Map();
+    if (Array.isArray(serverWishlist)) {
+      serverWishlist.forEach((item) => item?.id && mergedMap.set(Number(item.id), item));
+    }
+    localItems.forEach((item) => {
+      if (item?.id && !mergedMap.has(Number(item.id))) mergedMap.set(Number(item.id), item);
+    });
+    const combined = Array.from(mergedMap.values());
+    if (combined.length > 0) {
+      if (Array.isArray(serverWishlist) && serverWishlist.length > 0) {
+        writeStoredWishlist(combined);
+      }
+      resolveLiveWishlistItems(combined).then((fresh) => {
+        if (Array.isArray(fresh)) setWishlist(fresh);
+      });
+    }
+
+    return unsubscribe;
   }, []);
 
   const clearWishlist = () => {
-    removeBrowserStorage('localStorage', 'sharthak_wishlist');
+    clearWishlistItems(Boolean(auth?.user));
     setWishlist([]);
     setConfirmClear(false);
-    window.dispatchEvent(new Event('wishlist-updated'));
   };
 
   return (

@@ -27,7 +27,7 @@ class MediaController extends Controller
         $stockValue = $request->input('stock_value');
         $perPage = (int) $request->input('per_page', 24);
 
-        $filter = in_array($filter, ['all', 'primary'], true) ? $filter : 'all';
+        $filter = in_array($filter, ['all', 'primary', 'broken', 'external'], true) ? $filter : 'all';
         $category = is_numeric($category) ? (int) $category : null;
         $productStatus = match ($productStatus) {
             'active', 'published' => 'published',
@@ -45,6 +45,10 @@ class MediaController extends Controller
 
         if ($filter === 'primary') {
             $query->where('is_primary', true);
+        } elseif ($filter === 'broken') {
+            $query->broken();
+        } elseif ($filter === 'external') {
+            $query->external();
         }
 
         if ($productStatus === 'published') {
@@ -102,6 +106,8 @@ class MediaController extends Controller
                 'path'       => $img->path,
                 'alt'        => $img->alt,
                 'is_primary' => $img->is_primary,
+                'health_status' => $img->health_status ?? 'pending',
+                'health_error' => $img->health_error,
                 'created_at' => $img->created_at?->format('d M Y'),
                 'banner_usage' => $bannerUsageByPath->get($img->path, collect())->map(fn (Banner $banner) => [
                     'id'        => $banner->id,

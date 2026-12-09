@@ -80,7 +80,7 @@ class AdminPermissions
     private const OPERATIONS = [
         'DashboardController' => ['index' => 'dashboard.view', 'quickSearch' => ['orders.view', 'products.view', 'customers.view', 'coupons.view', 'messages.view']],
         'AnalyticsController' => ['index' => 'analytics.view', 'export' => 'analytics.execute'],
-        'ProductController' => ['export' => 'products.view'],
+        'ProductController' => ['export' => 'products.view', 'auditImages' => 'products.edit'],
         'InventoryController' => [
             'index' => 'inventory.view', 'adjust' => 'inventory.edit', 'updateStock' => 'inventory.edit',
             'resume' => 'inventory.execute', 'export' => 'inventory.execute',

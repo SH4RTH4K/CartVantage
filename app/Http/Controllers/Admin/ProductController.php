@@ -14,9 +14,11 @@ use App\Models\ProductImage;
 use App\Models\ProductVariant;
 use App\Models\SupplierAudit;
 use App\Services\CategoryHierarchyService;
+use App\Services\Dropshipping\SupplierImageMirrorService;
 use App\Services\InventoryStockService;
 use App\Services\MediaLifecycleService;
 use App\Services\ProductCatalogService;
+use App\Services\ProductImageHealthService;
 use App\Services\ProductPricingService;
 use App\Services\SitemapService;
 use App\Services\SkuConfigurationService;
@@ -42,16 +44,20 @@ class ProductController extends Controller
             SUM(CASE WHEN is_published = 0 THEN 1 ELSE 0 END) AS draft,
             SUM(CASE WHEN (stock_quantity + sourced_stock_quantity) = 0 THEN 1 ELSE 0 END) AS out_of_stock,
             SUM(CASE WHEN sale_price IS NOT NULL AND sale_price < regular_price THEN 1 ELSE 0 END) AS on_sale,
-            SUM(CASE WHEN COALESCE(TRIM(meta_title), '') = '' OR COALESCE(TRIM(meta_description), '') = '' THEN 1 ELSE 0 END) AS missing_seo"
+            SUM(CASE WHEN COALESCE(TRIM(meta_title), '') = '' OR COALESCE(TRIM(meta_description), '') = '' THEN 1 ELSE 0 END) AS missing_seo,
+            SUM(CASE WHEN NOT EXISTS (SELECT 1 FROM product_images WHERE product_images.product_id = products.id)
+                OR EXISTS (SELECT 1 FROM product_images WHERE product_images.product_id = products.id AND (product_images.health_status IN ('empty','missing_file','remote_error','unsupported') OR TRIM(COALESCE(product_images.path, '')) = ''))
+                THEN 1 ELSE 0 END) AS image_issues"
         )->first();
         $catalog->visibility($query, $filters['status']);
         $catalog->sort($query, $filters);
 
         $pricingService = app(ProductPricingService::class);
+        $healthService = app(ProductImageHealthService::class);
 
         return Inertia::render('Admin/Products/Index', [
             'products' => $query->with('category', 'images', 'supplier:id,name,supplier_code', 'supplierLinks.supplierProduct.supplier')->withCount(['variants', 'images'])
-                ->paginate($filters['per_page'])->appends($catalog->parameters($filters))->through(fn (Product $product) => $this->serializeIndexRow($product, $pricingService)),
+                ->paginate($filters['per_page'])->appends($catalog->parameters($filters))->through(fn (Product $product) => $this->serializeIndexRow($product, $pricingService, $healthService)),
             'categories' => app(CategoryHierarchyService::class)->options(),
             'suppliers' => DropshipSupplier::orderBy('name')->get(['id', 'name']),
             'filters' => $filters, 'q' => $filters['q'], 'category' => $filters['category'], 'status' => $filters['status'],
@@ -62,6 +68,7 @@ class ProductController extends Controller
                 'out_of_stock' => (int) $totals->out_of_stock,
                 'on_sale' => (int) $totals->on_sale,
                 'missing_seo' => (int) $totals->missing_seo,
+                'image_issues' => (int) $totals->image_issues,
             ],
             'canAdd' => $request->user()->hasPermission('products.add'),
             'canEdit' => $request->user()->hasPermission('products.edit'), 'canDelete' => $request->user()->hasPermission('products.delete'),
@@ -77,16 +84,18 @@ class ProductController extends Controller
         $query = $catalog->query($filters);
         $catalog->visibility($query, $filters['status']);
         $catalog->sort($query, $filters);
-        $query->with('category', 'supplier:id,name,supplier_code', 'supplierLinks.supplierProduct.supplier')->withCount(['variants', 'images']);
+        $query->with('category', 'images', 'supplier:id,name,supplier_code', 'supplierLinks.supplierProduct.supplier')->withCount(['variants', 'images']);
+        $healthService = app(ProductImageHealthService::class);
 
-        return response()->streamDownload(function () use ($query) {
+        return response()->streamDownload(function () use ($query, $healthService) {
             $output = fopen('php://output', 'w');
             fwrite($output, "\xEF\xBB\xBF");
-            fputcsv($output, ['ID', 'SKU', 'Name', 'Category', 'Brand', 'Type', 'Regular Price', 'Sale Price', 'Discount %', 'Stock', 'Sourced Stock', 'Available Stock', 'Sourcing Enabled', 'Visibility', 'Featured', 'Flash Sale', 'Free Shipping', 'Supplier', 'Source Type', 'Images Count', 'SEO Complete', 'Storefront URL', 'Updated (Dhaka)'], ',', '"', '');
+            fputcsv($output, ['ID', 'SKU', 'Name', 'Category', 'Brand', 'Type', 'Regular Price', 'Sale Price', 'Discount %', 'Stock', 'Sourced Stock', 'Available Stock', 'Sourcing Enabled', 'Visibility', 'Featured', 'Flash Sale', 'Free Shipping', 'Supplier', 'Source Type', 'Images Count', 'Image Health', 'Primary Image Path', 'External URLs Count', 'Image Health Error', 'SEO Complete', 'Storefront URL', 'Updated (Dhaka)'], ',', '"', '');
 
             foreach ($query->lazy(200) as $product) {
                 $supplier = $product->supplier?->name ?: $product->supplierLinks->first()?->supplierProduct?->supplier?->name;
                 $hasSeo = trim((string) $product->meta_title) !== '' && trim((string) $product->meta_description) !== '';
+                $imageHealth = $healthService->summarizeProduct($product);
                 $values = [
                     $product->id,
                     $product->sku,
@@ -108,6 +117,10 @@ class ProductController extends Controller
                     $supplier,
                     $product->source_type ?: ($product->supplierLinks->isNotEmpty() ? 'dropshipping' : 'manual'),
                     (int) $product->images_count,
+                    $imageHealth['status'],
+                    $imageHealth['primary_path'],
+                    $imageHealth['external_count'],
+                    $imageHealth['error'] ?? '',
                     $hasSeo ? 'Yes' : 'Missing',
                     url('/product/'.$product->url_key),
                     $product->updated_at?->setTimezone('Asia/Dhaka')->format('d M Y, h:i A'),
@@ -369,6 +382,28 @@ class ProductController extends Controller
             return back()->with('status', "{$count} product(s) moved to the selected category.");
         }
 
+        if (in_array($data['bulk_action'], ['audit_images', 'mirror_images'], true)) {
+            $health = app(ProductImageHealthService::class);
+            $mirror = app(SupplierImageMirrorService::class);
+            $attemptMirror = $data['bulk_action'] === 'mirror_images';
+            $counts = ['ok' => 0, 'broken' => 0];
+
+            ProductImage::query()->whereIn('product_id', $ids)->orderBy('id')->chunkById(100, function ($batch) use ($health, $mirror, $attemptMirror, &$counts): void {
+                foreach ($batch as $image) {
+                    $status = $health->evaluateAndRepair($image, verifyRemote: true, attemptMirror: $attemptMirror, mirror: $mirror);
+                    if ($status === ProductImageHealthService::STATUS_OK) {
+                        $counts['ok']++;
+                    } else {
+                        $counts['broken']++;
+                    }
+                }
+            });
+
+            app(StorefrontPageCache::class)->invalidate();
+
+            return back()->with('status', ($attemptMirror ? 'Mirrored/checked' : 'Audited')." images for {$count} product(s): {$counts['ok']} ok, {$counts['broken']} with issues.");
+        }
+
         abort_unless($data['bulk_action'] === 'delete', 422);
         $paths = ProductImage::query()->whereIn('product_id', $ids)->pluck('path')
             ->merge(ProductVariant::query()->whereIn('product_id', $ids)->pluck('image_path'))
@@ -399,11 +434,41 @@ class ProductController extends Controller
         return back()->with('status', 'Image removed.');
     }
 
+    public function auditImages(Request $request, ProductImageHealthService $health, SupplierImageMirrorService $mirror): RedirectResponse
+    {
+        $attemptMirror = $request->boolean('repair');
+        $verifyRemote = $request->boolean('verify_remote', true);
+        $checked = 0;
+        $ok = 0;
+        $broken = 0;
+
+        ProductImage::query()
+            ->orderBy('id')
+            ->limit(250)
+            ->chunkById(100, function ($batch) use ($health, $mirror, $verifyRemote, $attemptMirror, &$checked, &$ok, &$broken): void {
+                foreach ($batch as $image) {
+                    $status = $health->evaluateAndRepair($image, verifyRemote: $verifyRemote, attemptMirror: $attemptMirror, mirror: $mirror);
+                    $checked++;
+                    if ($status === ProductImageHealthService::STATUS_OK) {
+                        $ok++;
+                    } elseif (in_array($status, ProductImageHealthService::BROKEN_STATUSES, true)) {
+                        $broken++;
+                    }
+                }
+            });
+
+        $missingCount = Product::query()->doesntHave('images')->count();
+        app(StorefrontPageCache::class)->invalidate();
+
+        return back()->with('status', "Audited {$checked} image record(s): {$ok} ok, {$broken} broken/missing file, {$missingCount} product(s) without images.");
+    }
+
     /* ------------------------------------------------------------------ */
     /** Serialize a product row for the admin catalog list. */
-    private function serializeIndexRow(Product $product, ProductPricingService $pricingService): array
+    private function serializeIndexRow(Product $product, ProductPricingService $pricingService, ?ProductImageHealthService $healthService = null): array
     {
         $isDropship = $product->source_type === 'dropshipping' || $product->supplierLinks->contains('product_created_by_integration', true);
+        $imageHealth = ($healthService ?? app(ProductImageHealthService::class))->summarizeProduct($product);
 
         return [
             'id' => $product->id, 'name' => $product->name, 'sku' => $product->sku, 'brand' => $product->brand,
@@ -418,6 +483,7 @@ class ProductController extends Controller
             'has_variants' => $product->variants_count > 0,
             'variants_count' => (int) $product->variants_count,
             'images_count' => (int) $product->images_count,
+            'image_health' => $imageHealth,
             'has_seo' => trim((string) $product->meta_title) !== '' && trim((string) $product->meta_description) !== '',
             'image_url' => $product->imageUrl(),
             'category' => $product->category ? ['name' => $product->category->name] : null,
@@ -619,10 +685,22 @@ class ProductController extends Controller
 
     private function syncVariants(Product $product, Request $request): void
     {
+        $previousImagePaths = $product->variants()
+            ->whereNotNull('image_path')
+            ->where('image_path', '!=', '')
+            ->pluck('image_path')
+            ->unique()
+            ->values()
+            ->all();
+
         // Always replace from the structured variant editor (empty = clear all options).
         $product->variants()->delete();
 
         if ($request->input('product_type') === 'simple') {
+            if ($previousImagePaths !== []) {
+                app(MediaLifecycleService::class)->releaseMany($previousImagePaths);
+            }
+
             return;
         }
 
@@ -643,6 +721,18 @@ class ProductController extends Controller
             foreach (collect($group['options'] ?? []) as $optIndex => $opt) {
                 $this->storeVariantRow($product, $groupName, (array) $opt, "custom_{$gIndex}_{$optIndex}", $pos);
             }
+        }
+
+        $currentImagePaths = $product->variants()
+            ->whereNotNull('image_path')
+            ->where('image_path', '!=', '')
+            ->pluck('image_path')
+            ->unique()
+            ->values()
+            ->all();
+        $removedPaths = array_values(array_diff($previousImagePaths, $currentImagePaths));
+        if ($removedPaths !== []) {
+            app(MediaLifecycleService::class)->releaseMany($removedPaths);
         }
     }
 

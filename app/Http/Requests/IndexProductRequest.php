@@ -34,6 +34,7 @@ class IndexProductRequest extends FormRequest
             'sourcing' => ['nullable', 'string', 'in:enabled,disabled'],
             'flag' => ['nullable', 'string'],
             'health' => ['nullable', 'string'],
+            'image_status' => ['nullable', 'string', 'in:image_issues,missing_image,broken_image,external_unmirrored,healthy'],
             'min_price' => ['nullable', 'numeric', 'min:0', 'max:99999999'],
             'max_price' => ['nullable', 'numeric', 'min:0', 'max:99999999'],
         ];

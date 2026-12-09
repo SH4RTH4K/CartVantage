@@ -11,8 +11,12 @@ const positionOptions = [
 
 /* ─── Image card ─────────────────────────────────────────────────── */
 function ImageCard({ image, selectedOrder, onSelect, onDelete, onMoveEarlier, onMoveLater }) {
+  const [imgBroken, setImgBroken] = useState(false);
   const src = imageUrl(image.path, image.alt || image.product?.name);
   const selected = selectedOrder > 0;
+  const serverBroken = ['empty', 'missing_file', 'remote_error', 'unsupported'].includes(image.health_status);
+  const isBroken = imgBroken || serverBroken;
+  const isExternal = /^https?:\/\//i.test(String(image.path || ''));
   const bannerUsage = image.banner_usage || [];
   const heroUsage = bannerUsage.filter(usage => usage.placement === 'hero');
   const heroSideUsage = bannerUsage.filter(usage => usage.placement === 'hero_side');
@@ -31,9 +35,16 @@ function ImageCard({ image, selectedOrder, onSelect, onDelete, onMoveEarlier, on
       }`}
       onClick={() => onSelect(image)}
     >
-      <div className="aspect-square bg-gray-50">
-        <img src={src} alt={image.alt || 'Product image'}
-          className="w-full h-full object-cover" loading="lazy" />
+      <div className="aspect-square bg-gray-50 relative flex items-center justify-center">
+        {!imgBroken ? (
+          <img src={src} alt={image.alt || 'Product image'}
+            onError={() => setImgBroken(true)}
+            className="w-full h-full object-cover" loading="lazy" />
+        ) : (
+          <div className="text-center px-2 text-xs font-semibold text-red-600">
+            Broken / Missing
+          </div>
+        )}
       </div>
 
       {/* Overlay */}
@@ -48,6 +59,12 @@ function ImageCard({ image, selectedOrder, onSelect, onDelete, onMoveEarlier, on
 
       {/* Image and storefront usage badges */}
       <div className="absolute top-2 left-2 flex max-w-[calc(100%-3rem)] flex-col items-start gap-1">
+        {isBroken && (
+          <span title={image.health_error || 'Image missing or failed'} className="rounded-md bg-red-600 px-1.5 py-0.5 text-[9px] font-bold text-white shadow-sm">BROKEN</span>
+        )}
+        {!isBroken && isExternal && (
+          <span className="rounded-md bg-amber-600 px-1.5 py-0.5 text-[9px] font-bold text-white shadow-sm">EXTERNAL URL</span>
+        )}
         {image.is_primary && (
           <span className="rounded-md bg-orange-500 px-1.5 py-0.5 text-[9px] font-bold text-white shadow-sm">PRIMARY</span>
         )}
@@ -360,6 +377,8 @@ export default function MediaIndex({
                 <select value={activeFilter} onChange={e => setActiveFilter(e.target.value)} className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-700 outline-none">
                   <option value="all">All images</option>
                   <option value="primary">Primary only</option>
+                  <option value="broken">Broken / Missing</option>
+                  <option value="external">External URLs</option>
                 </select>
               </label>
               <label className="min-w-[175px]">

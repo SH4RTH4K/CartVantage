@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Http\Requests\IndexProductRequest;
 use App\Models\Category;
 use App\Models\Product;
+use App\Models\ProductImage;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
@@ -32,7 +33,8 @@ class ProductCatalogService
             'source' => in_array($data['source'] ?? '', ['manual', 'dropshipping', 'other'], true) ? $data['source'] : '',
             'sourcing' => $data['sourcing'] ?? '',
             'flag' => in_array($data['flag'] ?? '', ['on_sale', 'flash_sale', 'featured', 'new_arrival', 'best_seller', 'free_shipping'], true) ? $data['flag'] : '',
-            'health' => in_array($data['health'] ?? '', ['missing_image', 'missing_seo', 'uncategorized', 'zero_price'], true) ? $data['health'] : '',
+            'health' => in_array($data['health'] ?? '', ['missing_image', 'broken_image', 'image_issues', 'external_image', 'missing_seo', 'uncategorized', 'zero_price'], true) ? $data['health'] : '',
+            'image_status' => in_array($data['image_status'] ?? '', ['image_issues', 'missing_image', 'broken_image', 'external_unmirrored', 'healthy'], true) ? $data['image_status'] : '',
             'min_price' => $minPrice,
             'max_price' => $maxPrice,
             'sort' => in_array($data['sort'] ?? '', ['relevance', 'newest', 'oldest', 'updated', 'name', 'price_asc', 'price_desc', 'discount_desc', 'stock_asc', 'stock_desc'], true) ? $data['sort'] : ($term !== '' ? 'relevance' : 'newest'),
@@ -59,7 +61,9 @@ class ProductCatalogService
         if ($filters['type'] === 'simple') {
             $query->doesntHave('variants');
         }
-        if ($filters['source'] !== '') {
+        if ($filters['source'] === 'dropshipping') {
+            $query->where(fn (Builder $src) => $src->where('source_type', 'dropshipping')->orWhereHas('supplierLinks'));
+        } elseif ($filters['source'] !== '') {
             $query->where('source_type', $filters['source']);
         }
         if (($filters['sourcing'] ?? '') !== '') {
@@ -76,6 +80,9 @@ class ProductCatalogService
         };
         match ($filters['health'] ?? '') {
             'missing_image' => $query->doesntHave('images'),
+            'broken_image' => $this->applyImageStatus($query, 'broken_image'),
+            'image_issues' => $this->applyImageStatus($query, 'image_issues'),
+            'external_image' => $query->whereHas('images', fn (Builder $img) => $img->external()),
             'missing_seo' => $query->where(fn (Builder $seo) => $seo
                 ->whereNull('meta_title')->orWhere('meta_title', '')
                 ->orWhereNull('meta_description')->orWhere('meta_description', '')),
@@ -83,6 +90,9 @@ class ProductCatalogService
             'zero_price' => $query->whereRaw('COALESCE(sale_price, regular_price) <= 0'),
             default => null,
         };
+        if (($filters['image_status'] ?? '') !== '') {
+            $this->applyImageStatus($query, $filters['image_status']);
+        }
         if (($filters['min_price'] ?? '') !== '') {
             $query->whereRaw('(COALESCE(sale_price, regular_price) + 0.0) >= (? + 0.0)', [(float) $filters['min_price']]);
         }
@@ -173,6 +183,18 @@ class ProductCatalogService
         $query->where(fn (Builder $categoryQuery) => $categoryQuery
             ->whereNull('category_id')
             ->orWhereNotIn('category_id', $excludedIds));
+    }
+
+    public function applyImageStatus(Builder $query, string $imageStatus): void
+    {
+        match ($imageStatus) {
+            'missing_image' => $query->doesntHave('images'),
+            'broken_image' => $query->whereHas('images', fn (Builder $img) => $img->broken()),
+            'image_issues' => $query->where(fn (Builder $p) => $p->doesntHave('images')->orWhereHas('images', fn (Builder $img) => $img->broken())),
+            'external_unmirrored' => $query->whereHas('images', fn (Builder $img) => $img->external()->where(fn (Builder $s) => $s->where('health_status', '!=', ProductImageHealthService::STATUS_OK)->orWhereNull('health_status'))),
+            'healthy' => $query->whereHas('images')->whereDoesntHave('images', fn (Builder $img) => $img->broken()),
+            default => null,
+        };
     }
 
     private function applyWordSearch(Builder $query, string $word): void

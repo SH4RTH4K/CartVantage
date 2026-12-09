@@ -61,6 +61,7 @@ use App\Http\Controllers\ShoppingGuideController;
 use App\Http\Controllers\SitemapController;
 use App\Http\Controllers\StorefrontImageController;
 use App\Http\Controllers\TrackOrderController;
+use App\Http\Controllers\WishlistController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
@@ -119,9 +120,8 @@ Route::post('/track', [TrackOrderController::class, 'find'])->middleware('thrott
 Route::post('/checkout/ping', [AbandonedCheckoutController::class, 'ping'])->middleware('throttle:120,1');
 
 // Wishlist
-Route::get('/wishlist', function () {
-    return Inertia::render('Storefront/Wishlist');
-})->name('wishlist');
+Route::get('/wishlist', [WishlistController::class, 'index'])->name('wishlist');
+Route::get('/api/wishlist/resolve', [WishlistController::class, 'resolve'])->middleware('throttle:60,1')->name('wishlist.resolve');
 
 // Legal & pages
 Route::get('/terms', [PageController::class, 'terms'])->name('terms');
@@ -179,6 +179,9 @@ Route::middleware('auth')->group(function () {
     Route::post('/account/orders/{order}/cancel', [AccountController::class, 'cancelOrder'])->name('account.orders.cancel');
     Route::put('/account/profile', [AccountController::class, 'updateProfile'])->name('account.profile');
     Route::put('/account/password', [AccountController::class, 'updatePassword'])->name('account.password');
+    Route::post('/wishlist/toggle', [WishlistController::class, 'toggle'])->name('wishlist.toggle');
+    Route::post('/wishlist/sync', [WishlistController::class, 'sync'])->name('wishlist.sync');
+    Route::delete('/wishlist/clear', [WishlistController::class, 'clear'])->name('wishlist.clear');
 });
 
 /*
@@ -333,6 +336,7 @@ Route::prefix('admin')->name('admin.')->group(function () {
         // Catalog — explicit {model:id} binding so admin uses numeric id, not slug
         Route::delete('products/{product:id}/images/{image}', [AdminProductController::class, 'destroyImage'])->middleware('permission:products.delete')->name('products.images.destroy');
         Route::patch('products/{product:id}/toggle', [AdminProductController::class, 'toggle'])->middleware('permission:products.edit')->name('products.toggle');
+        Route::post('products/audit-images', [AdminProductController::class, 'auditImages'])->middleware('permission:products.edit')->name('products.audit-images');
         Route::post('products/bulk', [AdminProductController::class, 'bulk'])->name('products.bulk');
         Route::get('products/export', [AdminProductController::class, 'export'])->middleware('permission:products.view')->name('products.export');
         Route::get('products', [AdminProductController::class, 'index'])->middleware('permission:products.view')->name('products.index');

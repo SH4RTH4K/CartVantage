@@ -425,22 +425,22 @@ class ShopFilterAvailabilityTest extends TestCase
             'is_published' => true,
         ]);
 
-        $tee = Product::create([
+        $panjabi = Product::create([
             'category_id' => $apparel->id,
-            'name' => 'Heavyweight Cotton Tshirt',
-            'slug' => 'heavyweight-cotton-tshirt',
-            'sku' => 'TS-101',
+            'name' => 'Heavyweight Cotton Panjabi',
+            'slug' => 'heavyweight-cotton-panjabi',
+            'sku' => 'PNJ-101',
             'regular_price' => 550,
             'sale_price' => 450,
             'stock_quantity' => 8,
             'is_published' => true,
         ]);
 
-        $outOfStockTee = Product::create([
+        $outOfStockPunjabi = Product::create([
             'category_id' => $apparel->id,
-            'name' => 'Sold Out Basic T-Shirt',
-            'slug' => 'sold-out-basic-tshirt',
-            'sku' => 'TS-000',
+            'name' => 'Sold Out Basic Punjabi',
+            'slug' => 'sold-out-basic-punjabi',
+            'sku' => 'PNJ-000',
             'regular_price' => 300,
             'sale_price' => null,
             'stock_quantity' => 0,
@@ -455,19 +455,19 @@ class ShopFilterAvailabilityTest extends TestCase
                 ->has('products.data', 1)
                 ->where('products.data.0.id', $sweatshirt->id));
 
-        // Symmetric "t-shirt" matches "Tshirt"
-        $this->get('/shop?q=t-shirt')
+        // Symmetric "panjabi" matches "Punjabi"
+        $this->get('/shop?q=panjabi')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->has('products.data', 2)
-                ->where('products.data.0.id', $tee->id));
+                ->where('products.data.0.id', $panjabi->id));
 
         // price_low sort treats sale_price=0 on Sweatshirt as regular_price (1200), not ৳0
         $this->get('/shop?sort=price_low')
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
-                ->where('products.data.0.id', $outOfStockTee->id)
-                ->where('products.data.1.id', $tee->id)
+                ->where('products.data.0.id', $outOfStockPunjabi->id)
+                ->where('products.data.1.id', $panjabi->id)
                 ->where('products.data.2.id', $sweatshirt->id));
 
         // Description / spec / parent category matching + min_price/max_price aliases
@@ -478,19 +478,19 @@ class ShopFilterAvailabilityTest extends TestCase
                 ->where('products.data.0.id', $sweatshirt->id));
 
         // Suggestions return sku, rank in-stock before out-of-stock, and obey shop_hide_out_of_stock
-        $suggest = $this->getJson('/search/suggestions?q=t-shirt')
+        $suggest = $this->getJson('/search/suggestions?q=punjabi')
             ->assertOk()
             ->json();
-        $this->assertSame('TS-101', $suggest['products'][0]['sku']);
+        $this->assertSame('PNJ-101', $suggest['products'][0]['sku']);
         $this->assertTrue($suggest['products'][0]['in_stock']);
         $this->assertCount(2, $suggest['products']);
 
         Setting::put('shop_hide_out_of_stock', '1');
-        \App\Services\StorefrontPageCache::invalidate();
-        $filteredSuggest = $this->getJson('/search/suggestions?q=t-shirt')
+        app(\App\Services\StorefrontPageCache::class)->invalidate();
+        $filteredSuggest = $this->getJson('/search/suggestions?q=punjabi')
             ->assertOk()
             ->json();
         $this->assertCount(1, $filteredSuggest['products']);
-        $this->assertSame($tee->id, $filteredSuggest['products'][0]['id']);
+        $this->assertSame($panjabi->id, $filteredSuggest['products'][0]['id']);
     }
 }

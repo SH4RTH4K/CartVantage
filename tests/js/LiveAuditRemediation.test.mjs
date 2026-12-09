@@ -364,7 +364,7 @@ test('IMG-01..08: Product Template 1 renders real images without displayedImageU
         regular_price: 990,
         sale_price: 891,
         stock_quantity: 30,
-        specifications: { Fabric: 'Cotton' },
+        specifications: [{ label: 'Fabric', value: 'Cotton' }],
         images: [
           { id: 1381, path: 'uploads/products/punjabi-1.webp', is_primary: true },
           { id: 1382, path: 'uploads/products/punjabi-2.webp', is_primary: false },
@@ -411,14 +411,14 @@ test('IMG-01..08: Product Template 1 renders real images without displayedImageU
   await act(async () => openLightboxBtn.props.onClick({ stopPropagation: () => {} }));
   const dialog = zoomView.root.findByProps({ role: 'dialog' });
   assert.ok(dialog);
-  assert.match(collectText(dialog), /1 \/ 2/);
+  assert.match(collectText(dialog), /1\s*\/\s*2/);
   const lightboxImgs = dialog.findAllByType('img').map(i => i.props.src);
   assert.ok(lightboxImgs.includes('/media/product/1381/1280'));
 
   // Click Next switches to 2 / 2
   const nextBtn = dialog.findByProps({ 'aria-label': 'Next product image' });
   await act(async () => nextBtn.props.onClick());
-  assert.match(collectText(zoomView.root.findByProps({ role: 'dialog' })), /2 \/ 2/);
+  assert.match(collectText(zoomView.root.findByProps({ role: 'dialog' })), /2\s*\/\s*2/);
 
   // Brand & SKU deep links present
   const links = zoomView.root.findAllByType('a').map(a => a.props.href);

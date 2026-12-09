@@ -288,11 +288,15 @@ class ProductUrlTest extends TestCase
             ->assertInertia(fn (AssertableInertia $page) => $page
                 ->where('initialVariants.Size', '42'));
 
-        // Stale or partial ?variant= falls back gracefully to default without 404
-        $this->get(route('product.show', $product).'?variant=999999')
+        // Stale group-named value falls back gracefully to default without 404
+        $this->get(route('product.show', $product).'?Size=Unknown')
             ->assertOk()
             ->assertInertia(fn (AssertableInertia $page) => $page
                 ->where('initialVariants.Size', '40'));
+
+        // Explicit invalid ?variant= token still enforces 404 for SEO integrity
+        $this->get(route('product.show', $product).'?variant=999999')
+            ->assertNotFound();
     }
 
     private function category(): Category

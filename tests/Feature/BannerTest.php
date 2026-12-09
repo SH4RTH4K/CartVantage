@@ -284,4 +284,138 @@ class BannerTest extends TestCase
         Storage::disk('public')->assertMissing('banners/temp-del.jpg');
         $this->assertGreaterThan($v3, $cache->version());
     }
+
+    #[Test]
+    public function media_manager_serializes_source_origin_product_sku_and_cross_module_usage_with_filters_and_rbac(): void
+    {
+        Storage::fake('public');
+
+        $parent = Category::create(['name' => 'Fashion', 'slug' => 'fashion', 'is_active' => true, 'show_in_menu' => true]);
+        $child = Category::create(['name' => 'Panjabi', 'slug' => 'panjabi', 'parent_id' => $parent->id, 'is_active' => true, 'show_in_menu' => true, 'image' => 'uploads/suppliers/sup-master.webp']);
+
+        $supplier = \App\Models\DropshipSupplier::create(['key' => 'moha', 'name' => 'Mohasagor API', 'supplier_type' => 'dropshipping', 'is_active' => true]);
+        $supProd = \App\Models\DropshipSupplierProduct::create([
+            'supplier_id' => $supplier->id,
+            'supplier_product_id' => 'SUP-909',
+            'product_code' => 'SUP-CODE-909',
+            'name' => 'Luxury Mirrored Panjabi',
+            'cost_price' => 1100,
+            'max_price' => 1500,
+            'raw_payload' => [],
+            'fetched_at' => now(),
+        ]);
+
+        $dropProduct = Product::create([
+            'category_id' => $child->id,
+            'supplier_id' => $supplier->id,
+            'source_type' => 'dropshipping',
+            'name' => 'Luxury Mirrored Panjabi',
+            'slug' => 'luxury-mirrored-panjabi',
+            'sku' => 'PNJ-909',
+            'regular_price' => 1500,
+            'stock_quantity' => 0,
+            'sourced_stock_quantity' => 7,
+            'is_published' => true,
+        ]);
+        \App\Models\DropshipProductLink::create([
+            'product_id' => $dropProduct->id,
+            'supplier_product_row_id' => $supProd->id,
+        ]);
+        \App\Models\ProductVariant::create([
+            'product_id' => $dropProduct->id,
+            'type' => 'Color',
+            'value' => 'Navy',
+            'image_path' => 'uploads/suppliers/sup-master.webp',
+            'stock' => 4,
+        ]);
+
+        $siblingProduct = Product::create([
+            'category_id' => $parent->id,
+            'name' => 'Sibling Cotton Panjabi',
+            'slug' => 'sibling-cotton-panjabi',
+            'sku' => 'SIB-101',
+            'regular_price' => 1200,
+            'stock_quantity' => 3,
+            'is_published' => true,
+        ]);
+
+        $mirroredImg = ProductImage::create([
+            'product_id' => $dropProduct->id,
+            'path' => 'uploads/suppliers/sup-master.webp',
+            'source_url' => 'https://cdn.supplier.test/p/909.jpg',
+            'is_primary' => true,
+        ]);
+        ProductImage::create([
+            'product_id' => $siblingProduct->id,
+            'path' => 'uploads/suppliers/sup-master.webp',
+            'is_primary' => false,
+        ]);
+        $unassignedImg = ProductImage::create([
+            'path' => 'uploads/media/standalone-banner.jpg',
+            'alt' => 'Standalone promo asset',
+        ]);
+
+        Banner::create([
+            'title' => 'Sup Banner Locked',
+            'image' => 'uploads/suppliers/sup-master.webp',
+            'placement' => 'hero',
+            'position' => 1,
+            'is_active' => true,
+        ]);
+        \App\Models\Setting::put('logo', 'uploads/suppliers/sup-master.webp');
+
+        $admin = User::factory()->create(['role' => 'admin']);
+        $this->actingAs($admin)
+            ->get('/admin/media?q=PNJ-909&category='.$parent->id.'&source=mirrored&usage=variant')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('images.data', 1)
+                ->where('images.data.0.id', $mirroredImg->id)
+                ->where('images.data.0.source_origin', 'mirrored_supplier')
+                ->where('images.data.0.source_label', 'Mirrored Supplier Master')
+                ->where('images.data.0.supplier_name', 'Mohasagor API')
+                ->where('images.data.0.supplier_code', 'SUP-CODE-909')
+                ->where('images.data.0.source_url', 'https://cdn.supplier.test/p/909.jpg')
+                ->where('images.data.0.product.sku', 'PNJ-909')
+                ->where('images.data.0.product.category_name', 'Fashion › Panjabi')
+                ->where('images.data.0.product.stock_quantity', 7)
+                ->where('images.data.0.variant_usage.0.value', 'Navy')
+                ->where('images.data.0.category_usage.0.id', $child->id)
+                ->where('images.data.0.banner_usage.0.title', 'Sup Banner Locked')
+                ->where('images.data.0.setting_usage.0.key', 'logo')
+                ->where('images.data.0.shared_products.0.product_id', $siblingProduct->id)
+                ->where('summary.total', 3)
+                ->where('summary.unassigned', 1)
+                ->where('canAdd', true)
+                ->where('canDelete', true)
+                ->where('canExecute', true)
+                ->where('canViewProducts', true)
+                ->where('canViewBanners', true)
+                ->where('canViewCategories', true));
+
+        // media.view-only hides mutation controls and blocks bulk-delete
+        $viewer = User::factory()->create(['role' => 'staff', 'permissions' => ['media.view']]);
+        $this->actingAs($viewer)
+            ->get('/admin/media?usage=unassigned')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('images.data', 1)
+                ->where('images.data.0.id', $unassignedImg->id)
+                ->where('images.data.0.source_origin', 'library_upload')
+                ->where('canAdd', false)
+                ->where('canDelete', false)
+                ->where('canExecute', false)
+                ->where('canViewProducts', false)
+                ->where('canViewBanners', false));
+
+        $this->actingAs($viewer)->post('/admin/media/bulk-delete', ['ids' => [$unassignedImg->id]])->assertForbidden();
+
+        // media.delete skips banner-locked image and removes unassigned image cleanly
+        $deleter = User::factory()->create(['role' => 'staff', 'permissions' => ['media.view', 'media.delete']]);
+        $this->actingAs($deleter)
+            ->post('/admin/media/bulk-delete', ['ids' => [$mirroredImg->id, $unassignedImg->id]])
+            ->assertSessionHas('status', '1 image deleted. 1 banner-linked image skipped.');
+        $this->assertDatabaseHas('product_images', ['id' => $mirroredImg->id]);
+        $this->assertDatabaseMissing('product_images', ['id' => $unassignedImg->id]);
+    }
 }

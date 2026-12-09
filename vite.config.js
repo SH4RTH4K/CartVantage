@@ -43,7 +43,7 @@ function precompressAssets() {
 export default defineConfig({
     plugins: [
         laravel({
-            input: ['resources/js/app.jsx', 'resources/css/landing.css'],
+            input: ['resources/js/app.jsx', 'resources/css/app.css', 'resources/css/storefront.css', 'resources/css/landing.css'],
             refresh: true,
         }),
         react(),

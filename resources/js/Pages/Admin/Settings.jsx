@@ -653,7 +653,7 @@ function buildSettingsFormState(settings, resolvedTypographyDefaults) {
     seo_canonical_host: settings.seo_canonical_host || 'non_www',
 
     // Tracking
-    tracking_gtm_id: settings.tracking_gtm_id || '', tracking_ga4_id: settings.tracking_ga4_id || '', tracking_ga4_mode: settings.tracking_ga4_mode || 'direct', tracking_meta_pixel_id: settings.tracking_meta_pixel_id || '', tracking_meta_pixel_consent_required: settings.tracking_meta_pixel_consent_required !== '0', tracking_meta_capi_enabled: settings.tracking_meta_capi_enabled === '1', tracking_meta_capi_access_token: '', tracking_meta_capi_clear_token: false, tracking_hotjar_id: settings.tracking_hotjar_id || '',
+    tracking_gtm_id: settings.tracking_gtm_id || '', tracking_ga4_id: settings.tracking_ga4_id || '', tracking_ga4_mode: settings.tracking_ga4_mode || 'direct', tracking_load_mode: settings.tracking_load_mode || 'idle', tracking_meta_pixel_id: settings.tracking_meta_pixel_id || '', tracking_meta_pixel_consent_required: settings.tracking_meta_pixel_consent_required !== '0', tracking_meta_capi_enabled: settings.tracking_meta_capi_enabled === '1', tracking_meta_capi_access_token: '', tracking_meta_capi_clear_token: false, tracking_hotjar_id: settings.tracking_hotjar_id || '',
 
     // Legal
     about_content: settings.about_content || '', terms_content: settings.terms_content || '', privacy_content: settings.privacy_content || '', refund_content: settings.refund_content || '', shipping_content: settings.shipping_content || '', shipping_page_enabled: settings.shipping_page_enabled !== '0',
@@ -2268,6 +2268,14 @@ export default function Settings({
                         <option value="gtm">Google Tag Manager (configured GA4 tags required)</option>
                       </select>
                       <p className="mt-1.5 text-xs text-gray-500">Choose one sender to prevent duplicate events. GTM mode needs a published Google tag and ecommerce event tag in your container.</p>
+                    </Field>
+                    <Field label="GTM / GA4 script load timing" error={errors.tracking_load_mode}>
+                      <select value={data.tracking_load_mode} onChange={e => setData('tracking_load_mode', e.target.value)} className={inputClass}>
+                        <option value="idle">Idle after page load (Recommended — faster FCP/LCP)</option>
+                        <option value="interaction">On first visitor interaction (Fastest mobile boot)</option>
+                        <option value="immediate">Immediate in document head (Legacy)</option>
+                      </select>
+                      <p className="mt-1.5 text-xs text-gray-500">DataLayer events still queue immediately in memory; this controls when external GTM/GA4 scripts download.</p>
                     </Field>
                     <Field label="Meta Pixel ID" error={errors.tracking_meta_pixel_id}>
                       <input value={data.tracking_meta_pixel_id} onChange={e => setData('tracking_meta_pixel_id', e.target.value)} className={inputClass} placeholder="Numeric ID" />

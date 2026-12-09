@@ -53,29 +53,32 @@
         Header set Content-Encoding "br"
         Header set Cache-Control "public, max-age=31536000, immutable"
         Header append Vary "Accept-Encoding"
+        SetEnv no-gzip 1
     </FilesMatch>
     <FilesMatch "\.js\.gz$">
         ForceType application/javascript
         Header set Content-Encoding "gzip"
         Header set Cache-Control "public, max-age=31536000, immutable"
         Header append Vary "Accept-Encoding"
+        SetEnv no-gzip 1
     </FilesMatch>
     <FilesMatch "\.css\.br$">
         ForceType text/css
         Header set Content-Encoding "br"
         Header set Cache-Control "public, max-age=31536000, immutable"
         Header append Vary "Accept-Encoding"
+        SetEnv no-gzip 1
     </FilesMatch>
     <FilesMatch "\.css\.gz$">
         ForceType text/css
         Header set Content-Encoding "gzip"
         Header set Cache-Control "public, max-age=31536000, immutable"
         Header append Vary "Accept-Encoding"
+        SetEnv no-gzip 1
     </FilesMatch>
-    # HTML — never cache
+    # Allow PHP responses (GuestPageCache & /media/*) to supply their own Cache-Control headers.
     <FilesMatch "\.php$">
-        Header set Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
-        Header set Pragma "no-cache"
+        Header setIfEmpty Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
     </FilesMatch>
 
     # ── Security headers ────────────────────────────────────────────────────
@@ -137,14 +140,24 @@
 
     # Serve pre-compressed Brotli/Gzip Vite assets cleanly on Apache & LiteSpeed
     RewriteCond %{HTTP:Accept-Encoding} br
-    RewriteCond %{REQUEST_URI} ^/build/assets/.+\.(js|css)$
+    RewriteCond %{REQUEST_URI} ^/build/assets/.+\.js$
     RewriteCond %{REQUEST_FILENAME}\.br -f
-    RewriteRule ^build/assets/(.+\.(js|css))$ build/assets/$1.br [L]
+    RewriteRule ^build/assets/(.+\.js)$ build/assets/$1.br [T=application/javascript,E=no-gzip:1,L]
+
+    RewriteCond %{HTTP:Accept-Encoding} br
+    RewriteCond %{REQUEST_URI} ^/build/assets/.+\.css$
+    RewriteCond %{REQUEST_FILENAME}\.br -f
+    RewriteRule ^build/assets/(.+\.css)$ build/assets/$1.br [T=text/css,E=no-gzip:1,L]
 
     RewriteCond %{HTTP:Accept-Encoding} gzip
-    RewriteCond %{REQUEST_URI} ^/build/assets/.+\.(js|css)$
+    RewriteCond %{REQUEST_URI} ^/build/assets/.+\.js$
     RewriteCond %{REQUEST_FILENAME}\.gz -f
-    RewriteRule ^build/assets/(.+\.(js|css))$ build/assets/$1.gz [L]
+    RewriteRule ^build/assets/(.+\.js)$ build/assets/$1.gz [T=application/javascript,E=no-gzip:1,L]
+
+    RewriteCond %{HTTP:Accept-Encoding} gzip
+    RewriteCond %{REQUEST_URI} ^/build/assets/.+\.css$
+    RewriteCond %{REQUEST_FILENAME}\.gz -f
+    RewriteRule ^build/assets/(.+\.css)$ build/assets/$1.gz [T=text/css,E=no-gzip:1,L]
 
     # Serve real public files as-is (CSS/JS/images/favicon/robots, etc.).
     RewriteCond %{REQUEST_FILENAME} -f

@@ -116,34 +116,54 @@ class HomeController extends Controller
                 ?: $supplierProduct?->supplier_product_id;
             $product->unsetRelation('supplierLinks');
         };
-        $toProductCard = static fn (Product $product): array => [
-            'id' => $product->id,
-            'name' => $product->name,
-            'slug' => $product->slug,
-            'url_key' => $product->url_key,
-            'sku' => $product->sku,
-            'regular_price' => $product->regular_price,
-            'sale_price' => $product->sale_price,
-            'is_free_shipping' => (bool) $product->is_free_shipping,
-            'allow_backorder' => (bool) $product->allow_backorder,
-            'available_stock_quantity' => $product->available_stock_quantity,
-            'can_order' => $product->can_order,
-            'availability_label' => $product->availability_label,
-            'hide_stock_quantity' => $product->hide_stock_quantity,
-            'variants_exists' => (bool) $product->variants_exists,
-            'images' => $product->images->map(fn ($image) => [
-                'id' => $image->id,
-                'path' => $image->path,
-                'urls' => $imageService->urlsFor('product', (int) $image->id, $image->path, [320, 640], $product->name),
-                'is_primary' => (bool) $image->is_primary,
-                'updated_at' => $image->updated_at?->toISOString(),
-            ])->values()->all(),
-            'category' => $product->category ? ['name' => $product->category->name] : null,
-        ];
+        $toProductCard = static function (Product $product) use ($imageService): array {
+            $primary = $product->images
+                ->sortBy(fn ($img) => [($img->is_primary ? 0 : 1), (int) ($img->position ?? 0), (int) $img->id])
+                ->first();
 
-        $trending = $isTemplateOne ? Product::query()->tap($withImages)->where('is_featured', true)->tap($overviewOrder)->take($overviewLimits['featured'])->get()->each($setStorefrontSku)->map($toProductCard)->values() : collect();
-        $bestSellers = $isTemplateOne ? Product::query()->tap($withImages)->where('is_best_seller', true)->tap($overviewOrder)->take($overviewLimits['best'])->get()->each($setStorefrontSku)->map($toProductCard)->values() : collect();
-        $newArrivals = $isTemplateOne ? Product::query()->tap($withImages)->where('is_new_arrival', true)->tap($overviewOrder)->take($overviewLimits['new'])->get()->each($setStorefrontSku)->map($toProductCard)->values() : collect();
+            return [
+                'id' => $product->id,
+                'name' => $product->name,
+                'slug' => $product->slug,
+                'url_key' => $product->url_key,
+                'sku' => $product->sku,
+                'regular_price' => $product->regular_price,
+                'sale_price' => $product->sale_price,
+                'is_free_shipping' => (bool) $product->is_free_shipping,
+                'allow_backorder' => (bool) $product->allow_backorder,
+                'available_stock_quantity' => $product->available_stock_quantity,
+                'can_order' => $product->can_order,
+                'availability_label' => $product->availability_label,
+                'hide_stock_quantity' => $product->hide_stock_quantity,
+                'variants_exists' => (bool) $product->variants_exists,
+                'images' => $primary ? [[
+                    'id' => $primary->id,
+                    'path' => $primary->path,
+                    'urls' => $imageService->urlsFor('product', (int) $primary->id, $primary->path, [320, 640], $product->name),
+                    'is_primary' => (bool) $primary->is_primary,
+                    'updated_at' => $primary->updated_at?->toISOString(),
+                ]] : [],
+                'category' => $product->category ? ['name' => $product->category->name] : null,
+            ];
+        };
+
+        $trendingQuery = fn () => Product::query()->tap($withImages)->where('is_featured', true)->tap($overviewOrder)->take($overviewLimits['featured'])->get()->each($setStorefrontSku)->map($toProductCard)->values();
+        $bestSellersQuery = fn () => Product::query()->tap($withImages)->where('is_best_seller', true)->tap($overviewOrder)->take($overviewLimits['best'])->get()->each($setStorefrontSku)->map($toProductCard)->values();
+        $newArrivalsQuery = fn () => Product::query()->tap($withImages)->where('is_new_arrival', true)->tap($overviewOrder)->take($overviewLimits['new'])->get()->each($setStorefrontSku)->map($toProductCard)->values();
+
+        $trendingResolved = null;
+        $bestSellersResolved = null;
+        $newArrivalsResolved = null;
+        $resolveTrending = function () use (&$trendingResolved, $trendingQuery) {
+            return $trendingResolved ??= $trendingQuery();
+        };
+        $resolveBestSellers = function () use (&$bestSellersResolved, $bestSellersQuery) {
+            return $bestSellersResolved ??= $bestSellersQuery();
+        };
+        $resolveNewArrivals = function () use (&$newArrivalsResolved, $newArrivalsQuery) {
+            return $newArrivalsResolved ??= $newArrivalsQuery();
+        };
+
         $showHomepageCategorySections = setting('homepage_category_sections_enabled', '1') === '1';
         $homepageCategoryOrder = setting('homepage_category_product_order', setting('template_2_category_product_order', 'newest'));
         $templateTwoCategoryOrder = $homepageCategoryOrder === 'shuffle'
@@ -191,20 +211,16 @@ class HomeController extends Controller
                 ->filter(fn (array $section) => $section['products'] !== [])
                 ->values();
         };
+        // Deliver initial Template-2 category shelves on the cached SSR HTML payload directly,
+        // avoiding a redundant 662ms post-mount XHR while keeping Load More lightweight.
         $templateTwoCategorySections = $isTemplateTwo && $showHomepageCategorySections
-            ? $this->homeOptional($buildTemplateTwoCategorySections)
+            ? $buildTemplateTwoCategorySections()
             : collect();
         $overviewDisplayLimits = [
             'featured' => min(12, max(1, (int) setting('template_1_overview_featured_count', '12'))),
             'new' => min(12, max(1, (int) setting('template_1_overview_new_count', '12'))),
             'best' => min(12, max(1, (int) setting('template_1_overview_best_count', '12'))),
         ];
-        $overviewAllCount = $trending
-            ->concat($newArrivals)
-            ->concat($bestSellers)
-            ->unique('id')
-            ->take($overviewAllLimit)
-            ->count();
 
         $flashProducts = $flashSaleEnabled && $flashSaleActive
             ? Product::query()
@@ -218,14 +234,21 @@ class HomeController extends Controller
                 ->values()
             : collect();
 
-        $homeOverviewHasMore = [
-            'all' => Product::published()
-                ->where(fn ($query) => $query->where('is_featured', true)->orWhere('is_new_arrival', true)->orWhere('is_best_seller', true))
-                ->count() > $overviewAllCount,
-            'featured' => Product::published()->where('is_featured', true)->count() > $trending->take($overviewDisplayLimits['featured'])->count(),
-            'new' => Product::published()->where('is_new_arrival', true)->count() > $newArrivals->take($overviewDisplayLimits['new'])->count(),
-            'best' => Product::published()->where('is_best_seller', true)->count() > $bestSellers->take($overviewDisplayLimits['best'])->count(),
-        ];
+        $resolveOverviewHasMore = function () use ($resolveTrending, $resolveNewArrivals, $resolveBestSellers, $overviewAllLimit, $overviewDisplayLimits): array {
+            $t = $resolveTrending();
+            $n = $resolveNewArrivals();
+            $b = $resolveBestSellers();
+            $overviewAllCount = $t->concat($n)->concat($b)->unique('id')->take($overviewAllLimit)->count();
+
+            return [
+                'all' => Product::published()
+                    ->where(fn ($query) => $query->where('is_featured', true)->orWhere('is_new_arrival', true)->orWhere('is_best_seller', true))
+                    ->count() > $overviewAllCount,
+                'featured' => Product::published()->where('is_featured', true)->count() > $t->take($overviewDisplayLimits['featured'])->count(),
+                'new' => Product::published()->where('is_new_arrival', true)->count() > $n->take($overviewDisplayLimits['new'])->count(),
+                'best' => Product::published()->where('is_best_seller', true)->count() > $b->take($overviewDisplayLimits['best'])->count(),
+            ];
+        };
 
         return Inertia::render('Storefront/Home', [
             'heroBanners' => $bannerPayload('hero'),
@@ -234,12 +257,12 @@ class HomeController extends Controller
             'features' => Feature::where('is_active', true)->orderBy('position')->limit(4)->get(['id', 'title', 'subtitle', 'icon']),
             'featuredCategories' => $categories,
             'flashProducts' => $flashProducts,
-            'trending' => $isTemplateOne ? $this->homeOptional(fn () => $trending) : [],
-            'bestSellers' => $isTemplateOne ? $this->homeOptional(fn () => $bestSellers) : [],
-            'newArrivals' => $isTemplateOne ? $this->homeOptional(fn () => $newArrivals) : [],
+            'trending' => $isTemplateOne ? $this->homeOptional($resolveTrending) : [],
+            'bestSellers' => $isTemplateOne ? $this->homeOptional($resolveBestSellers) : [],
+            'newArrivals' => $isTemplateOne ? $this->homeOptional($resolveNewArrivals) : [],
             'templateTwoCategorySections' => $templateTwoCategorySections,
             'templateTwoCategorySectionMeta' => $categorySectionMeta,
-            'homeOverviewHasMore' => $isTemplateOne ? $this->homeOptional(fn () => $homeOverviewHasMore) : [],
+            'homeOverviewHasMore' => $isTemplateOne ? $this->homeOptional($resolveOverviewHasMore) : [],
             'flashSaleHasMore' => $flashSaleEnabled && $flashSaleActive && Product::published()->where('is_flash_sale', true)->count() > $flashProducts->count(),
         ]);
     }

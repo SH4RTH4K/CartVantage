@@ -1,14 +1,17 @@
-import { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import StorefrontLayout from '@/Layouts/StorefrontLayout';
 import ProductAvailability from '@/Components/Storefront/ProductAvailability';
 import { productAvailability } from '@/lib/productAvailability';
 import { Head, Link, useForm, usePage, router } from '@inertiajs/react';
 import ProductCard from '@/Components/Storefront/ProductCard';
 import ProductRating from '@/Components/Storefront/ProductRating';
-import CodOrderModal from '@/Components/Storefront/CodOrderModal';
 import { money, imageUrl, whatsappNumber } from '@/lib/utils';
 import { sanitizeHtml } from '@/lib/sanitizeHtml';
 import { trackViewItem, trackAddToCart } from '@/lib/tracking';
+
+const LazyCodOrderModal = typeof React?.lazy === 'function' && typeof CodOrderModal === 'undefined'
+  ? React.lazy(() => import('@/Components/Storefront/CodOrderModal'))
+  : null;
 
 const productGalleryImageUrl = (image, width = 960) => (
   image?.urls?.[width]
@@ -397,7 +400,6 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
   const [imageError, setImageError] = useState(false);
   const [imageLoaded, setImageLoaded] = useState(false);
   const [showQuickOrder, setShowQuickOrder] = useState(false);
-  const [displayedImageUrl, setDisplayedImageUrl] = useState(null);
   const failedImagePaths = useRef(new Set());
   const preloadedImageUrls = useRef(new Set());
 
@@ -602,50 +604,20 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
 
   const { canOrder: inStock } = productAvailability(effectiveProduct);
   const activeImageRecord = (product.images || []).find(image => image.path === activeImage);
-  const mainImageUrl = productGalleryImageUrl(activeImageRecord || { path: activeImage, alt: product.name });
-  const previewImageUrl = activeImageRecord?.id ? productGalleryImageUrl(activeImageRecord, 320) : imageUrl(activeImage, product.name);
+  const mainImageUrl = productGalleryImageUrl(activeImageRecord || { path: activeImage, alt: product.name }, 640);
   const reviewCount = reviews?.total ?? product.reviews_count ?? 0;
-
-  // Keep the selected thumbnail visible while its 960px variant is fetched.
-  // The preload also warms the server-side optimized WebP before the user clicks.
-  useEffect(() => {
-    if (!mainImageUrl || typeof window === 'undefined' || typeof window.Image !== 'function') return undefined;
-
-    let cancelled = false;
-    setDisplayedImageUrl(previewImageUrl || mainImageUrl);
-    setImageLoaded(false);
-
-    const preload = new window.Image();
-    preload.decoding = 'async';
-    preload.fetchPriority = 'high';
-    preload.onload = () => {
-      if (cancelled) return;
-      setDisplayedImageUrl(mainImageUrl);
-      setImageLoaded(true);
-      preloadedImageUrls.current.add(mainImageUrl);
-    };
-    preload.onerror = () => {
-      if (!cancelled) handleMainImageError();
-    };
-    preload.src = mainImageUrl;
-
-    return () => {
-      cancelled = true;
-      preload.onload = null;
-      preload.onerror = null;
-    };
-  }, [mainImageUrl, previewImageUrl]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
     if (typeof window.setTimeout !== 'function') return undefined;
+    if (typeof navigator !== 'undefined' && navigator.connection?.saveData) return undefined;
 
-    const images = product.images || [];
+    const images = (product.images || []).filter(img => img.path !== activeImage).slice(0, 3);
     const timer = window.setTimeout(() => {
       images.forEach((image, index) => {
-        window.setTimeout(() => preloadGalleryImage(image), index * 120);
+        window.setTimeout(() => preloadGalleryImage(image), index * 180);
       });
-    }, 700);
+    }, 1500);
 
     return () => window.clearTimeout(timer);
   }, [product.id]);
@@ -861,7 +833,13 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
 
           {related?.length > 0 && <section className="template-1-related"><h2>Related Products</h2><div className="template-1-related-grid">{related.slice(0, 4).map(item => <ProductCard key={item.id} product={item} />)}</div></section>}
         </main>
-        <CodOrderModal open={showQuickOrder} onClose={() => setShowQuickOrder(false)} product={product} qty={qty} variant={getVariantString() || null} unitPrice={priceData.price} imageUrl={imageUrl} />
+        {typeof CodOrderModal === 'function' ? (
+          <CodOrderModal open={showQuickOrder} onClose={() => setShowQuickOrder(false)} product={product} qty={qty} variant={getVariantString() || null} unitPrice={priceData.price} imageUrl={imageUrl} />
+        ) : showQuickOrder && LazyCodOrderModal ? (
+          <React.Suspense fallback={null}>
+            <LazyCodOrderModal open={showQuickOrder} onClose={() => setShowQuickOrder(false)} product={product} qty={qty} variant={getVariantString() || null} unitPrice={priceData.price} imageUrl={imageUrl} />
+          </React.Suspense>
+        ) : null}
       </StorefrontLayout>
     );
   }
@@ -919,7 +897,7 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
 
             <div className="flex-1 relative rounded-2xl border border-gray-100 bg-white aspect-square flex items-center justify-center p-6 overflow-hidden group">
               {priceData.onSale && (
-                <span className="absolute top-4 left-4 z-10 bg-[#f15a24] text-white text-xs font-black px-2.5 py-1 rounded-md shadow-sm shadow-[#f15a24]/30">
+                <span className="absolute top-4 left-4 z-10 bg-[#c83e0b] text-white text-xs font-black px-2.5 py-1 rounded-md shadow-sm shadow-[#c83e0b]/30">
                   {money(priceData.discountAmount)} OFF
                 </span>
               )}
@@ -1430,15 +1408,29 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
         )}
       </main>
 
-      <CodOrderModal
-        open={showQuickOrder}
-        onClose={() => setShowQuickOrder(false)}
-        product={product}
-        qty={qty}
-        variant={getVariantString() || null}
-        unitPrice={priceData.price}
-        imageUrl={imageUrl}
-      />
+      {typeof CodOrderModal === 'function' ? (
+        <CodOrderModal
+          open={showQuickOrder}
+          onClose={() => setShowQuickOrder(false)}
+          product={product}
+          qty={qty}
+          variant={getVariantString() || null}
+          unitPrice={priceData.price}
+          imageUrl={imageUrl}
+        />
+      ) : showQuickOrder && LazyCodOrderModal ? (
+        <React.Suspense fallback={null}>
+          <LazyCodOrderModal
+            open={showQuickOrder}
+            onClose={() => setShowQuickOrder(false)}
+            product={product}
+            qty={qty}
+            variant={getVariantString() || null}
+            unitPrice={priceData.price}
+            imageUrl={imageUrl}
+          />
+        </React.Suspense>
+      ) : null}
     </StorefrontLayout>
   );
 }

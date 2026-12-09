@@ -30,6 +30,43 @@ const preloadProductPage = () => {
   return productPageModule;
 };
 
+let wishlistCache = null;
+const wishlistListeners = new Set();
+let wishlistBound = false;
+
+const syncWishlistListeners = () => {
+  try {
+    const raw = typeof window !== 'undefined' && window.localStorage ? window.localStorage.getItem('sharthak_wishlist') : null;
+    const parsed = raw ? JSON.parse(raw) : [];
+    wishlistCache = Array.isArray(parsed) ? parsed : [];
+  } catch {
+    wishlistCache = [];
+  }
+  wishlistListeners.forEach((listener) => listener(wishlistCache));
+};
+
+const subscribeWishlist = (listener) => {
+  wishlistListeners.add(listener);
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function' && !wishlistBound) {
+    wishlistBound = true;
+    window.addEventListener('wishlist-updated', syncWishlistListeners);
+    window.addEventListener('storage', syncWishlistListeners);
+  }
+  if (wishlistCache === null) {
+    syncWishlistListeners();
+  } else {
+    listener(wishlistCache);
+  }
+  return () => {
+    wishlistListeners.delete(listener);
+    if (wishlistListeners.size === 0 && wishlistBound && typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+      wishlistBound = false;
+      window.removeEventListener('wishlist-updated', syncWishlistListeners);
+      window.removeEventListener('storage', syncWishlistListeners);
+    }
+  };
+};
+
 export default function ProductCard({ product, highlightDiscount = true, priority = false }) {
   const { app, cartItems = [] } = usePage().props;
   const isTemplateOne = app?.settings?.storefront_template === 'template-1';
@@ -37,31 +74,24 @@ export default function ProductCard({ product, highlightDiscount = true, priorit
   const [inWishlist, setInWishlist] = useState(false);
   const [wishlistCount, setWishlistCount] = useState(0);
 
-  useEffect(() => {
-    const checkWishlist = () => {
-      const list = readStoredJson('localStorage', 'sharthak_wishlist', []);
-      const wishlist = Array.isArray(list) ? list : [];
-      setInWishlist(wishlist.some(p => p.id === product.id));
-      setWishlistCount(wishlist.length);
-    };
-    checkWishlist();
-    window.addEventListener('wishlist-updated', checkWishlist);
-    return () => window.removeEventListener('wishlist-updated', checkWishlist);
-  }, [product.id]);
+  useEffect(() => subscribeWishlist((wishlist) => {
+    setInWishlist(wishlist.some(p => p.id === product.id));
+    setWishlistCount(wishlist.length);
+  }), [product.id]);
 
   const toggleWishlist = (nextLiked) => {
-    let list = readStoredJson('localStorage', 'sharthak_wishlist', []);
+    let list = Array.isArray(wishlistCache) ? [...wishlistCache] : readStoredJson('localStorage', 'sharthak_wishlist', []);
     if (!Array.isArray(list)) list = [];
-    
+
     if (!nextLiked) {
       list = list.filter(p => p.id !== product.id);
     } else {
       if (!list.some(p => p.id === product.id)) list.push(product);
     }
-    
+
+    wishlistCache = list;
     writeBrowserStorage('localStorage', 'sharthak_wishlist', JSON.stringify(list));
-    setInWishlist(nextLiked);
-    setWishlistCount(list.length);
+    wishlistListeners.forEach((listener) => listener(list));
     window.dispatchEvent(new Event('wishlist-updated'));
   };
   

@@ -18,7 +18,7 @@ return Application::configure(basePath: dirname(__DIR__))
             // avoids PHP session locks, CSRF tokens, Set-Cookie headers, Inertia shared queries,
             // and database rate-limit writes on every image miss/redirect.
             Route::get('/media/{kind}/{id}/{width}', \App\Http\Controllers\StorefrontImageController::class)
-                ->where('kind', 'product|banner|category|logo')
+                ->where('kind', 'product|banner|category|logo|favicon')
                 ->whereNumber('id')
                 ->whereNumber('width')
                 ->name('storefront.image');

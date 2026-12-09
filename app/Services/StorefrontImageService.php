@@ -75,13 +75,21 @@ class StorefrontImageService
      * @param  iterable<int, \App\Models\Product>  $products
      * @param  list<int>  $widths
      */
-    public function attachProductImageUrls(iterable $products, array $widths = [320, 640]): void
+    public function attachProductImageUrls(iterable $products, array $widths = [320, 640], bool $primaryOnly = false): void
     {
         foreach ($products as $product) {
             if (! $product->relationLoaded('images')) {
                 continue;
             }
-            foreach ($product->images as $image) {
+            $images = $product->images;
+            if ($primaryOnly && $images->count() > 1) {
+                $primary = $images->firstWhere('is_primary', true) ?? $images->first();
+                if ($primary) {
+                    $images = collect([$primary]);
+                    $product->setRelation('images', $images);
+                }
+            }
+            foreach ($images as $image) {
                 $image->setAttribute('urls', $this->urlsFor('product', (int) $image->id, $image->path, $widths, $product->name));
             }
         }

@@ -22,6 +22,11 @@ class StorefrontPageCache
         'refund', 'return-policy', 'shipping', 'page',
     ];
 
+    private const NOISE_QUERY_PARAMS = [
+        'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'utm_id',
+        'fbclid', 'gclid', 'wbraid', 'gbraid', 'msclkid', 'yclid', '_ga', '_gl', 'mc_cid', 'mc_eid',
+    ];
+
     public function store()
     {
         $store = config('storefront.page_cache.store');
@@ -37,12 +42,27 @@ class StorefrontPageCache
     public function key(Request $request): string
     {
         $query = $request->query();
+        foreach (self::NOISE_QUERY_PARAMS as $ignored) {
+            unset($query[$ignored]);
+        }
         ksort($query);
+
+        $isInertia = $request->headers->has('X-Inertia') ? 'inertia' : 'html';
+        $inertiaPartial = $request->headers->has('X-Inertia')
+            ? implode('|', [
+                (string) $request->header('X-Inertia-Version', ''),
+                (string) $request->header('X-Inertia-Partial-Component', ''),
+                (string) $request->header('X-Inertia-Partial-Data', ''),
+                (string) $request->header('X-Inertia-Partial-Except', ''),
+            ])
+            : '';
 
         return 'storefront-page-cache:v'.$this->version().':'.sha1(implode('|', [
             $request->getMethod(),
             $request->getPathInfo(),
             http_build_query($query),
+            $isInertia,
+            $inertiaPartial,
             $this->productDependency($request),
         ]));
     }
@@ -89,17 +109,18 @@ class StorefrontPageCache
             return '';
         }
 
+        $variantStats = ProductVariant::where('product_id', $product->getKey())
+            ->selectRaw('COUNT(*) as cnt, MAX(updated_at) as max_updated')
+            ->first();
+        $imageStats = ProductImage::where('product_id', $product->getKey())
+            ->selectRaw('COUNT(*) as cnt, MAX(updated_at) as max_updated')
+            ->first();
+
         return implode('|', [
             $product->getKey(),
             (string) $product->updated_at,
-            sha1((string) ProductVariant::where('product_id', $product->getKey())
-                ->orderBy('id')
-                ->get(['id', 'type', 'value', 'price_delta', 'stock', 'image_path', 'updated_at'])
-                ->toJson()),
-            sha1((string) ProductImage::where('product_id', $product->getKey())
-                ->orderBy('id')
-                ->get(['id', 'path', 'alt', 'is_primary', 'position', 'updated_at'])
-                ->toJson()),
+            (string) ($variantStats?->cnt ?? 0).':'.(string) ($variantStats?->max_updated ?? ''),
+            (string) ($imageStats?->cnt ?? 0).':'.(string) ($imageStats?->max_updated ?? ''),
         ]);
     }
 }

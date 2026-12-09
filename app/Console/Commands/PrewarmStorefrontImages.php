@@ -86,6 +86,12 @@ class PrewarmStorefrontImages extends Command
                 $widths = $overrideWidth ? [$overrideWidth] : $images->widthsForKind('logo');
                 $this->warmSource($images, $logo, $widths, 'Site logo', $warmed, $failed);
             }
+
+            $favicon = trim((string) setting('favicon', ''));
+            if ($favicon !== '' && ! str_ends_with(strtolower($favicon), '.svg') && ! str_ends_with(strtolower($favicon), '.ico')) {
+                $favWidths = $overrideWidth ? [$overrideWidth] : [160];
+                $this->warmSource($images, $favicon, $favWidths, 'Site favicon', $warmed, $failed);
+            }
         }
 
         if (in_array('product', $kinds, true)) {

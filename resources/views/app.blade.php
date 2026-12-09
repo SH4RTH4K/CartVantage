@@ -64,7 +64,8 @@
             ->take(24);
     @endphp
     <title data-inertia="">{{ $pageMetaTitle }}</title>
-    {{-- Keep the server-rendered fallback visible until the React storefront has mounted. --}}
+    <script nonce="{{ csp_nonce() }}">document.documentElement.classList.add('js');</script>
+    {{-- Keep the server-rendered fallback visible until the React storefront has mounted (non-JS browsers keep visible content). --}}
     <style nonce="{{ csp_nonce() }}">
         .js .seo-crawler-fallback { display: none; }
         /* Keep the server-rendered storefront useful and readable while the React bundle loads. */
@@ -110,7 +111,25 @@
     @endif
     <link rel="icon" href="{{ favicon_url() }}" />
     <link rel="apple-touch-icon" href="{{ favicon_url() }}" />
+    @php
+        $activeTemplateForHead = \App\Support\TemplateConfig::resolveActiveTemplate(request());
+        $typCssV = is_file(public_path('theme/css/storefront-typography.css')) ? filemtime(public_path('theme/css/storefront-typography.css')) : 1;
+        $t1CssV = is_file(public_path('theme/css/template-1-storefront.css')) ? filemtime(public_path('theme/css/template-1-storefront.css')) : 1;
+    @endphp
     <link rel="preload" as="font" type="font/woff2" href="{{ asset('fonts/InterTight.woff2') }}" crossorigin />
+    @if(! request()->is('admin*') && $activeTemplateForHead === 'template-2')
+        <link rel="preload" as="font" type="font/woff2" href="{{ asset('fonts/Mulish.woff2') }}" crossorigin />
+        <link rel="preload" as="font" type="font/woff2" href="{{ asset('fonts/Outfit.woff2') }}" crossorigin />
+    @endif
+    @if(! request()->is('admin*'))
+        @if(tracking_gtm_id() || tracking_ga4_id())
+            <link rel="dns-prefetch" href="https://www.googletagmanager.com" />
+            <link rel="dns-prefetch" href="https://www.google-analytics.com" />
+        @endif
+        @if(tracking_meta_pixel_id())
+            <link rel="dns-prefetch" href="https://connect.facebook.net" />
+        @endif
+    @endif
     @php
         $preloadHeroUrls = ($pageComponent === 'Storefront/Home' && !empty($pageProps['heroBanners'][0]['urls']))
             ? $pageProps['heroBanners'][0]['urls']
@@ -125,17 +144,21 @@
         <link rel="preload" as="image" href="{{ $preloadProductUrls[960] ?? ($preloadProductUrls[640] ?? reset($preloadProductUrls)) }}" @if(!empty($preloadProductUrls[320]) && !empty($preloadProductUrls[640]) && !empty($preloadProductUrls[960])) imagesrcset="{{ $preloadProductUrls[320] }} 320w, {{ $preloadProductUrls[640] }} 640w, {{ $preloadProductUrls[960] }} 960w" imagesizes="(max-width: 768px) 100vw, 600px" @endif fetchpriority="high" />
     @endif
     @if (! request()->is('admin*'))
-        {{-- Load storefront styling before React mounts to prevent a flash of unstyled content. --}}
-        <link rel="preload" as="style" href="{{ asset('theme/css/storefront-typography.css') }}">
-        <link rel="stylesheet" href="{{ asset('theme/css/storefront-typography.css') }}">
-        @if (\App\Support\TemplateConfig::resolveActiveTemplate(request()) === 'template-1')
-            <link rel="preload" as="style" href="{{ asset('theme/css/template-1-storefront.css') }}">
-            <link rel="stylesheet" href="{{ asset('theme/css/template-1-storefront.css') }}">
+        {{-- Load versioned storefront styling cleanly without duplicate preload tags. --}}
+        <link rel="stylesheet" href="{{ asset('theme/css/storefront-typography.css') }}?v={{ $typCssV }}">
+        @if ($activeTemplateForHead === 'template-1')
+            <link rel="stylesheet" href="{{ asset('theme/css/template-1-storefront.css') }}?v={{ $t1CssV }}">
         @endif
     @endif
     @include('partials.tracking-head')
     @viteReactRefresh
-    @vite(['resources/js/app.jsx'])
+    @php
+        $cssEntry = request()->is('admin*') ? 'resources/css/app.css' : 'resources/css/storefront.css';
+        $viteEntries = ! empty($pageComponent) && is_file(resource_path("js/Pages/{$pageComponent}.jsx"))
+            ? [$cssEntry, 'resources/js/app.jsx', "resources/js/Pages/{$pageComponent}.jsx"]
+            : [$cssEntry, 'resources/js/app.jsx'];
+    @endphp
+    @vite($viteEntries)
     @inertiaHead
 </head>
 <body class="antialiased">
@@ -144,7 +167,7 @@
     @if($fallbackH1Enabled && $fallbackH1 !== '')
         {{-- Render meaningful content for visitors and crawlers without JavaScript. --}}
         <main class="seo-crawler-fallback" data-seo-crawler-fallback>
-            <p style="margin:0 0 1.25rem"><img src="{{ seo_image_url() }}" alt="{{ site_name() }}" width="180" height="64" style="display:block;max-width:180px;height:64px;object-fit:contain;object-position:left center" /></p>
+            <p style="margin:0 0 1.25rem"><img src="{{ logo_url() }}" alt="{{ site_name() }}" width="180" height="64" loading="lazy" decoding="async" style="display:block;max-width:180px;height:64px;object-fit:contain;object-position:left center" /></p>
             <h1 data-seo-fallback-h1>{{ $pageProps['product']['name'] ?? $pageProps['activeCategory']['name'] ?? $pageProps['guide']['title'] ?? ($pageComponent === 'Storefront/Home' ? $fallbackHomeH1 : ($pageProps['heading'] ?? $fallbackH1)) }}</h1>
             @if($pageMetaDescription)<p>{{ $pageMetaDescription }}</p>@endif
             @if($pageComponent === 'Storefront/Product' && !empty($pageProps['product']['availability_label']))

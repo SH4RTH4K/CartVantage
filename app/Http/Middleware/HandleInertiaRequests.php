@@ -38,19 +38,9 @@ class HandleInertiaRequests extends Middleware
     {
         $isAdmin = $request->is('admin*');
         $cartService = app(\App\Services\CartService::class);
-        $productCardBuyText = setting('product_card_buy_text', setting('default_cta_text', 'Order Now'));
-        $productCardOptionsText = setting('product_card_options_text', '') ?: 'Choose Options';
-        if ($productCardBuyText === 'অর্ডার করুন') {
-            $productCardBuyText = 'Order Now';
-        }
-        if ($productCardOptionsText === 'অর্ডার করুন') {
-            $productCardOptionsText = 'Choose Options';
-        }
-
-        $activeTemplate = TemplateConfig::resolveActiveTemplate($request);
 
         return array_merge(parent::share($request), [
-            'auth' => [
+            'auth' => fn () => [
                 'user' => $request->user() ? [
                     'id'             => $request->user()->id,
                     'name'           => $request->user()->name,
@@ -69,20 +59,31 @@ class HandleInertiaRequests extends Middleware
             'errors' => fn () => $request->session()->get('errors')
                 ? $request->session()->get('errors')->getBag('default')->getMessages()
                 : (object) [],
-            'testing_mode' => testing_mode(),
+            'testing_mode' => fn () => testing_mode(),
             'cspNonce' => fn () => csp_nonce(),
             'seoDefaults' => fn () => app(\App\Services\StorefrontSeoService::class)->defaults($request),
             'structuredData' => fn () => $request->routeIs('home', 'home.two', 'home.three', 'about', 'refund', 'return-policy', 'shipping')
                 ? app(\App\Services\StorefrontSeoService::class)->organization() : null,
             'dropshipping_enabled' => (bool) config('dropshipping.enabled'),
-            'app' => [
-                'name'            => site_name(),
-                'tagline'         => setting('tagline', ''),
-                'logo_url'        => logo_url(),
-                'favicon_url'     => favicon_url(),
-                'currency_symbol' => setting('currency_symbol', '৳'),
-                'footer_text'     => setting('footer_text', 'Your one-stop marketplace for quality products at great prices. We deliver the best items directly to your doorstep with care.'),
-                'settings'        => [
+            'app' => function () use ($request, $isAdmin) {
+                $productCardBuyText = setting('product_card_buy_text', setting('default_cta_text', 'Order Now'));
+                $productCardOptionsText = setting('product_card_options_text', '') ?: 'Choose Options';
+                if ($productCardBuyText === 'অর্ডার করুন') {
+                    $productCardBuyText = 'Order Now';
+                }
+                if ($productCardOptionsText === 'অর্ডার করুন') {
+                    $productCardOptionsText = 'Choose Options';
+                }
+                $activeTemplate = TemplateConfig::resolveActiveTemplate($request);
+
+                return [
+                    'name'            => site_name(),
+                    'tagline'         => setting('tagline', ''),
+                    'logo_url'        => logo_url(),
+                    'favicon_url'     => favicon_url(),
+                    'currency_symbol' => setting('currency_symbol', '৳'),
+                    'footer_text'     => setting('footer_text', 'Your one-stop marketplace for quality products at great prices. We deliver the best items directly to your doorstep with care.'),
+                    'settings'        => [
                     'footer_text'      => setting('footer_text', 'Your one-stop marketplace for quality products at great prices. We deliver the best items directly to your doorstep with care.'),
                     'header_logo_height' => (int) setting('header_logo_height', '48'),
                     'header_title_size' => (int) setting('header_title_size', '18'),
@@ -241,7 +242,8 @@ class HandleInertiaRequests extends Middleware
                     'checkout_delivery_note_enabled' => setting('checkout_delivery_note_enabled', '1') === '1',
                     'checkout_delivery_note_label'   => setting('checkout_delivery_note_label', 'ডেলিভারি সংক্রান্ত বিশেষ নোট (ঐচ্ছিক)'),
                 ],
-            ],
+                ];
+            },
             'admin_badges' => fn () => $isAdmin && $request->user() ? $this->adminBadges($request) : null,
             'cartCount' => fn () => $isAdmin ? 0 : $cartService->count(),
             'cartItems' => fn () => $isAdmin ? collect() : $cartService->items(),

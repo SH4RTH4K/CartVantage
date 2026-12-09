@@ -369,6 +369,7 @@ class SettingController extends Controller
             ],
             'tracking' => [
                 'tracking_ga4_mode'      => ['nullable', 'in:direct,gtm'],
+                'tracking_load_mode'     => ['nullable', 'in:idle,immediate,interaction'],
                 'tracking_gtm_id'        => ['nullable', 'string', 'max:20', 'regex:/^(|GTM-[A-Z0-9]+)$/i'],
                 'tracking_ga4_id'        => ['nullable', 'string', 'max:20', 'regex:/^(|G-[A-Z0-9]+)$/i'],
                 'tracking_meta_pixel_id' => ['nullable', 'string', 'max:20', 'regex:/^(|\d+)$/'],
@@ -473,7 +474,7 @@ class SettingController extends Controller
                 'default_meta_title', 'default_meta_description', 'default_meta_keywords',
                 'seo_target_keywords', 'seo_h1_heading', 'seo_llms_txt_notes', 'seo_canonical_host',
             ],
-            'tracking' => ['tracking_gtm_id', 'tracking_ga4_id', 'tracking_ga4_mode', 'tracking_meta_pixel_id', 'tracking_meta_pixel_consent_required', 'tracking_meta_capi_enabled', 'tracking_hotjar_id'],
+            'tracking' => ['tracking_gtm_id', 'tracking_ga4_id', 'tracking_ga4_mode', 'tracking_load_mode', 'tracking_meta_pixel_id', 'tracking_meta_pixel_consent_required', 'tracking_meta_capi_enabled', 'tracking_hotjar_id'],
             'legal' => ['about_content', 'terms_content', 'privacy_content', 'refund_content', 'shipping_content', 'shipping_page_enabled'],
             'courier' => [
                 'courier_default', 'pathao_store_id',
@@ -673,6 +674,23 @@ class SettingController extends Controller
         if ($path) {
             $old = Setting::get($settingKey);
             Setting::put($settingKey, $path);
+            $lower = strtolower($path);
+            if (! str_ends_with($lower, '.svg') && ! str_ends_with($lower, '.ico')) {
+                $widths = match ($settingKey) {
+                    'favicon' => [160],
+                    'logo' => [160, 320],
+                    default => [],
+                };
+                if ($widths !== []) {
+                    $images = app(\App\Services\StorefrontImageService::class);
+                    foreach ($widths as $width) {
+                        try {
+                            $images->optimized($path, $width);
+                        } catch (\Throwable) {
+                        }
+                    }
+                }
+            }
             if ($old !== $path) {
                 app(\App\Services\MediaLifecycleService::class)->release($old, ['setting_keys' => [$settingKey]]);
             }

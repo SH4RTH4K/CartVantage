@@ -23,6 +23,7 @@ class StorefrontImageController extends Controller
                 'banner' => Banner::active()->findOrFail($id)->image,
                 'category' => $this->categoryImage($id),
                 'logo' => $id === 0 ? setting('logo', '') : null,
+                'favicon' => $id === 0 ? setting('favicon', '') : null,
                 default => null,
             };
         }

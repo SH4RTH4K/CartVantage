@@ -55,6 +55,7 @@ export default function TrackPage({ order }) {
                   id="track-order-number"
                   name="order_number"
                   type="text"
+                  autoComplete="off"
                   value={data.order_number}
                   onChange={e => setData('order_number', e.target.value)}
                   className="w-full h-11 px-4 rounded-xl border border-gray-200 focus:border-[#f15a24] focus:ring focus:ring-[#f15a24]/20 transition-all outline-none"
@@ -69,6 +70,7 @@ export default function TrackPage({ order }) {
                   id="track-phone"
                   name="phone"
                   type="text"
+                  autoComplete="tel"
                   value={data.phone}
                   onChange={e => setData('phone', e.target.value)}
                   className="w-full h-11 px-4 rounded-xl border border-gray-200 focus:border-[#f15a24] focus:ring focus:ring-[#f15a24]/20 transition-all outline-none"
@@ -80,7 +82,7 @@ export default function TrackPage({ order }) {
               <button
                 type="submit"
                 disabled={processing}
-                className="w-full h-11 bg-[#f15a24] hover:bg-[#d94b1a] text-white rounded-xl font-bold transition-colors disabled:opacity-70"
+                className="w-full h-11 bg-[#c83e0b] hover:bg-[#a83207] text-white rounded-xl font-bold transition-colors disabled:opacity-70"
               >
                 {processing ? 'Searching...' : 'Track Order'}
               </button>

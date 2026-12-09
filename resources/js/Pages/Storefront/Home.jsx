@@ -190,7 +190,7 @@ function HeroDots({ banners, activeIndex, onSelect, controlsId, activeColorClass
             aria-label={`Show slide ${index + 1} of ${banners.length}${banner.title ? `: ${banner.title}` : ''}`}
             aria-controls={controlsId}
             aria-current={isActive ? 'true' : undefined}
-            className={`grid shrink-0 place-items-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-white ${isDense ? 'h-5 w-5 sm:h-6 sm:w-6' : 'h-7 w-7'}`}
+            className={`grid shrink-0 place-items-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-white ${isDense ? 'h-6 w-6' : 'h-7 w-7'}`}
           >
             <span
               aria-hidden="true"
@@ -205,6 +205,46 @@ function HeroDots({ banners, activeIndex, onSelect, controlsId, activeColorClass
 
 const EMPTY_LIST = [];
 const EMPTY_MAP = {};
+
+function FlashSaleCountdown({ targetTime, onExpire }) {
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!targetTime || typeof window === 'undefined') return undefined;
+    const tick = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      const current = Date.now();
+      setNow(current);
+      if (current >= targetTime) onExpire?.();
+    };
+    const interval = window.setInterval(tick, 1000);
+    return () => window.clearInterval(interval);
+  }, [targetTime, onExpire]);
+
+  if (!targetTime || targetTime <= now) return null;
+
+  const seconds = Math.floor((targetTime - now) / 1000);
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor((seconds % 86400) / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const secs = seconds % 60;
+
+  return (
+    <div className="flex items-center gap-1.5 rounded-xl bg-[#1f2430] px-3 py-2 text-white shadow-sm">
+      {[
+        ['D', days],
+        ['H', hours],
+        ['M', minutes],
+        ['S', secs],
+      ].map(([label, value]) => (
+        <span key={label} className="grid min-w-10 place-items-center rounded-lg bg-white/10 px-2 py-1">
+          <strong className="font-mono text-sm leading-none">{String(value).padStart(2, '0')}</strong>
+          <em className="mt-0.5 text-[9px] not-italic leading-none text-white/70">{label}</em>
+        </span>
+      ))}
+    </div>
+  );
+}
 
 export default function HomePage({ 
   heroBanners, 
@@ -372,7 +412,13 @@ export default function HomePage({
   const [flashProductList, setFlashProductList] = useState(flashProducts || []);
   const [flashHasMore, setFlashHasMore] = useState(Boolean(flashSaleHasMore));
   const [loadingFlashProducts, setLoadingFlashProducts] = useState(false);
-  const [flashNow, setFlashNow] = useState(() => Date.now());
+  const [flashSaleExpired, setFlashSaleExpired] = useState(() => {
+    const raw = String(flashSaleEndsAt || '').trim().replace(' ', 'T');
+    if (!raw) return false;
+    const iso = /[Zz]|[+-]\d{2}:?\d{2}$/.test(raw) ? raw : `${raw}+06:00`;
+    const target = new Date(iso).getTime();
+    return Number.isFinite(target) && target <= Date.now();
+  });
   const overviewProducts = overviewProductLists[activeOverview] || [];
 
   const overviewTabs = [
@@ -429,13 +475,6 @@ export default function HomePage({
     setFlashProductList(flashProducts || []);
     setFlashHasMore(Boolean(flashSaleHasMore));
   }, [flashProducts, flashSaleHasMore]);
-
-  useEffect(() => {
-    if (!flashSaleEndsAt) return undefined;
-
-    const interval = window.setInterval(() => setFlashNow(Date.now()), 1000);
-    return () => window.clearInterval(interval);
-  }, [flashSaleEndsAt]);
 
   const loadMoreOverviewProducts = async (tab) => {
     if (loadingOverviewTab || !overviewHasMore[tab]) return;
@@ -548,19 +587,7 @@ export default function HomePage({
     const target = new Date(iso).getTime();
     return Number.isFinite(target) ? target : null;
   })();
-  const flashSaleExpired = flashTargetTime !== null && flashTargetTime <= flashNow;
-
-  const flashRemaining = (() => {
-    if (!flashTargetTime || flashSaleExpired) return null;
-
-    const seconds = Math.floor((flashTargetTime - flashNow) / 1000);
-    const days = Math.floor(seconds / 86400);
-    const hours = Math.floor((seconds % 86400) / 3600);
-    const minutes = Math.floor((seconds % 3600) / 60);
-    const secs = seconds % 60;
-
-    return { days, hours, minutes, seconds: secs };
-  })();
+  const flashRemaining = Boolean(flashTargetTime && !flashSaleExpired);
 
   const FlashSaleSection = ({ template = 'two' } = {}) => {
     if (!flashSaleEnabled || flashSaleExpired || flashProductList.length === 0) return null;
@@ -577,7 +604,7 @@ export default function HomePage({
       <section className={sectionClass}>
         <div className={isTemplateOneSection ? 'mb-7 flex flex-col gap-4 border-b border-gray-100 pb-5 md:flex-row md:items-end md:justify-between' : 'mb-6 flex flex-col gap-4 border-b border-gray-100 pb-4 md:flex-row md:items-end md:justify-between'}>
           <div>
-            <div className="mb-2 inline-flex items-center gap-2 rounded-full bg-[#f2541c]/10 px-3 py-1 text-xs font-bold uppercase tracking-wide text-[#f2541c]">
+            <div className="mb-2 inline-flex items-center gap-2 rounded-full bg-[#c83e0b]/10 px-3 py-1 text-xs font-bold uppercase tracking-wide text-[#c83e0b]">
               <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
               Limited Offer
             </div>
@@ -588,21 +615,9 @@ export default function HomePage({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {flashRemaining && (
-              <div className="flex items-center gap-1.5 rounded-xl bg-[#1f2430] px-3 py-2 text-white shadow-sm">
-                {[
-                  ['D', flashRemaining.days],
-                  ['H', flashRemaining.hours],
-                  ['M', flashRemaining.minutes],
-                  ['S', flashRemaining.seconds],
-                ].map(([label, value]) => (
-                  <span key={label} className="grid min-w-10 place-items-center rounded-lg bg-white/10 px-2 py-1">
-                    <strong className="font-mono text-sm leading-none">{String(value).padStart(2, '0')}</strong>
-                    <em className="mt-0.5 text-[9px] not-italic leading-none text-white/70">{label}</em>
-                  </span>
-                ))}
-              </div>
+              <FlashSaleCountdown targetTime={flashTargetTime} onExpire={() => setFlashSaleExpired(true)} />
             )}
-            <Link href="/shop?flash=1" className="inline-flex h-10 items-center justify-center rounded-xl bg-[#f2541c] px-4 text-sm font-bold text-white transition-colors hover:bg-[#d6431a]">
+            <Link href="/shop?flash=1" className="inline-flex h-10 items-center justify-center rounded-xl bg-[#c83e0b] px-4 text-sm font-bold text-white transition-colors hover:bg-[#a83207]">
               View flash sale
             </Link>
           </div>
@@ -670,8 +685,12 @@ export default function HomePage({
 
   useEffect(() => {
     if (!hasHeroSideBanner || heroSideCount < 2) return undefined;
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) {
+      return undefined;
+    }
 
     const interval = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       setActiveHeroSideIndex(current => (current + 1) % heroSideCount);
     }, 5000);
 
@@ -718,8 +737,12 @@ export default function HomePage({
 
   useEffect(() => {
     if (!isTemplateOne || heroCount < 2) return undefined;
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) {
+      return undefined;
+    }
 
     const heroInterval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       setActiveHeroIndex(current => (current + 1) % heroCount);
     }, 6000);
 
@@ -733,6 +756,7 @@ export default function HomePage({
     }
 
     const catInterval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       if (catSliderRef.current && featuredCategories?.length > 0 && !isTemplateTwoCategoryCompact) {
         const { scrollLeft, scrollWidth, clientWidth } = catSliderRef.current;
         if (scrollLeft + clientWidth >= scrollWidth - 10) {

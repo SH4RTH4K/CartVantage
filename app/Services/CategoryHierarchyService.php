@@ -97,8 +97,20 @@ class CategoryHierarchyService
         return array_map(fn ($id) => $options->get($id), $option['path_ids']);
     }
 
-    /** Two queries regardless of tree size: categories and direct product counts. */
+    /** Two queries regardless of tree size: categories and direct product counts (cached per page-cache version). */
     public function storefrontTree(bool $withCounts = false): array
+    {
+        $pages = app(StorefrontPageCache::class);
+        $cacheKey = 'storefront:category-tree:v'.$pages->version().':'.($withCounts ? 'counts' : 'menu');
+
+        try {
+            return $pages->store()->remember($cacheKey, $pages->ttl(), fn () => $this->buildStorefrontTree($withCounts));
+        } catch (\Throwable) {
+            return $this->buildStorefrontTree($withCounts);
+        }
+    }
+
+    private function buildStorefrontTree(bool $withCounts): array
     {
         $categories = Category::where('is_active', true)->orderBy('menu_order')->orderBy('name')
             ->get(['id', 'name', 'slug', 'parent_id', 'icon', 'image', 'show_in_menu']);

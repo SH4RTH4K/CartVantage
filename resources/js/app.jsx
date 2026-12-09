@@ -2,7 +2,6 @@ import { createInertiaApp, router } from '@inertiajs/react';
 import { createRoot } from 'react-dom/client';
 import { trackPageView } from '@/lib/tracking';
 import { seoPageTitle } from '@/lib/seoTitle';
-import '../css/app.css';
 
 // Track SPA page views on every Inertia navigation and sync site name
 router.on('navigate', (event) => {

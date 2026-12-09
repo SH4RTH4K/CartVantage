@@ -356,6 +356,16 @@ if (! function_exists('favicon_url')) {
     {
         $f = trim((string) setting('favicon', ''));
         if ($f !== '' && branding_asset_is_usable($f)) {
+            $lower = strtolower($f);
+            if (! str_ends_with($lower, '.svg') && ! str_ends_with($lower, '.ico')) {
+                $optimized = app(\App\Services\StorefrontImageService::class)->currentOptimizedPath($f, 160);
+                if ($optimized !== null && is_file(public_path($optimized))) {
+                    return asset($optimized);
+                }
+
+                return route('storefront.image', ['kind' => 'favicon', 'id' => 0, 'width' => 160]) . branding_cache_buster($f);
+            }
+
             return branding_asset_url($f) . branding_cache_buster($f);
         }
 
@@ -464,6 +474,16 @@ if (! function_exists('tracking_meta_pixel_consent_required')) {
     function tracking_meta_pixel_consent_required(): bool
     {
         return (string) setting('tracking_meta_pixel_consent_required', '1') !== '0';
+    }
+}
+
+if (! function_exists('tracking_load_mode')) {
+    /** Timing mode for storefront GA4 / GTM tag loading: idle (default), immediate, or interaction. */
+    function tracking_load_mode(): string
+    {
+        $mode = strtolower(trim((string) setting('tracking_load_mode', 'idle')));
+
+        return in_array($mode, ['idle', 'immediate', 'interaction'], true) ? $mode : 'idle';
     }
 }
 

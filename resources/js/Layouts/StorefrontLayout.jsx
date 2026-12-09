@@ -83,6 +83,19 @@ function readSearchQueryFromLocation() {
   }
 }
 
+function NavLink({ href, prefetch = 'hover', cacheFor = '30s', children, ...props }) {
+  const url = String(href || '').trim();
+  const isInternal = url.startsWith('/') && !url.startsWith('//') && !url.startsWith('/admin');
+  if (isInternal) {
+    return (
+      <Link href={url} prefetch={prefetch} cacheFor={cacheFor} {...props}>
+        {children}
+      </Link>
+    );
+  }
+  return <a href={href} {...props}>{children}</a>;
+}
+
 export default function StorefrontLayout({ children, title, description, activeCategory = null, hideMobileBottomNav = false }) {
   const { props, url } = usePage();
   const { auth, app, flash, cartCount = 0, categories = [], storefrontFeatures = [], hasFlashSale = false, promoText = '', promoLink = '', popup } = props;
@@ -373,6 +386,7 @@ export default function StorefrontLayout({ children, title, description, activeC
 
     return (
       <div
+        id="search-suggestions-listbox"
         role="listbox"
         aria-label="Search suggestions"
         className="absolute left-0 right-0 top-full mt-2 z-50 rounded-2xl border border-gray-100 bg-white shadow-xl overflow-hidden text-left"
@@ -415,6 +429,8 @@ export default function StorefrontLayout({ children, title, description, activeC
                   <img
                     src={imageUrl(product.image, product.name)}
                     alt=""
+                    width="40"
+                    height="40"
                     loading="lazy"
                     decoding="async"
                     className="h-10 w-10 rounded-lg object-cover bg-gray-100 shrink-0"
@@ -549,17 +565,17 @@ export default function StorefrontLayout({ children, title, description, activeC
               <>
                 {hasPromoText && (
                   promoLink
-                    ? <a href={promoLink} className="hover:text-[#717fe0] mr-auto font-medium" dangerouslySetInnerHTML={{ __html: sanitizeHtml(promoText) }} />
+                    ? <NavLink href={promoLink} className="hover:text-[#717fe0] mr-auto font-medium" dangerouslySetInnerHTML={{ __html: sanitizeHtml(promoText) }} />
                     : <span className="mr-auto font-medium" dangerouslySetInnerHTML={{ __html: sanitizeHtml(promoText) }} />
                 )}
                 <div className="template-1-topbar-links ml-auto">
-                  <a href="/contact">Help &amp; FAQs</a>
-                  <a href={auth?.user ? '/account' : '/login'}>{auth?.user ? 'My Account' : 'Sign In'}</a>
+                  <Link href="/contact" prefetch="hover" cacheFor="30s">Help &amp; FAQs</Link>
+                  <Link href={auth?.user ? '/account' : '/login'} prefetch="hover" cacheFor="30s">{auth?.user ? 'My Account' : 'Sign In'}</Link>
                 </div>
               </>
             ) : (
               promoLink
-                ? <a href={promoLink} className="hover:text-orange-300 mr-auto font-medium" dangerouslySetInnerHTML={{ __html: sanitizeHtml(promoText) }} />
+                ? <NavLink href={promoLink} className="hover:text-orange-300 mr-auto font-medium" dangerouslySetInnerHTML={{ __html: sanitizeHtml(promoText) }} />
                 : <span className="mr-auto font-medium" dangerouslySetInnerHTML={{ __html: sanitizeHtml(promoText) }} />
             )}
           </div>
@@ -578,7 +594,7 @@ export default function StorefrontLayout({ children, title, description, activeC
               </svg>
             </button>
 
-            <a href="/" className={`flex items-center gap-2.5 shrink-0 md:mr-2 flex-1 md:flex-none justify-center md:justify-start ${isTemplateOne ? 'template-1-logo-block' : ''}`} aria-label={app?.name || 'Home'}>
+            <Link href="/" prefetch="hover" cacheFor="30s" className={`flex items-center gap-2.5 shrink-0 md:mr-2 flex-1 md:flex-none justify-center md:justify-start ${isTemplateOne ? 'template-1-logo-block' : ''}`} aria-label={app?.tagline ? `${siteName} ${app.tagline}` : siteName}>
               {app?.logo_url
                 ? <img src={app.logo_url} alt="" width="320" height="320" decoding="async" className="w-auto max-w-[140px] max-h-11 md:max-h-14 lg:max-h-16 xl:max-w-[180px] xl:max-h-[var(--logo-h)] object-contain" style={{ '--logo-h': `${headerLogoHeight}px` }} />
                 : null
@@ -627,23 +643,23 @@ export default function StorefrontLayout({ children, title, description, activeC
                 )}
                 {app?.tagline && <span className="mt-0.5 truncate font-medium text-gray-500" style={{ fontSize: `${headerTaglineSize}px` }}>{app.tagline}</span>}
               </div>
-            </a>
+            </Link>
 
             {isTemplateOne && templateOneNavbarMenu === 'coza' && (
               <nav className="template-1-main-menu hidden lg:flex">
-                <a href="/" className={typeof window !== 'undefined' && window.location.pathname === '/' ? 'is-active' : ''}>Home</a>
-                <a href="/shop">Shop</a>
-                <a href="/shop?featured=1">Features</a>
-                <a href="/track">Track Order</a>
-                <a href="/blog">Blog</a>
-                <a href="/about">About</a>
-                <a href="/contact">Contact</a>
+                <Link href="/" prefetch="hover" cacheFor="30s" className={typeof window !== 'undefined' && window.location.pathname === '/' ? 'is-active' : ''}>Home</Link>
+                <Link href="/shop" prefetch="hover" cacheFor="30s">Shop</Link>
+                <Link href="/shop?featured=1" prefetch="hover" cacheFor="30s">Features</Link>
+                <Link href="/track" prefetch="hover" cacheFor="30s">Track Order</Link>
+                <Link href="/blog" prefetch="hover" cacheFor="30s">Blog</Link>
+                <Link href="/about" prefetch="hover" cacheFor="30s">About</Link>
+                <Link href="/contact" prefetch="hover" cacheFor="30s">Contact</Link>
               </nav>
             )}
 
             {isTemplateOne && templateOneNavbarMenu === 'categories' && categoryList.length > 0 && (
               <nav className="template-1-main-menu hidden lg:flex">
-                <a href="/" className={typeof window !== 'undefined' && window.location.pathname === '/' ? 'is-active' : ''}>Home</a>
+                <Link href="/" prefetch="hover" cacheFor="30s" className={typeof window !== 'undefined' && window.location.pathname === '/' ? 'is-active' : ''}>Home</Link>
                 {categoryList.map(cat => (
                   <DesktopCategoryItem key={cat.id} category={cat} activeId={activeCategoryId} />
                 ))}
@@ -659,11 +675,13 @@ export default function StorefrontLayout({ children, title, description, activeC
                 <input
                   id="desktop-search"
                   type="text"
+                  role="combobox"
                   value={searchQ}
                   onChange={e => handleSearchChange(e.target.value)}
                   onFocus={() => { if (searchQ.trim().length >= 2) setSuggestionsOpen(true); }}
                   autoComplete="off"
                   aria-autocomplete="list"
+                  aria-controls={suggestionsOpen && searchQ.trim().length >= 2 ? 'search-suggestions-listbox' : undefined}
                   aria-expanded={suggestionsOpen && searchQ.trim().length >= 2}
                   placeholder={searchPlaceholder}
                   className="flex-1 h-full px-3 text-sm bg-transparent border-none focus:outline-none focus:ring-0 text-gray-800 placeholder-gray-400"
@@ -740,11 +758,13 @@ export default function StorefrontLayout({ children, title, description, activeC
             <form onSubmit={handleSearch} className="flex items-center rounded-lg bg-gray-100/80 border border-gray-200 focus-within:border-[#f15a24] focus-within:bg-white overflow-hidden transition-all">
               <input
                 type="text"
+                role="combobox"
                 value={searchQ}
                 onChange={e => handleSearchChange(e.target.value)}
                 onFocus={() => { if (searchQ.trim().length >= 2) setSuggestionsOpen(true); }}
                 autoComplete="off"
                 aria-autocomplete="list"
+                aria-controls={suggestionsOpen && searchQ.trim().length >= 2 ? 'search-suggestions-listbox' : undefined}
                 aria-expanded={suggestionsOpen && searchQ.trim().length >= 2}
                 placeholder={searchPlaceholder}
                 className="flex-1 min-w-0 h-10 px-4 text-sm bg-transparent border-none focus:outline-none focus:ring-0"
@@ -775,9 +795,9 @@ export default function StorefrontLayout({ children, title, description, activeC
             {categoryList.map((cat, index) => <DesktopCategoryItem key={cat.id} category={cat} activeId={activeCategoryId} alignRight={index >= categoryList.length / 2} />)}
 
             {hasFlashSale && (
-              <a href="/shop?flash=1" className="storefront-category-link flex items-center gap-1.5 text-white whitespace-nowrap shrink-0 hover:bg-white/15 hover:text-white transition-colors py-3">
+              <Link href="/shop?flash=1" prefetch="hover" cacheFor="30s" className="storefront-category-link flex items-center gap-1.5 text-white whitespace-nowrap shrink-0 hover:bg-white/15 hover:text-white transition-colors py-3">
                 ⚡ Offer Zone
-              </a>
+              </Link>
             )}
           </div>
         </div>
@@ -807,8 +827,8 @@ export default function StorefrontLayout({ children, title, description, activeC
           <div className="absolute inset-0 bg-black/50 backdrop-blur-sm transition-opacity" onClick={() => setMenuOpen(false)} />
           <div className="absolute left-0 top-0 bottom-0 w-[85%] max-w-sm bg-white flex flex-col shadow-2xl overflow-hidden">
             <div className="h-16 flex items-center justify-between px-5 border-b bg-gray-50">
-              <div className="flex items-center gap-2 font-black text-xl text-[#f15a24]">
-                {app?.logo_url ? <img src="/media/logo/0/160" alt="" width="160" height="160" decoding="async" className="h-8 w-auto object-contain" /> : siteName}
+              <div className="flex items-center gap-2 font-black text-xl text-[#c83e0b]">
+                {app?.logo_url ? <img src={app.logo_url} alt="" width="160" height="160" decoding="async" className="h-8 w-auto object-contain" /> : siteName}
               </div>
               <button onClick={() => setMenuOpen(false)} className="p-2 -mr-2 text-gray-500 hover:text-gray-900 rounded-full hover:bg-gray-200 transition-colors">
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
@@ -817,14 +837,14 @@ export default function StorefrontLayout({ children, title, description, activeC
             
             <nav className="flex-1 overflow-y-auto py-2">
               <div className="px-4 py-2 text-xs font-bold text-gray-400 uppercase tracking-wider">Main Menu</div>
-              <a href="/" className="flex items-center px-6 py-3 text-sm font-medium text-gray-700 hover:text-[#f15a24] hover:bg-orange-50 transition-colors">Home</a>
-              <a href="/shop" className="flex items-center px-6 py-3 text-sm font-medium text-gray-700 hover:text-[#f15a24] hover:bg-orange-50 transition-colors">Shop</a>
+              <Link href="/" prefetch="hover" cacheFor="30s" onClick={() => setMenuOpen(false)} className="flex items-center px-6 py-3 text-sm font-medium text-gray-700 hover:text-[#c83e0b] hover:bg-orange-50 transition-colors">Home</Link>
+              <Link href="/shop" prefetch="hover" cacheFor="30s" onClick={() => setMenuOpen(false)} className="flex items-center px-6 py-3 text-sm font-medium text-gray-700 hover:text-[#c83e0b] hover:bg-orange-50 transition-colors">Shop</Link>
               {isTemplateOne && templateOneNavbarMenu === 'coza' && (
                 <>
-                  <a href="/shop?featured=1" className="flex items-center px-6 py-3 text-sm font-medium text-gray-700 hover:text-[#f15a24] hover:bg-orange-50 transition-colors">Features</a>
-                  <a href="/blog" className="flex items-center px-6 py-3 text-sm font-medium text-gray-700 hover:text-[#f15a24] hover:bg-orange-50 transition-colors">Blog</a>
-                  <a href="/about" className="flex items-center px-6 py-3 text-sm font-medium text-gray-700 hover:text-[#f15a24] hover:bg-orange-50 transition-colors">About</a>
-                  <a href="/contact" className="flex items-center px-6 py-3 text-sm font-medium text-gray-700 hover:text-[#f15a24] hover:bg-orange-50 transition-colors">Contact</a>
+                  <Link href="/shop?featured=1" prefetch="hover" cacheFor="30s" onClick={() => setMenuOpen(false)} className="flex items-center px-6 py-3 text-sm font-medium text-gray-700 hover:text-[#c83e0b] hover:bg-orange-50 transition-colors">Features</Link>
+                  <Link href="/blog" prefetch="hover" cacheFor="30s" onClick={() => setMenuOpen(false)} className="flex items-center px-6 py-3 text-sm font-medium text-gray-700 hover:text-[#c83e0b] hover:bg-orange-50 transition-colors">Blog</Link>
+                  <Link href="/about" prefetch="hover" cacheFor="30s" onClick={() => setMenuOpen(false)} className="flex items-center px-6 py-3 text-sm font-medium text-gray-700 hover:text-[#c83e0b] hover:bg-orange-50 transition-colors">About</Link>
+                  <Link href="/contact" prefetch="hover" cacheFor="30s" onClick={() => setMenuOpen(false)} className="flex items-center px-6 py-3 text-sm font-medium text-gray-700 hover:text-[#c83e0b] hover:bg-orange-50 transition-colors">Contact</Link>
                 </>
               )}
               
@@ -836,18 +856,18 @@ export default function StorefrontLayout({ children, title, description, activeC
               )}
 
               <div className="px-4 py-4 mt-2 text-xs font-bold text-gray-400 uppercase tracking-wider border-t border-gray-100">Support</div>
-              <a href="/wishlist" className="flex items-center px-6 py-3 text-sm font-medium text-gray-700 hover:text-[#f15a24] hover:bg-orange-50 transition-colors">Wishlist</a>
-              <a href="/contact" className="flex items-center px-6 py-3 text-sm font-medium text-gray-700 hover:text-[#f15a24] hover:bg-orange-50 transition-colors">Contact Us</a>
-              <a href="/track" className="flex items-center px-6 py-3 text-sm font-medium text-gray-700 hover:text-[#f15a24] hover:bg-orange-50 transition-colors">Track Order</a>
+              <Link href="/wishlist" prefetch="hover" cacheFor="30s" onClick={() => setMenuOpen(false)} className="flex items-center px-6 py-3 text-sm font-medium text-gray-700 hover:text-[#c83e0b] hover:bg-orange-50 transition-colors">Wishlist</Link>
+              <Link href="/contact" prefetch="hover" cacheFor="30s" onClick={() => setMenuOpen(false)} className="flex items-center px-6 py-3 text-sm font-medium text-gray-700 hover:text-[#c83e0b] hover:bg-orange-50 transition-colors">Contact Us</Link>
+              <Link href="/track" prefetch="hover" cacheFor="30s" onClick={() => setMenuOpen(false)} className="flex items-center px-6 py-3 text-sm font-medium text-gray-700 hover:text-[#c83e0b] hover:bg-orange-50 transition-colors">Track Order</Link>
             </nav>
 
             {!auth?.user ? (
               <div className="p-5 border-t border-gray-100 bg-gray-50">
-                <a href="/login" className="flex items-center justify-center w-full py-3 bg-[#f15a24] hover:bg-[#e04708] text-white font-bold rounded-xl transition-colors shadow-sm">Sign In / Register</a>
+                <Link href="/login" prefetch="hover" cacheFor="30s" onClick={() => setMenuOpen(false)} className="flex items-center justify-center w-full py-3 bg-[#c83e0b] hover:bg-[#a83207] text-white font-bold rounded-xl transition-colors shadow-sm">Sign In / Register</Link>
               </div>
             ) : (
               <div className="p-5 border-t border-gray-100 bg-gray-50 space-y-3">
-                <a href="/account" className="flex items-center justify-center w-full py-2.5 bg-white border border-gray-200 text-gray-700 font-bold rounded-xl hover:border-[#f15a24] hover:text-[#f15a24] transition-colors">My Account</a>
+                <Link href="/account" prefetch="hover" cacheFor="30s" onClick={() => setMenuOpen(false)} className="flex items-center justify-center w-full py-2.5 bg-white border border-gray-200 text-gray-700 font-bold rounded-xl hover:border-[#c83e0b] hover:text-[#c83e0b] transition-colors">My Account</Link>
                 <button onClick={handleLogout} className="flex w-full items-center justify-center py-2.5 bg-red-50 text-red-600 font-bold rounded-xl hover:bg-red-100 transition-colors">Logout</button>
               </div>
             )}
@@ -889,23 +909,23 @@ export default function StorefrontLayout({ children, title, description, activeC
                 <h4>Categories</h4>
                 <ul>
                   {categoryList.slice(0, 4).map(cat => (
-                    <li key={cat.id}><a href={`/category/${cat.slug}`}>{cat.name}</a></li>
+                    <li key={cat.id}><Link href={`/category/${cat.slug}`} prefetch="hover" cacheFor="30s">{cat.name}</Link></li>
                   ))}
-                  <li><a href="/shop">All Products</a></li>
+                  <li><Link href="/shop" prefetch="hover" cacheFor="30s">All Products</Link></li>
                 </ul>
               </div>
               <div>
                 <h4>Help</h4>
                 <ul>
-                  <li><a href="/track">Track Order</a></li>
-                  <li><a href="/refund-policy">Returns</a></li>
-                  <li><a href="/contact">Contact Us</a></li>
-                  <li><a href="/terms">Terms &amp; Conditions</a></li>
-                  <li><a href="/privacy">Privacy Policy</a></li>
+                  <li><Link href="/track" prefetch="hover" cacheFor="30s">Track Order</Link></li>
+                  <li><Link href="/refund-policy" prefetch="hover" cacheFor="30s">Returns</Link></li>
+                  <li><Link href="/contact" prefetch="hover" cacheFor="30s">Contact Us</Link></li>
+                  <li><Link href="/terms" prefetch="hover" cacheFor="30s">Terms &amp; Conditions</Link></li>
+                  <li><Link href="/privacy" prefetch="hover" cacheFor="30s">Privacy Policy</Link></li>
                   {chatSettings.shipping_page_enabled !== false && (
-                    <li><a href="/shipping">Shipping</a></li>
+                    <li><Link href="/shipping" prefetch="hover" cacheFor="30s">Shipping</Link></li>
                   )}
-                  <li><a href="/contact">FAQs &amp; Contact</a></li>
+                  <li><Link href="/contact" prefetch="hover" cacheFor="30s">FAQs &amp; Contact</Link></li>
                 </ul>
               </div>
               <div>
@@ -1032,24 +1052,24 @@ export default function StorefrontLayout({ children, title, description, activeC
         <div className="template-2-footer-main">
           <div className="template-2-footer-shell template-2-footer-columns">
             <div className="template-2-footer-about">
-              <a href="/" className="template-2-footer-logo">
-                {app?.logo_url ? <img src="/media/logo/0/320" alt={siteName} width="320" height="320" loading="lazy" decoding="async" /> : <span>{siteName}</span>}
-              </a>
+              <Link href="/" prefetch="hover" cacheFor="30s" className="template-2-footer-logo">
+                {app?.logo_url ? <img src={app.logo_url} alt={siteName} width="320" height="320" loading="lazy" decoding="async" /> : <span>{siteName}</span>}
+              </Link>
               <p>{app?.settings?.footer_text || app?.footer_text || 'Your one-stop marketplace for quality products at great prices. We deliver the best items directly to your doorstep with care.'}</p>
             </div>
             <div>
               <h4>{templateTwoFooter.shop.title}</h4>
               <ul>
-                {templateTwoFooter.shop.links.filter(link => link.label && link.url).map((link, index) => <li key={`${link.url}-${index}`}><a href={link.url}>{link.label}</a></li>)}
+                {templateTwoFooter.shop.links.filter(link => link.label && link.url).map((link, index) => <li key={`${link.url}-${index}`}><NavLink href={link.url}>{link.label}</NavLink></li>)}
               </ul>
             </div>
             <div>
               <h4>{templateTwoFooter.quick.title}</h4>
               <ul>
-                {templateTwoFooter.quick.links.filter(link => link.label && link.url).map((link, index) => <li key={`${link.url}-${index}`}><a href={link.url}>{link.label}</a></li>)}
-                {!templateTwoFooter.quick.links.some(link => link.url === '/terms') && <li><a href="/terms">Terms &amp; Conditions</a></li>}
-                {!templateTwoFooter.quick.links.some(link => link.url === '/privacy') && <li><a href="/privacy">Privacy Policy</a></li>}
-                {!templateTwoFooter.quick.links.some(link => link.url === '/blog') && <li><a href="/blog">Shopping guides</a></li>}
+                {templateTwoFooter.quick.links.filter(link => link.label && link.url).map((link, index) => <li key={`${link.url}-${index}`}><NavLink href={link.url}>{link.label}</NavLink></li>)}
+                {!templateTwoFooter.quick.links.some(link => link.url === '/terms') && <li><Link href="/terms" prefetch="hover" cacheFor="30s">Terms &amp; Conditions</Link></li>}
+                {!templateTwoFooter.quick.links.some(link => link.url === '/privacy') && <li><Link href="/privacy" prefetch="hover" cacheFor="30s">Privacy Policy</Link></li>}
+                {!templateTwoFooter.quick.links.some(link => link.url === '/blog') && <li><Link href="/blog" prefetch="hover" cacheFor="30s">Shopping guides</Link></li>}
               </ul>
             </div>
             <div className="template-2-footer-contact">
@@ -1057,7 +1077,7 @@ export default function StorefrontLayout({ children, title, description, activeC
               {footerAddress && <p><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path strokeLinecap="round" strokeLinejoin="round" d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z" /><circle cx="12" cy="10" r="2.5" /></svg>{footerAddress}</p>}
               {footerPhone && <p><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path strokeLinecap="round" strokeLinejoin="round" d="M5 4h3l2 5-2 1.5a15 15 0 0 0 5.5 5.5L15 14l5 2v3c0 1.1-.9 2-2 2C10.3 21 3 13.7 3 6c0-1.1.9-2 2-2Z" /></svg><a href={`tel:${footerPhone}`}>{footerPhone}</a></p>}
               {footerEmail && <p><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="3" y="5" width="18" height="14" rx="2" /><path strokeLinecap="round" strokeLinejoin="round" d="m4 7 8 6 8-6" /></svg><a href={`mailto:${footerEmail}`}>{footerEmail}</a></p>}
-              {!footerAddress && !footerPhone && !footerEmail && <p className="template-2-footer-contact-empty"><a href="/contact">{templateTwoFooter.contact_empty_text}</a></p>}
+              {!footerAddress && !footerPhone && !footerEmail && <p className="template-2-footer-contact-empty"><Link href="/contact" prefetch="hover" cacheFor="30s">{templateTwoFooter.contact_empty_text}</Link></p>}
             </div>
           </div>
         </div>
@@ -1088,29 +1108,29 @@ export default function StorefrontLayout({ children, title, description, activeC
       {/* Sticky Bottom Mobile Menu */}
       {!hideMobileBottomNav && (
       <div className="md:hidden fixed bottom-0 left-0 right-0 bg-[#c83e0b] text-white flex justify-around items-center h-[60px] z-[45] shadow-[0_-4px_10px_rgba(0,0,0,0.1)] pb-safe">
-        <a href="/" className="flex flex-col items-center justify-center w-full h-full text-white/90 hover:text-white hover:bg-black/10 transition-colors">
+        <Link href="/" prefetch="hover" cacheFor="30s" className="flex flex-col items-center justify-center w-full h-full text-white/95 hover:text-white hover:bg-black/10 transition-colors">
           <svg className="h-5 w-5 mb-1" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>
           <span className="text-[9px] font-bold tracking-wide">Home</span>
-        </a>
-        <button onClick={() => setMenuOpen(true)} className="flex flex-col items-center justify-center w-full h-full text-white/90 hover:text-white hover:bg-black/10 transition-colors">
+        </Link>
+        <button onClick={() => setMenuOpen(true)} className="flex flex-col items-center justify-center w-full h-full text-white/95 hover:text-white hover:bg-black/10 transition-colors">
           <svg className="h-5 w-5 mb-1" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
           <span className="text-[9px] font-bold tracking-wide">Menu</span>
         </button>
-        <button onClick={() => setCartOpen(true)} className="flex flex-col items-center justify-center w-full h-full text-white/90 hover:text-white hover:bg-black/10 transition-colors relative">
+        <button onClick={() => setCartOpen(true)} className="flex flex-col items-center justify-center w-full h-full text-white/95 hover:text-white hover:bg-black/10 transition-colors relative">
           <div className="relative">
             <svg className="h-5 w-5 mb-1" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z"/></svg>
             {cartCount > 0 && <span className="absolute -top-1 -right-2 bg-black text-white text-[9px] font-bold px-1.5 py-0.5 rounded-full">{cartCount}</span>}
           </div>
           <span className="text-[9px] font-bold tracking-wide">Cart</span>
         </button>
-        <button onClick={() => { setSearchOpen(true); window.scrollTo({top:0, behavior:'smooth'}); }} className="flex flex-col items-center justify-center w-full h-full text-white/90 hover:text-white hover:bg-black/10 transition-colors">
+        <button onClick={() => { setSearchOpen(true); window.scrollTo({top:0, behavior:'smooth'}); }} className="flex flex-col items-center justify-center w-full h-full text-white/95 hover:text-white hover:bg-black/10 transition-colors">
           <svg className="h-5 w-5 mb-1" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
           <span className="text-[9px] font-bold tracking-wide">Search</span>
         </button>
-        <a href={auth?.user ? '/account' : '/login'} className="flex flex-col items-center justify-center w-full h-full text-white/90 hover:text-white hover:bg-black/10 transition-colors">
+        <Link href={auth?.user ? '/account' : '/login'} prefetch="hover" cacheFor="30s" className="flex flex-col items-center justify-center w-full h-full text-white/95 hover:text-white hover:bg-black/10 transition-colors">
           <svg className="h-5 w-5 mb-1" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
           <span className="text-[9px] font-bold tracking-wide">Account</span>
-        </a>
+        </Link>
       </div>
       )}
 

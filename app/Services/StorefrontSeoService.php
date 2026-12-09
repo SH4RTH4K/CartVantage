@@ -74,6 +74,14 @@ class StorefrontSeoService
             '@type' => 'WebSite', '@id' => route('home').'#website',
             'name' => site_name(), 'url' => route('home'),
             'publisher' => ['@id' => $organization['@id']],
+            'potentialAction' => [
+                '@type' => 'SearchAction',
+                'target' => [
+                    '@type' => 'EntryPoint',
+                    'urlTemplate' => route('shop').'?q={search_term_string}',
+                ],
+                'query-input' => 'required name=search_term_string',
+            ],
         ]]];
     }
 

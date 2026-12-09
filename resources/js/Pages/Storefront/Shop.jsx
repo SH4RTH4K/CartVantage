@@ -86,9 +86,12 @@ function TemplateTwoCategoryLinks({ categories = [], activeCategory, level = 0, 
 export default function ShopPage({ 
   products, 
   activeCategory, 
+  selectedCategories = [],
   categoryPath = [],
   browseCategories = [],
   filterCategories = [],
+  scopedCategoryCounts = null,
+  scopedAllProductsCount = null,
   allProductsCount, 
   brands, 
   brandCounts = [],
@@ -118,7 +121,18 @@ export default function ShopPage({
   const [urlPath, urlQueryString = ''] = pageUrl.split('?');
   const isTemplateOne = app?.settings?.storefront_template === 'template-1';
   const showCounts = app?.settings?.shop_show_availability_counts !== false && availabilityCounts !== null;
-  const categories = filterCategories || [];
+  const applyScopedCounts = (nodes = []) => {
+    if (!scopedCategoryCounts) return nodes;
+    return nodes.map((cat) => ({
+      ...cat,
+      products_count: Number(scopedCategoryCounts[cat.id] ?? 0),
+      children: cat.children ? applyScopedCounts(categoryChildren(cat)) : [],
+    }));
+  };
+  const categories = applyScopedCounts(filterCategories || []);
+  const displayedAllProductsCount = scopedAllProductsCount !== null
+    ? Number(scopedAllProductsCount)
+    : (allProductsCount || categories.reduce((acc, cat) => acc + cat.products_count, 0));
 
   const maxPrice = Math.max(1000, parseInt(priceCeiling || 100000));
   
@@ -172,7 +186,11 @@ export default function ShopPage({
     const explicit = extractArrayParam('availability');
     if (explicit.length > 0) return explicit;
     const legacy = [];
-    if (urlParams.get('in_stock') === '1') legacy.push('in_stock', 'backorder');
+    if (urlParams.get('in_stock_only') === '1') {
+      legacy.push('in_stock');
+    } else if (urlParams.get('in_stock') === '1') {
+      legacy.push('in_stock', 'backorder');
+    }
     if (urlParams.get('backorder') === '1' || urlParams.get('available_to_order') === '1') legacy.push('backorder');
     if (urlParams.get('out_of_stock') === '1') legacy.push('out_of_stock');
     return [...new Set(legacy)];
@@ -288,6 +306,9 @@ export default function ShopPage({
       {isBestView && <input type="hidden" name="best" value="1" />}
       {sort && sort !== defaultSort && <input type="hidden" name="sort" value={sort} />}
       {urlParams.get('per_page') && <input type="hidden" name="per_page" value={urlParams.get('per_page')} />}
+      {!activeCategory && selectedCategories?.map((cat) => (
+        <input key={`sel-cat-${cat.id}`} type="hidden" name="categories[]" value={cat.slug} />
+      ))}
     </>
   );
   const activeVariantValues = (type) => extractArrayParam(`variants[${type}]`).map(v => v.toLowerCase());
@@ -302,8 +323,8 @@ export default function ShopPage({
     isFreeShipping ? '1' : null,
     urlParams.get('min_rating'),
     urlParams.get('discount_min'),
-  ].filter(Boolean).length + activeAvailability.length + activeBrandsList.length + activeVariantCount;
-  const hasActiveFilters = activeFilterCount > 0 || Boolean(q) || isFlashView;
+  ].filter(Boolean).length + activeAvailability.length + activeBrandsList.length + activeVariantCount + (activeCategory ? 0 : (selectedCategories?.length || 0));
+  const hasActiveFilters = activeFilterCount > 0 || Boolean(q) || isFlashView || (!activeCategory && selectedCategories?.length > 0) || Boolean(urlParams.get('category'));
 
   const removeGroupValueUrl = (prefixes, valueToRemove) => {
     const nextParams = new URLSearchParams(urlQueryString);
@@ -329,7 +350,7 @@ export default function ShopPage({
   const removeAvailabilityUrl = (bucket) => {
     const nextParams = new URLSearchParams(urlQueryString);
     nextParams.delete('page');
-    for (const legacyKey of ['availability', 'in_stock', 'backorder', 'available_to_order', 'out_of_stock']) {
+    for (const legacyKey of ['availability', 'in_stock', 'in_stock_only', 'backorder', 'available_to_order', 'out_of_stock']) {
       for (const k of [...nextParams.keys()]) {
         if (k === legacyKey || k.startsWith(`${legacyKey}[`)) {
           nextParams.delete(k);
@@ -355,6 +376,18 @@ export default function ShopPage({
   };
 
   const activeFilterChips = [];
+  if (activeCategory && urlParams.has('category')) {
+    activeFilterChips.push({ key: 'param-category', label: `Category: ${activeCategory.name}`, href: removeFilterUrl('category') });
+  }
+  if (!activeCategory && selectedCategories?.length > 0) {
+    selectedCategories.forEach((cat) => {
+      activeFilterChips.push({
+        key: `cat-${cat.id}`,
+        label: `Category: ${cat.name}`,
+        href: removeGroupValueUrl(['categories'], cat.slug),
+      });
+    });
+  }
   if (q) activeFilterChips.push({ key: 'q', label: `${activeCategory ? `In ${activeCategory.name}` : 'Search'}: ${q}`, href: removeFilterUrl(urlParams.has('search') && !urlParams.has('q') ? 'search' : 'q') });
   if (minVal) activeFilterChips.push({ key: 'min', label: `Min: ৳${minVal}`, href: removeFilterUrl('min') });
   if (maxVal) activeFilterChips.push({ key: 'max', label: `Max: ৳${maxVal}`, href: removeFilterUrl('max') });
@@ -412,6 +445,12 @@ export default function ShopPage({
     const targetPath = slug ? `/category/${slug}` : '/shop';
     const nextParams = new URLSearchParams(urlQueryString);
     nextParams.delete('page');
+    nextParams.delete('category');
+    for (const key of [...nextParams.keys()]) {
+      if (key === 'categories' || key.startsWith('categories[')) {
+        nextParams.delete(key);
+      }
+    }
     const qs = nextParams.toString();
     return qs ? `${targetPath}?${qs}` : targetPath;
   };
@@ -578,7 +617,7 @@ export default function ShopPage({
                   <div className="template-1-filter-category-list max-h-60 overflow-y-auto pr-1 custom-scrollbar">
                     <Link href={buildCategoryHref(null)} className={!activeCategory && !isCollectionView ? 'is-active' : ''}>
                       <span>All Products</span>
-                      <span>{allProductsCount || categories.reduce((acc, cat) => acc + cat.products_count, 0)}</span>
+                      <span>{displayedAllProductsCount}</span>
                     </Link>
                     {activeCategory && !q && parentCategory && (
                       <Link href={buildCategoryHref(parentCategory.slug)}>
@@ -842,7 +881,7 @@ export default function ShopPage({
                         <Link href={buildCategoryHref(null)} className={`flex items-center justify-between py-1 group ${!activeCategory && !isCollectionView ? 'text-[#f15a24] font-bold' : 'text-gray-600 hover:text-[#f15a24]'}`}>
                           <span className="truncate">All Products</span>
                           <span className={`text-xs px-2 py-0.5 rounded-full ${!activeCategory && !isCollectionView ? 'bg-[#f15a24]/10 text-[#f15a24]' : 'bg-gray-100 text-gray-500 group-hover:bg-[#f15a24]/10 group-hover:text-[#f15a24]'}`}>
-                            {allProductsCount || categories.reduce((acc, cat) => acc + cat.products_count, 0)}
+                            {displayedAllProductsCount}
                           </span>
                         </Link>
                       </li>

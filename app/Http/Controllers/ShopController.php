@@ -37,11 +37,79 @@ class ShopController extends Controller
 
     public function index(Request $request, ?Category $category = null)
     {
+        if (! $category && $request->filled('category')) {
+            $rawCategoryParam = trim((string) $request->input('category'));
+            if ($rawCategoryParam !== '') {
+                $resolvedCategory = Category::query()
+                    ->where('is_active', true)
+                    ->where(fn ($q) => ctype_digit($rawCategoryParam)
+                        ? $q->where('id', (int) $rawCategoryParam)->orWhere('slug', $rawCategoryParam)
+                        : $q->where('slug', $rawCategoryParam))
+                    ->first();
+                if ($resolvedCategory) {
+                    $category = $resolvedCategory;
+                }
+            }
+        }
+
         $categoryPath = $category ? app(CategoryHierarchyService::class)->path($category) : [];
         if ($category) {
             abort_if($categoryPath === [] || collect($categoryPath)->contains(fn ($item) => ! $item['is_active']), 404);
         }
         $categoryIds = $category?->selfAndDescendantIds(true);
+
+        $rawCategoriesInput = collect((array) $request->input('categories', []))
+            ->flatMap(fn ($val) => str_contains((string) $val, ',') ? explode(',', (string) $val) : [(string) $val])
+            ->map(fn ($val) => trim($val))
+            ->filter()
+            ->unique()
+            ->take(20)
+            ->values()
+            ->all();
+
+        $selectedCategories = [];
+        if ($rawCategoriesInput !== []) {
+            $numericIds = array_values(array_map('intval', array_filter($rawCategoriesInput, fn ($val) => ctype_digit($val))));
+            $slugValues = array_values(array_filter($rawCategoriesInput, fn ($val) => ! ctype_digit($val)));
+            $matchedCats = Category::query()
+                ->where('is_active', true)
+                ->where(function ($q) use ($numericIds, $slugValues) {
+                    if ($numericIds !== []) {
+                        $q->orWhereIn('id', $numericIds);
+                    }
+                    if ($slugValues !== []) {
+                        $q->orWhereIn('slug', $slugValues);
+                    }
+                })
+                ->orderBy('menu_order')
+                ->orderBy('name')
+                ->get();
+
+            $hierarchy = app(CategoryHierarchyService::class);
+            $multiCategoryIds = [];
+            foreach ($matchedCats as $matchedCat) {
+                $path = $hierarchy->path($matchedCat);
+                if ($path === [] || collect($path)->contains(fn ($item) => ! $item['is_active'])) {
+                    continue;
+                }
+                $selectedCategories[] = [
+                    'id' => $matchedCat->id,
+                    'name' => $matchedCat->name,
+                    'slug' => $matchedCat->slug,
+                ];
+                foreach ($matchedCat->selfAndDescendantIds(true) as $descId) {
+                    $multiCategoryIds[] = (int) $descId;
+                }
+            }
+            $multiCategoryIds = array_values(array_unique($multiCategoryIds));
+            if ($multiCategoryIds !== []) {
+                $categoryIds = $categoryIds
+                    ? array_values(array_intersect($categoryIds, $multiCategoryIds))
+                    : $multiCategoryIds;
+            } elseif (! $category) {
+                $categoryIds = [-1];
+            }
+        }
 
         $query = Product::published()
             // Listing cards do not need full descriptions, specifications, or
@@ -143,7 +211,9 @@ class ShopController extends Controller
 
         $selectedAvailability = $explicitAvailability;
         if ($selectedAvailability === []) {
-            if ($request->boolean('in_stock')) {
+            if ($request->boolean('in_stock_only')) {
+                $selectedAvailability[] = 'in_stock';
+            } elseif ($request->boolean('in_stock')) {
                 $selectedAvailability[] = 'in_stock';
                 // Legacy ?in_stock=1 (without explicit availability[]) keeps orderable backorder compatibility
                 $selectedAvailability[] = 'backorder';
@@ -356,6 +426,7 @@ class ShopController extends Controller
         $facetKeyBase = sha1(json_encode([
             'v' => $cacheVer,
             'cat' => $category?->id,
+            'cats' => array_column($selectedCategories, 'id'),
             'q' => $term,
             'min' => $minPrice,
             'max' => $maxPrice,
@@ -371,6 +442,124 @@ class ShopController extends Controller
             'hide_oos' => $hideOutOfStockByDefault,
             'free_min' => $freeShippingMin,
         ]));
+
+        $isCollectionOrSearchScoped = $isFlashPage
+            || $request->boolean('featured')
+            || $request->boolean('new')
+            || $request->boolean('best')
+            || $request->boolean('on_sale')
+            || $request->boolean('free_shipping')
+            || $term !== '';
+
+        $scopedCategoryData = null;
+        $resolveScopedCategoryData = function () use (
+            &$scopedCategoryData,
+            $isCollectionOrSearchScoped,
+            $term,
+            $matchedSearchIds,
+            $isFlashPage,
+            $flashSaleActive,
+            $request,
+            $applyOnSale,
+            $applyFreeShipping,
+            $hideOutOfStockByDefault,
+            $selectedAvailability,
+            $applyAvailabilityBuckets,
+            $pagesCache,
+            $cacheVer
+        ): array {
+            if ($scopedCategoryData !== null) {
+                return $scopedCategoryData;
+            }
+            if (! $isCollectionOrSearchScoped) {
+                return $scopedCategoryData = ['counts' => null, 'total' => null];
+            }
+
+            $scopeKey = sha1(json_encode([
+                'v' => $cacheVer,
+                'q' => $term,
+                'flash' => $isFlashPage && $flashSaleActive,
+                'featured' => $request->boolean('featured'),
+                'new' => $request->boolean('new'),
+                'best' => $request->boolean('best'),
+                'on_sale' => $request->boolean('on_sale'),
+                'free_ship' => $request->boolean('free_shipping'),
+                'avail' => $selectedAvailability,
+                'hide_oos' => $hideOutOfStockByDefault,
+            ]));
+
+            $compute = function () use (
+                $term,
+                $matchedSearchIds,
+                $isFlashPage,
+                $flashSaleActive,
+                $request,
+                $applyOnSale,
+                $applyFreeShipping,
+                $hideOutOfStockByDefault,
+                $selectedAvailability,
+                $applyAvailabilityBuckets
+            ): array {
+                $directRows = Product::published()
+                    ->when($matchedSearchIds !== null, function ($q) use ($matchedSearchIds) {
+                        if ($matchedSearchIds === []) {
+                            $q->whereRaw('1 = 0');
+                        } else {
+                            $q->whereIn('products.id', $matchedSearchIds);
+                        }
+                    })
+                    ->when($matchedSearchIds === null && $term !== '', fn ($q) => $this->applySearchFilter($q, $term))
+                    ->when($isFlashPage, fn ($q) => $flashSaleActive ? $q->where('is_flash_sale', true) : $q->whereRaw('1 = 0'))
+                    ->when($request->boolean('featured'), fn ($q) => $q->where('is_featured', true))
+                    ->when($request->boolean('new'), fn ($q) => $q->where('is_new_arrival', true))
+                    ->when($request->boolean('best'), fn ($q) => $q->where('is_best_seller', true))
+                    ->when($request->boolean('on_sale'), fn ($q) => $q->where($applyOnSale))
+                    ->when($request->boolean('free_shipping'), $applyFreeShipping)
+                    ->when(
+                        $selectedAvailability !== [],
+                        fn ($q) => $applyAvailabilityBuckets($q, $selectedAvailability),
+                        fn ($q) => $hideOutOfStockByDefault ? $applyAvailabilityBuckets($q, ['in_stock', 'backorder']) : $q
+                    )
+                    ->selectRaw('category_id, COUNT(*) as products_count')
+                    ->groupBy('category_id')
+                    ->toBase()
+                    ->get();
+
+                $directMap = [];
+                $total = 0;
+                foreach ($directRows as $row) {
+                    $count = (int) $row->products_count;
+                    if ($row->category_id !== null) {
+                        $directMap[(int) $row->category_id] = $count;
+                    }
+                    $total += $count;
+                }
+
+                $rolledUp = [];
+                $rollup = static function (array $nodes) use (&$rollup, &$rolledUp, $directMap): int {
+                    $branchSum = 0;
+                    foreach ($nodes as $node) {
+                        $id = (int) $node['id'];
+                        $selfDirect = $directMap[$id] ?? 0;
+                        $childSum = ! empty($node['children']) ? $rollup($node['children']) : 0;
+                        $nodeTotal = $selfDirect + $childSum;
+                        $rolledUp[$id] = $nodeTotal;
+                        $branchSum += $nodeTotal;
+                    }
+
+                    return $branchSum;
+                };
+                $rollup(Category::storefrontFilterTree());
+
+                return ['counts' => $rolledUp, 'total' => $total];
+            };
+
+            try {
+                return $scopedCategoryData = $pagesCache->store()->remember("shop-scoped-cats:{$scopeKey}", 300, $compute);
+            } catch (\Throwable) {
+                return $scopedCategoryData = $compute();
+            }
+        };
 
         $facetSummary = null;
         $resolveFacetSummary = function () use (&$facetSummary, $pagesCache, $facetKeyBase, $scopeBase, $applyPriceBounds, $selectedBrands, $selectedVariants, $flashSaleActive, $freeShippingMin) {
@@ -537,9 +726,12 @@ class ShopController extends Controller
             'structuredData' => fn () => $category ? app(StorefrontSeoService::class)->breadcrumbs($categoryPath) : null,
             'products' => $products,
             'activeCategory' => $category,
+            'selectedCategories' => $selectedCategories,
             'categoryPath' => array_map(fn ($item) => collect($item)->only(['id', 'name', 'slug'])->all(), $categoryPath),
             'browseCategories' => fn () => $category ? $category->children()->where('is_active', true)->where('show_in_menu', true)->get(['id', 'name', 'slug']) : [],
             'filterCategories' => fn () => Category::storefrontFilterTree(),
+            'scopedCategoryCounts' => fn () => $resolveScopedCategoryData()['counts'],
+            'scopedAllProductsCount' => fn () => $resolveScopedCategoryData()['total'],
             'allProductsCount' => fn () => (int) $catalogueStats()->total,
             'brands' => $brands,
             'brandCounts' => $brandCounts,
@@ -567,7 +759,7 @@ class ShopController extends Controller
                 'h1' => $isPlainShop ? 'Shop All Products' : null,
                 'keywords' => $categorySeo['keywords'] ?? null,
                 'robots' => $term || count(array_diff(array_keys($request->query()), ['page', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'gclid', 'fbclid'])) > 0 ? 'noindex,follow' : 'index,follow',
-                'canonical' => $request->url().($products->currentPage() > 1 ? '?page='.$products->currentPage() : ''),
+                'canonical' => ($category && ! $request->route('category') ? route('shop.category', $category->slug) : $request->url()).($products->currentPage() > 1 ? '?page='.$products->currentPage() : ''),
                 'image' => $category?->image ? $category->imageUrl() : seo_image_url(),
             ],
         ]);
@@ -584,33 +776,14 @@ class ShopController extends Controller
 
         $limit = max(1, min(8, (int) $request->input('limit', 5)));
         $categorySlug = trim((string) $request->input('category', ''));
+        $flashOnly = $request->boolean('flash');
         $pages = app(StorefrontPageCache::class);
         $cacheVersion = (int) $pages->store()->get(StorefrontPageCache::VERSION_KEY, 1);
-        $cacheKey = 'storefront:search:v'.$cacheVersion.':'.sha1(mb_strtolower($term).'|'.$categorySlug.'|'.$limit);
+        $cacheKey = 'storefront:search:v'.$cacheVersion.':'.sha1(mb_strtolower($term).'|'.$categorySlug.'|'.($flashOnly ? '1' : '0').'|'.$limit);
 
-        $payload = $pages->store()->remember($cacheKey, 120, function () use ($term, $categorySlug, $limit): array {
+        $payload = $pages->store()->remember($cacheKey, 120, function () use ($term, $categorySlug, $flashOnly, $limit): array {
             $images = app(StorefrontImageService::class);
             $categoryTermAlternatives = $this->expandTokenVariants(mb_strtolower($term));
-
-            $categories = Category::query()
-                ->where('is_active', true)
-                ->where(function ($q) use ($categoryTermAlternatives) {
-                    foreach ($categoryTermAlternatives as $variant) {
-                        $like = '%'.$this->escapeLike($variant).'%';
-                        $q->orWhereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$like]);
-                    }
-                })
-                ->orderBy('name')
-                ->limit(3)
-                ->get(['id', 'name', 'slug'])
-                ->map(fn (Category $category) => [
-                    'id' => $category->id,
-                    'name' => $category->name,
-                    'slug' => $category->slug,
-                    'url' => '/category/'.$category->slug,
-                ])
-                ->values()
-                ->all();
 
             $categoryFilterIds = null;
             if ($categorySlug !== '') {
@@ -620,12 +793,51 @@ class ShopController extends Controller
                 }
             }
 
+            $categories = Category::query()
+                ->with('parent:id,name')
+                ->where('is_active', true)
+                ->where(function ($q) use ($categoryTermAlternatives) {
+                    foreach ($categoryTermAlternatives as $variant) {
+                        $like = '%'.$this->escapeLike($variant).'%';
+                        $q->orWhereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$like]);
+                    }
+                })
+                ->orderBy('menu_order')
+                ->orderBy('name')
+                ->limit(10)
+                ->get(['id', 'name', 'slug', 'parent_id', 'menu_order'])
+                ->sortBy(fn (Category $category) => [
+                    $categoryFilterIds && in_array((int) $category->id, $categoryFilterIds, true) ? 0 : 1,
+                    (int) ($category->menu_order ?? 0),
+                    mb_strtolower($category->name),
+                ])
+                ->take(5)
+                ->map(fn (Category $category) => [
+                    'id' => $category->id,
+                    'name' => $category->name,
+                    'parent_name' => $category->parent?->name,
+                    'display_name' => $category->parent?->name
+                        ? $category->parent->name.' › '.$category->name
+                        : $category->name,
+                    'slug' => $category->slug,
+                    'url' => '/category/'.$category->slug,
+                ])
+                ->values()
+                ->all();
+
             $productQuery = Product::published()
                 ->select(['id', 'category_id', 'name', 'slug', 'sku', 'brand', 'regular_price', 'sale_price'])
                 ->with(['images:id,product_id,path,is_primary,position']);
 
             if ($categoryFilterIds) {
                 $productQuery->whereIn('category_id', $categoryFilterIds);
+            }
+            if ($flashOnly) {
+                if ($this->flashSaleTimerActive()) {
+                    $productQuery->where('is_flash_sale', true);
+                } else {
+                    $productQuery->whereRaw('1 = 0');
+                }
             }
 
             $this->applySearchFilter($productQuery, $term);

@@ -49,7 +49,10 @@ dropship_suppliers ──< dropship_supplier_categories ──> dropship_categor
 - `id` (PK), `product_id` (FK `products.id`, `cascadeOnDelete`), `slug` (unique).
 
 ### `product_images`
-- `id` (PK), `product_id` (FK `products.id`, nullable, `cascadeOnDelete`), `path`, `alt`, `is_primary` (bool `false`), `position` (uint `0`), `timestamps`.
+- `id` (PK), `product_id` (FK `products.id`, nullable, `cascadeOnDelete`), `path`, `source_url` (text nullable), `source_hash` (varchar 64 nullable indexed), `health_status` (varchar 32 default `'pending'` indexed: `pending|ok|missing_file|remote_error|unsupported|empty`), `health_checked_at` (timestamp nullable), `health_error` (varchar 255 nullable), `alt`, `is_primary` (bool `false`), `position` (uint `0`), `timestamps`.
+
+### `wishlist_items`
+- `id` (PK), `user_id` (FK `users.id`, `cascadeOnDelete`), `product_id` (FK `products.id`, `cascadeOnDelete`), `variant_label` (varchar 120 default `''`), `timestamps`; unique `(user_id, product_id, variant_label)`.
 
 ### `product_variants`
 - `id` (PK), `product_id` (FK `products.id`, `cascadeOnDelete`), `type` (`Size|Color`), `value`, `color_code` (varchar 30, nullable), `image_path` (nullable), `price_delta` (12,2 default `0`), `stock` (uint `0`), `position` (uint `0`), `timestamps`.

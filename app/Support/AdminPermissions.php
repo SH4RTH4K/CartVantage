@@ -146,7 +146,7 @@ class AdminPermissions
             'createOrder' => 'abandoned_carts.execute',
         ],
         'ReviewController' => ['approve' => 'reviews.execute', 'reject' => 'reviews.execute'],
-        'MediaController' => ['createBanners' => 'media.execute'],
+        'MediaController' => ['createBanners' => 'media.execute', 'bulkDestroy' => 'media.delete'],
         'FakeOrderGuardController' => ['index' => 'fraud_guard.view', 'checkPhone' => 'fraud_guard.execute', 'testConnection' => 'fraud_guard.execute', 'planInfo' => 'fraud_guard.view'],
         'OptimizedImageController' => ['index' => 'optimized_images.view', 'delete' => 'optimized_images.delete', 'prewarm' => 'optimized_images.execute', 'trash' => 'recovery_trash.view', 'previewTrash' => 'recovery_trash.view', 'restoreTrash' => 'recovery_trash.execute', 'purgeTrash' => 'recovery_trash.delete', 'purgeAllTrash' => 'recovery_trash.delete'],
         'SystemHealthController' => [

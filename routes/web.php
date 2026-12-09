@@ -292,6 +292,7 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::get('media', [AdminMediaController::class, 'index'])->name('media.index');
         Route::post('media', [AdminMediaController::class, 'store'])->name('media.store');
         Route::post('media/banners', [AdminMediaController::class, 'createBanners'])->name('media.banners.store');
+        Route::post('media/bulk-delete', [AdminMediaController::class, 'bulkDestroy'])->name('media.bulk-delete');
         Route::delete('media/{image}', [AdminMediaController::class, 'destroy'])->name('media.destroy');
 
         // Orders + verification workflow

@@ -70,6 +70,9 @@ class SupplierImageMirrorService
                 'path' => $already,
                 'source_url' => $image->source_url ?: $path,
                 'source_hash' => $sourceHash,
+                'health_status' => 'ok',
+                'health_checked_at' => now(),
+                'health_error' => null,
             ])->saveQuietly();
 
             return true;
@@ -89,6 +92,9 @@ class SupplierImageMirrorService
             'path' => $relative,
             'source_url' => $path,
             'source_hash' => $sourceHash,
+            'health_status' => 'ok',
+            'health_checked_at' => now(),
+            'health_error' => null,
         ])->saveQuietly();
 
         return true;

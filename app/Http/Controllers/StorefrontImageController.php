@@ -6,12 +6,13 @@ use App\Models\Banner;
 use App\Models\Category;
 use App\Models\ProductImage;
 use App\Services\CategoryHierarchyService;
+use App\Services\ProductImageHealthService;
 use App\Services\StorefrontImageService;
 use Illuminate\Http\Request;
 
 class StorefrontImageController extends Controller
 {
-    public function __invoke(Request $request, string $kind, int $id, int $width, StorefrontImageService $images)
+    public function __invoke(Request $request, string $kind, int $id, int $width, StorefrontImageService $images, ProductImageHealthService $health)
     {
         abort_unless(in_array($width, StorefrontImageService::WIDTHS, true), 404);
         $productImage = null;
@@ -37,15 +38,16 @@ class StorefrontImageController extends Controller
 
         try {
             $url = $images->optimized($source, $width);
+            if ($productImage && $productImage->health_status !== ProductImageHealthService::STATUS_OK) {
+                $health->markStatus($productImage, ProductImageHealthService::STATUS_OK);
+            }
 
             return redirect($url)
                 ->header('Cache-Control', $redirectCache)
                 ->header('X-Content-Type-Options', 'nosniff');
         } catch (\Throwable $exception) {
-            // If a supplier image is invalid, serve another image from the same
-            // product automatically. This keeps cards and product pages usable
-            // even when a supplier URL returns HTML, times out, or changes.
             if ($productImage) {
+                $health->recordFailure($productImage, $exception);
                 $fallbackImages = ProductImage::query()
                     ->where('product_id', $productImage->product_id)
                     ->where('id', '!=', $productImage->getKey())
@@ -56,17 +58,32 @@ class StorefrontImageController extends Controller
                 foreach ($fallbackImages as $fallbackImage) {
                     try {
                         $fallbackUrl = $images->optimized((string) $fallbackImage->path, $width);
+                        if ($fallbackImage->health_status !== ProductImageHealthService::STATUS_OK) {
+                            $health->markStatus($fallbackImage, ProductImageHealthService::STATUS_OK);
+                        }
 
                         return redirect($fallbackUrl)
                             ->header('Cache-Control', 'public, max-age=300')
                             ->header('X-Content-Type-Options', 'nosniff');
                     } catch (\Throwable $fallbackException) {
+                        $health->recordFailure($fallbackImage, $fallbackException);
                         continue;
                     }
                 }
             }
 
-            // A supplier failure or unsupported format must not remove imagery.
+            $reason = $exception->getMessage();
+            $confirmedDeadSource = str_contains($reason, 'HTTP ')
+                || str_contains($reason, 'non-image')
+                || str_contains($reason, 'Image is missing')
+                || str_contains($reason, 'Image dimensions are unsupported')
+                || str_contains($reason, 'Cannot decode image')
+                || str_contains($reason, 'Image exceeds size limit');
+            if ($confirmedDeadSource && ! str_contains($reason, 'GIF remains')) {
+                abort(404);
+            }
+
+            // A transient network error, SSRF skip, or animated GIF preserves fallback redirect cleanly.
             return redirect(image_url($source))
                 ->header('Cache-Control', 'public, max-age=60')
                 ->header('X-Content-Type-Options', 'nosniff');

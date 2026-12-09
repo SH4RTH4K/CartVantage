@@ -6,6 +6,7 @@ use App\Models\Banner;
 use App\Models\Category;
 use App\Models\ProductImage;
 use App\Services\Dropshipping\SupplierImageMirrorService;
+use App\Services\ProductImageHealthService;
 use App\Services\StorefrontImageService;
 use Illuminate\Console\Command;
 
@@ -14,6 +15,7 @@ class PrewarmStorefrontImages extends Command
     protected $signature = 'storefront:prewarm-images
         {--kind=all : Target kind: all, product, banner, category, or logo}
         {--product= : Only warm images belonging to this product ID}
+        {--include-drafts : Also prewarm images belonging to unpublished/draft products}
         {--limit= : Maximum number of source records per kind to warm}
         {--width= : Warm one specific width instead of kind-scoped defaults}
         {--chunk=100 : Batch size when iterating large product image sets}
@@ -21,7 +23,7 @@ class PrewarmStorefrontImages extends Command
 
     protected $description = 'Mirror supplier images cleanly and generate cached storefront WebP variants before visitors request them';
 
-    public function handle(StorefrontImageService $images, SupplierImageMirrorService $mirror): int
+    public function handle(StorefrontImageService $images, SupplierImageMirrorService $mirror, ProductImageHealthService $health): int
     {
         $kindOption = strtolower(trim((string) ($this->option('kind') ?: 'all')));
         $validKinds = ['all', 'product', 'banner', 'category', 'logo'];
@@ -97,12 +99,12 @@ class PrewarmStorefrontImages extends Command
         if (in_array('product', $kinds, true)) {
             $widths = $overrideWidth ? [$overrideWidth] : $images->widthsForKind('product');
             $query = ProductImage::query()
-                ->whereHas('product', fn ($products) => $products->published())
+                ->when(! $this->option('include-drafts'), fn ($q) => $q->whereHas('product', fn ($products) => $products->published()))
                 ->when($this->option('product'), fn ($imagesQuery, $productId) => $imagesQuery->where('product_id', (int) $productId))
                 ->orderBy('id');
 
             $processed = 0;
-            $query->chunkById($chunkSize, function ($batch) use ($images, $mirror, $widths, $shouldMirror, $limit, &$processed, &$warmed, &$mirrored, &$failed) {
+            $query->chunkById($chunkSize, function ($batch) use ($images, $mirror, $health, $widths, $shouldMirror, $limit, &$processed, &$warmed, &$mirrored, &$failed) {
                 foreach ($batch as $image) {
                     if ($limit !== null && $processed >= $limit) {
                         return false;
@@ -120,11 +122,12 @@ class PrewarmStorefrontImages extends Command
                                 $mirrored++;
                             }
                         } catch (\Throwable $exception) {
+                            $health->recordFailure($image, $exception);
                             $this->warn("Mirror image {$image->getKey()}: {$exception->getMessage()}");
                         }
                     }
 
-                    $this->warmSource($images, (string) $image->path, $widths, "Image {$image->getKey()}", $warmed, $failed);
+                    $this->warmSource($images, (string) $image->path, $widths, "Image {$image->getKey()}", $warmed, $failed, $health, $image);
                 }
 
                 return true;
@@ -137,15 +140,35 @@ class PrewarmStorefrontImages extends Command
     }
 
     /** @param list<int> $widths */
-    private function warmSource(StorefrontImageService $images, string $source, array $widths, string $label, int &$warmed, int &$failed): void
-    {
+    private function warmSource(
+        StorefrontImageService $images,
+        string $source,
+        array $widths,
+        string $label,
+        int &$warmed,
+        int &$failed,
+        ?ProductImageHealthService $health = null,
+        ?ProductImage $record = null,
+    ): void {
+        $lastError = null;
+        $anyWarmed = false;
         foreach ($widths as $width) {
             try {
                 $images->optimized($source, $width);
                 $warmed++;
+                $anyWarmed = true;
             } catch (\Throwable $exception) {
                 $failed++;
+                $lastError = $exception;
                 $this->warn("{$label} ({$width}px): {$exception->getMessage()}");
+            }
+        }
+
+        if ($record && $health) {
+            if ($anyWarmed && $lastError === null) {
+                $health->markStatus($record, ProductImageHealthService::STATUS_OK);
+            } elseif ($lastError !== null) {
+                $health->recordFailure($record, $lastError);
             }
         }
     }

@@ -320,6 +320,10 @@ class StorefrontImageService
             $ips = array_map(fn ($ip) => str_contains($ip, ':') ? '['.$ip.']' : $ip, $validated->resolvedIps);
 
             $response = Http::setHandler(new \GuzzleHttp\Handler\CurlHandler)
+                ->withHeaders([
+                    'User-Agent' => 'Mozilla/5.0 (compatible; CartVantageImageFetcher/1.0)',
+                    'Accept' => 'image/avif,image/webp,image/png,image/jpeg,image/*,*/*;q=0.8',
+                ])
                 ->withOptions([
                     'allow_redirects' => false,
                     'stream' => true,
@@ -341,8 +345,15 @@ class StorefrontImageService
                 continue;
             }
 
-            if (! $response->successful() || (int) $response->header('Content-Length') > self::MAX_IMAGE_BYTES) {
-                throw new RuntimeException('Image fetch failed.');
+            if (! $response->successful()) {
+                throw new RuntimeException("Image fetch failed (HTTP {$response->status()}).");
+            }
+            if ((int) $response->header('Content-Length') > self::MAX_IMAGE_BYTES) {
+                throw new RuntimeException('Image exceeds size limit.');
+            }
+            $contentType = strtolower(trim((string) $response->header('Content-Type')));
+            if ($contentType !== '' && (str_starts_with($contentType, 'text/') || str_contains($contentType, 'html'))) {
+                throw new RuntimeException('Remote returned non-image response.');
             }
 
             $stream = $response->toPsrResponse()->getBody();
@@ -384,6 +395,16 @@ class StorefrontImageService
         }
         $absolute = realpath(public_path(ltrim($path, '/')));
         $root = realpath(public_path(explode('/', trim($path, '/'))[0]));
+        if ((! $absolute || ! $root || ! str_starts_with($absolute, $root.DIRECTORY_SEPARATOR) || ! is_file($absolute))
+            && str_starts_with($path, '/storage/')) {
+            $storageRelative = substr($path, strlen('/storage/'));
+            $storageRoot = realpath(storage_path('app/public'));
+            $storageCandidate = $storageRoot ? realpath(storage_path('app/public/'.$storageRelative)) : false;
+            if ($storageCandidate && $storageRoot && str_starts_with($storageCandidate, $storageRoot.DIRECTORY_SEPARATOR) && is_file($storageCandidate)) {
+                $absolute = $storageCandidate;
+                $root = $storageRoot;
+            }
+        }
         if (! $absolute || ! $root || ! str_starts_with($absolute, $root.DIRECTORY_SEPARATOR) || ! is_file($absolute)) {
             throw new RuntimeException('Image is missing.');
         }

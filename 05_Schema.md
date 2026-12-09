@@ -49,7 +49,7 @@ dropship_suppliers ──< dropship_supplier_categories ──> dropship_categor
 - `id` (PK), `product_id` (FK `products.id`, `cascadeOnDelete`), `slug` (unique).
 
 ### `product_images`
-- `id` (PK), `product_id` (FK `products.id`, nullable, `cascadeOnDelete`), `path`, `source_url` (text nullable), `source_hash` (varchar 64 nullable indexed), `health_status` (varchar 32 default `'pending'` indexed: `pending|ok|missing_file|remote_error|unsupported|empty`), `health_checked_at` (timestamp nullable), `health_error` (varchar 255 nullable), `alt`, `is_primary` (bool `false`), `position` (uint `0`), `timestamps`.
+- `id` (PK), `product_id` (FK `products.id`, nullable, `cascadeOnDelete`), `path`, `source_url` (text nullable), `source_hash` (varchar 64 nullable indexed), `health_status` (varchar 32 default `'pending'` indexed: `pending|ok|missing_file|remote_error|unsupported|empty`), `health_checked_at` (timestamp nullable), `health_error` (varchar 255 nullable), `alt`, `is_primary` (bool `false`), `position` (uint `0`), `timestamps`. Also referenced by `product_variants.image_path`, `categories.image`, `banners.image`, and branding keys in `settings` (queried dynamically by `MediaController` and `MediaLifecycleService`).
 
 ### `wishlist_items`
 - `id` (PK), `user_id` (FK `users.id`, `cascadeOnDelete`), `product_id` (FK `products.id`, `cascadeOnDelete`), `variant_label` (varchar 120 default `''`), `timestamps`; unique `(user_id, product_id, variant_label)`.

@@ -623,7 +623,7 @@ export default function ProductsIndex({
                 </a>
               )}
               {canViewSeo && (
-                <a href="/admin/seo-completion" className="rounded-xl bg-white border border-gray-200 px-4 py-2.5 text-sm font-semibold text-gray-600 hover:border-gray-300">
+                <a href="/admin/settings/seo-completion" className="rounded-xl bg-white border border-gray-200 px-4 py-2.5 text-sm font-semibold text-gray-600 hover:border-gray-300">
                   SEO audit
                 </a>
               )}

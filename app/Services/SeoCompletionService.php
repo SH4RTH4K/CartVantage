@@ -64,8 +64,20 @@ class SeoCompletionService
 
     public function englishNames(): array
     {
-        return $this->pending(Product::class)->orderBy('id')->get(['id', 'name'])->filter(fn ($product) => preg_match('/\p{Bengali}/u', $product->name))
-            ->groupBy('name')->map(fn ($records, $name) => ['id' => $records->first()->id, 'name' => $name, 'count' => $records->count()])->values()->all();
+        $grouped = [];
+        $this->pending(Product::class)->orderBy('id')->chunkById(500, function ($records) use (&$grouped): void {
+            foreach ($records as $product) {
+                if (! preg_match('/\p{Bengali}/u', (string) $product->name)) {
+                    continue;
+                }
+                if (! isset($grouped[$product->name])) {
+                    $grouped[$product->name] = ['id' => $product->id, 'name' => $product->name, 'count' => 0];
+                }
+                $grouped[$product->name]['count']++;
+            }
+        });
+
+        return array_values($grouped);
     }
 
     public function proposed(Category|Product $record, ?string $englishName = null): array
@@ -192,11 +204,13 @@ class SeoCompletionService
                         }
                     }
                 });
+                gc_collect_cycles();
             }
             $audit['status'] = 'completed';
             $audit['result'] = $result;
             Storage::disk('local')->put($path, json_encode($audit, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
             app(SitemapService::class)->invalidate();
+            app(StorefrontPageCache::class)->invalidate();
 
             return $result;
         } finally {

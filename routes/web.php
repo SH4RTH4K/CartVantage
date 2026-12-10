@@ -453,6 +453,7 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::resource('blocked-phones', BlockedPhoneController::class)->only(['index', 'store', 'destroy']);
 
         // System
+        Route::get('seo-completion', [SeoCompletionController::class, 'redirectAlias'])->name('seo-completion.alias');
         Route::middleware('permission:settings.manage')->group(function () {
             Route::get('settings/seo-completion', [SeoCompletionController::class, 'index'])->name('seo-completion.index');
             Route::post('settings/seo-completion/translate', [SeoCompletionController::class, 'translate'])->middleware('throttle:30,1')->name('seo-completion.translate');

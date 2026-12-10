@@ -11,9 +11,27 @@ use RuntimeException;
 
 class SeoCompletionController extends Controller
 {
-    public function index(SeoCompletionService $seo)
+    public function index(Request $request, SeoCompletionService $seo)
     {
-        return Inertia::render('Admin/SeoCompletion', ['summary' => $seo->summary(), 'samples' => $seo->preview(), 'englishNames' => $seo->englishNames(), 'result' => session('seo_completion_result')]);
+        $user = $request->user();
+
+        return Inertia::render('Admin/SeoCompletion', [
+            'summary' => $seo->summary(),
+            'samples' => $seo->preview(),
+            'englishNames' => $seo->englishNames(),
+            'result' => session('seo_completion_result'),
+            'canExecute' => $user->hasPermission('seo_completion.execute'),
+            'canViewSettings' => $user->hasPermission('settings.view'),
+            'canViewProducts' => $user->hasPermission('products.view'),
+            'canEditProducts' => $user->hasPermission('products.edit'),
+            'canEditCategories' => $user->hasPermission('categories.edit'),
+            'canViewTranslationSettings' => $user->hasPermission('translation_settings.view'),
+        ]);
+    }
+
+    public function redirectAlias()
+    {
+        return redirect()->route('admin.seo-completion.index');
     }
 
     public function translate(Request $request, SeoNameTranslationService $translator)

@@ -31,7 +31,7 @@ async function mount(props = {}, opts = {}) {
     };
   });
   const context = vm.createContext({ React, useState, useEffect, useRef, URLSearchParams, router, window: globalThis.window,
-    fetch: fakeFetch,
+    fetch: fakeFetch, setTimeout, clearTimeout,
     document: { querySelector: () => ({ getAttribute: () => 'csrf-test-token' }) },
     Head: () => null, AdminLayout: ({ children }) => React.createElement('main', {}, children),
     usePage: () => ({ url: '/admin/products?q=Speaker&status=published&page=2', props: { app: { currency_symbol: '৳' }, errors: {} } }),
@@ -358,7 +358,7 @@ test('catalog gates Inventory, SEO audit, Export CSV, Duplicate, and Stock links
   } finally { await permitted.close(); }
 });
 
-test('Audit images runs progressive incremental JSON batches, updates counts, and reloads catalog', async () => {
+test('Audit images runs progressive incremental JSON batches, retries transient 503, updates counts, and reloads catalog', async () => {
   const requests = [];
   const app = await mount({}, {
     fetch: async (url, init) => {
@@ -369,6 +369,66 @@ test('Audit images runs progressive incremental JSON batches, updates counts, an
           ok: true,
           status: 200,
           json: async () => ({ checked: 15, ok: 13, broken: 2, remaining: 5, total_target: 20, next_after_id: 15, missing_products: 1 }),
+        };
+      }
+      if (requests.length === 2) {
+        return {
+          ok: false,
+          status: 503,
+          json: async () => ({ message: 'Temporary gateway timeout' }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ checked: 5, ok: 5, broken: 0, remaining: 0, total_target: 20, next_after_id: 20, missing_products: 1 }),
+      };
+    },
+  });
+
+  try {
+    const auditBtn = app.renderer.root.findAllByType('button').find(btn => btn.children[0] === 'Audit images');
+    await app.click(auditBtn);
+    await new Promise(resolve => setTimeout(resolve, 650));
+
+    assert.equal(requests.length, 3);
+    assert.equal(requests[0].headers['X-CSRF-TOKEN'], 'csrf-test-token');
+    assert.deepEqual(requests[0].body, { verify_remote: true, repair: true, scope: 'unchecked', after_id: 0, limit: 80, remote_limit: 10 });
+    assert.deepEqual(requests[1].body, { verify_remote: true, repair: true, scope: 'unchecked', after_id: 15, limit: 80, remote_limit: 10 });
+    assert.deepEqual(requests[2].body, { verify_remote: true, repair: true, scope: 'unchecked', after_id: 15, limit: 80, remote_limit: 10 });
+    assert.equal(app.reloadCalls.length, 1);
+
+    const panel = app.renderer.root.findByProps({ 'aria-label': 'Image audit progress' });
+    const treeText = JSON.stringify(app.renderer.toJSON());
+    assert.match(treeText, /Image audit complete/);
+    assert.match(treeText, /20/);
+    assert.match(treeText, /Shortlist image issues/);
+
+    const shortlistBtn = panel.findAllByType('button').find(btn => btn.children[0] === 'Shortlist image issues');
+    await app.click(shortlistBtn);
+    assert.equal(app.calls[0].data.health, 'image_issues');
+  } finally { await app.close(); }
+});
+
+test('Audit images shows amber paused banner with Continue cursor when interrupted with remaining rows', async () => {
+  const requests = [];
+  let failSecondBatch = true;
+  const app = await mount({ canViewMedia: true }, {
+    fetch: async (url, init) => {
+      const body = JSON.parse(init.body);
+      requests.push(body);
+      if (body.after_id === 0) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ checked: 15, ok: 13, broken: 2, remaining: 5, total_target: 20, next_after_id: 15, missing_products: 1 }),
+        };
+      }
+      if (failSecondBatch) {
+        return {
+          ok: false,
+          status: 500,
+          json: async () => ({ message: 'Batch timed out' }),
         };
       }
       return {
@@ -383,22 +443,77 @@ test('Audit images runs progressive incremental JSON batches, updates counts, an
     const auditBtn = app.renderer.root.findAllByType('button').find(btn => btn.children[0] === 'Audit images');
     await app.click(auditBtn);
 
-    assert.equal(requests.length, 2);
-    assert.equal(requests[0].headers['X-CSRF-TOKEN'], 'csrf-test-token');
-    assert.deepEqual(requests[0].body, { verify_remote: true, repair: true, scope: 'pending', after_id: 0, limit: 15 });
-    assert.deepEqual(requests[1].body, { verify_remote: true, repair: true, scope: 'pending', after_id: 15, limit: 15 });
-    assert.equal(app.reloadCalls.length, 1);
+    const pausedTree = JSON.stringify(app.renderer.toJSON());
+    assert.doesNotMatch(pausedTree, /Image audit complete/);
+    assert.match(pausedTree, /Image audit paused/);
+    assert.match(pausedTree, /Batch timed out/);
+    assert.match(pausedTree, /"5"," remaining"/);
+    assert.match(pausedTree, /Media manager/);
 
     const panel = app.renderer.root.findByProps({ 'aria-label': 'Image audit progress' });
-    const treeText = JSON.stringify(app.renderer.toJSON());
-    assert.match(treeText, /Image audit complete/);
-    assert.match(treeText, /20/);
-    assert.match(treeText, /Shortlist image issues/);
+    const continueBtn = panel.findAllByType('button').find(btn => String(btn.children.join('')).includes('Continue audit'));
+    assert.ok(continueBtn);
 
-    const shortlistBtn = panel.findAllByType('button').find(btn => btn.children[0] === 'Shortlist image issues');
-    await app.click(shortlistBtn);
-    assert.equal(app.calls[0].data.health, 'image_issues');
+    failSecondBatch = false;
+    await app.click(continueBtn);
+
+    assert.equal(requests[requests.length - 1].after_id, 15);
+    const doneTree = JSON.stringify(app.renderer.toJSON());
+    assert.match(doneTree, /Image audit complete/);
+    assert.match(doneTree, /20/);
   } finally { await app.close(); }
+});
+
+test('Audit images shows amber paused heading with remaining count when user clicks Stop mid-run', async () => {
+  let releaseSecondFetch;
+  let callCount = 0;
+  const app = await mount({}, {
+    fetch: async () => {
+      callCount += 1;
+      if (callCount === 1) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ checked: 15, ok: 15, broken: 0, remaining: 5, total_target: 20, next_after_id: 15, missing_products: 0 }),
+        };
+      }
+      return new Promise(resolve => {
+        releaseSecondFetch = () => resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({ checked: 0, ok: 0, broken: 0, remaining: 5, total_target: 20, next_after_id: 15, missing_products: 0 }),
+        });
+      });
+    },
+  });
+
+  let runPromise;
+  try {
+    const auditBtn = app.renderer.root.findAllByType('button').find(btn => btn.children[0] === 'Audit images');
+    await act(async () => {
+      runPromise = auditBtn.props.onClick();
+      await new Promise(resolve => setTimeout(resolve, 25));
+    });
+
+    const stopBtn = app.renderer.root.findAllByType('button').find(btn => btn.children[0] === 'Stop');
+    assert.ok(stopBtn);
+    await act(async () => {
+      stopBtn.props.onClick();
+      releaseSecondFetch?.();
+      await runPromise;
+    });
+
+    const pausedTree = JSON.stringify(app.renderer.toJSON());
+    assert.match(pausedTree, /Image audit paused — 5 remaining/);
+    const panel = app.renderer.root.findByProps({ 'aria-label': 'Image audit progress' });
+    const continueBtn = panel.findAllByType('button').find(btn => btn.children.join('') === 'Continue audit (5 left)');
+    assert.ok(continueBtn);
+    assert.doesNotMatch(pausedTree, /Image audit complete/);
+  } finally {
+    releaseSecondFetch?.();
+    await act(async () => { await runPromise; });
+    await app.close();
+  }
 });
 
 test('Audit images shows inline error banner on server failure and supports Fast local disk check mode', async () => {
@@ -419,7 +534,7 @@ test('Audit images shows inline error banner on server failure and supports Fast
     const auditBtn = app.renderer.root.findAllByType('button').find(btn => btn.children[0] === 'Audit images');
     await app.click(auditBtn);
 
-    assert.deepEqual(requests[0], { verify_remote: false, repair: false, scope: 'all', after_id: 0, limit: 120 });
+    assert.deepEqual(requests[0], { verify_remote: false, repair: false, scope: 'all', after_id: 0, limit: 150, remote_limit: 10 });
     assert.equal(app.calls.length, 0);
     const alert = app.renderer.root.findByProps({ role: 'alert' });
     assert.ok(alert);

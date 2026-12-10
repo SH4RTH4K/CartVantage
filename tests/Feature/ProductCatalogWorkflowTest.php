@@ -599,4 +599,124 @@ class ProductCatalogWorkflowTest extends TestCase
             }
         }
     }
+
+    public function test_audit_images_supports_unchecked_and_issues_scopes_and_mixed_remote_budget(): void
+    {
+        $editor = User::factory()->create(['role' => 'staff', 'permissions' => ['products.view', 'products.edit']]);
+        $product = $this->product(['name' => 'Mixed Audit Product']);
+
+        $localRel = '/uploads/test-audit-ok-' . uniqid() . '.png';
+        $localAbs = public_path(ltrim($localRel, '/'));
+        if (!is_dir(dirname($localAbs))) {
+            mkdir(dirname($localAbs), 0775, true);
+        }
+        $localBytes = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
+        file_put_contents($localAbs, $localBytes);
+
+        try {
+            $this->partialMock(\App\Services\StorefrontImageService::class, function ($mock) {
+                $mock->shouldReceive('optimized')->andReturn('/uploads/mock-optimized.webp');
+            });
+
+            // Already-checked OK and already-flagged remote_error images should be skipped by scope=unchecked
+            $alreadyOk = $product->images()->create([
+                'path' => $localRel,
+                'is_primary' => true,
+                'health_status' => 'ok',
+                'health_checked_at' => now(),
+            ]);
+            $alreadyRemoteErr = $product->images()->create([
+                'path' => 'https://cdn.example.test/already-broken.jpg',
+                'is_primary' => false,
+                'health_status' => 'remote_error',
+                'health_checked_at' => now(),
+            ]);
+
+            // Pending local OK + 2 pending remote images to test mixed remote_limit=1 stopping cleanly
+            $pendingLocal = $product->images()->create([
+                'path' => $localRel,
+                'is_primary' => false,
+                'health_status' => 'pending',
+                'health_checked_at' => null,
+            ]);
+            $pendingRemote1 = $product->images()->create([
+                'path' => 'https://cdn.example.test/pending-1.jpg',
+                'is_primary' => false,
+                'health_status' => 'pending',
+                'health_checked_at' => null,
+            ]);
+            $pendingRemote2 = $product->images()->create([
+                'path' => 'https://cdn.example.test/pending-2.jpg',
+                'is_primary' => false,
+                'health_status' => 'pending',
+                'health_checked_at' => null,
+            ]);
+
+            // 1) scope=unchecked with verify_remote=true and remote_limit=1 checks pendingLocal + pendingRemote1, then stops early before pendingRemote2
+            $res1 = $this->actingAs($editor)
+                ->postJson('/admin/products/audit-images', [
+                    'verify_remote' => true,
+                    'repair' => false,
+                    'scope' => 'unchecked',
+                    'after_id' => 0,
+                    'limit' => 80,
+                    'remote_limit' => 1,
+                ])
+                ->assertOk()
+                ->json();
+
+            $this->assertSame(2, $res1['checked']);
+            $this->assertSame(2, $res1['ok']);
+            $this->assertSame(0, $res1['broken']);
+            $this->assertSame(1, $res1['remote_fetched']);
+            $this->assertSame(1, $res1['remaining']);
+            $this->assertTrue((bool) $res1['stopped_early']);
+            $this->assertSame($pendingRemote1->id, $res1['next_after_id']);
+            $this->assertSame('remote_error', $alreadyRemoteErr->fresh()->health_status);
+            $this->assertSame('ok', $pendingLocal->fresh()->health_status);
+            $this->assertSame('ok', $pendingRemote1->fresh()->health_status);
+            $this->assertSame('pending', $pendingRemote2->fresh()->health_status);
+
+            // 2) Resuming scope=unchecked finishes pendingRemote2 and skips alreadyOk + alreadyRemoteErr
+            $res2 = $this->actingAs($editor)
+                ->postJson('/admin/products/audit-images', [
+                    'verify_remote' => true,
+                    'repair' => false,
+                    'scope' => 'unchecked',
+                    'after_id' => $res1['next_after_id'],
+                    'limit' => 80,
+                    'remote_limit' => 1,
+                ])
+                ->assertOk()
+                ->json();
+
+            $this->assertSame(1, $res2['checked']);
+            $this->assertSame(1, $res2['ok']);
+            $this->assertSame(0, $res2['remaining']);
+            $this->assertSame('ok', $pendingRemote2->fresh()->health_status);
+
+            // 3) scope=issues only re-audits alreadyRemoteErr (broken) and skips ok rows
+            $resIssues = $this->actingAs($editor)
+                ->postJson('/admin/products/audit-images', [
+                    'verify_remote' => true,
+                    'repair' => false,
+                    'scope' => 'issues',
+                    'after_id' => 0,
+                    'limit' => 80,
+                    'remote_limit' => 10,
+                ])
+                ->assertOk()
+                ->json();
+
+            $this->assertSame(1, $resIssues['checked']);
+            $this->assertSame(1, $resIssues['ok']);
+            $this->assertSame(0, $resIssues['broken']);
+            $this->assertSame('ok', $alreadyRemoteErr->fresh()->health_status);
+            $this->assertSame('ok', $alreadyOk->fresh()->health_status);
+        } finally {
+            if (is_file($localAbs)) {
+                @unlink($localAbs);
+            }
+        }
+    }
 }

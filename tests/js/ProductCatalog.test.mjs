@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import React, { act, useEffect, useState } from 'react';
+import React, { act, useEffect, useRef, useState } from 'react';
 import { create } from 'react-test-renderer';
 import { router } from '@inertiajs/react';
 import { transformWithOxc } from 'vite';
@@ -15,17 +15,31 @@ const { code } = await transformWithOxc(source, filename.pathname, { jsx: { runt
 const product = { id: 7, name: 'Sample Speaker', sku: 'SKU-7', is_published: true, stock_quantity: 0, price: '0.00', regular_price: '500.00', sale_price: '0.00', image_url: '/storage/products/sample.jpg', url_key: 'sample-speaker-SKU-7', selling_price: '400.00', variants_count: 0, has_variants: false };
 const defaults = { products: { data: [product], total: 1, current_page: 1, links: [] }, filters: { q: 'Speaker', category: 2, supplier: '', status: 'published', stock: '', type: '', sort: 'relevance', per_page: 15 }, canEdit: true, canDelete: false };
 
-async function mount(props = {}) {
-  const calls = []; const originals = Object.fromEntries(['get', 'patch', 'post', 'delete'].map(method => [method, router[method]]));
-  for (const method of Object.keys(originals)) router[method] = (url, data, options) => calls.push({ method, url, data: JSON.parse(JSON.stringify(data)), options });
-  const context = vm.createContext({ React, useState, useEffect, URLSearchParams, router, window: globalThis.window,
+async function mount(props = {}, opts = {}) {
+  const calls = [];
+  const fetchCalls = [];
+  const reloadCalls = [];
+  const originals = Object.fromEntries(['get', 'patch', 'post', 'delete', 'reload'].map(method => [method, router[method]]));
+  for (const method of ['get', 'patch', 'post', 'delete']) router[method] = (url, data, options) => calls.push({ method, url, data: JSON.parse(JSON.stringify(data)), options });
+  router.reload = options => reloadCalls.push(options);
+  const fakeFetch = opts.fetch || (async (url, init) => {
+    fetchCalls.push({ url, init, body: JSON.parse(init?.body || '{}') });
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ checked: 0, ok: 0, broken: 0, remaining: 0, total_target: 0, next_after_id: 0, missing_products: 0 }),
+    };
+  });
+  const context = vm.createContext({ React, useState, useEffect, useRef, URLSearchParams, router, window: globalThis.window,
+    fetch: fakeFetch,
+    document: { querySelector: () => ({ getAttribute: () => 'csrf-test-token' }) },
     Head: () => null, AdminLayout: ({ children }) => React.createElement('main', {}, children),
     usePage: () => ({ url: '/admin/products?q=Speaker&status=published&page=2', props: { app: { currency_symbol: '৳' }, errors: {} } }),
   });
   vm.runInContext(`${code}\nglobalThis.Component = ProductsIndex;`, context);
   let renderer; let currentProps = { ...defaults, ...props };
   await act(async () => { renderer = create(React.createElement(context.Component, currentProps)); });
-  return { renderer, calls,
+  return { renderer, calls, fetchCalls, reloadCalls,
     change: async (element, value) => { await act(async () => element.props.onChange({ target: { value } })); },
     click: async element => { await act(async () => element.props.onClick()); },
     submit: async () => { await act(async () => renderer.root.findByType('form').props.onSubmit({ preventDefault() {} })); },
@@ -286,6 +300,7 @@ test('catalog gates Inventory, SEO audit, Export CSV, Duplicate, and Stock links
     const links = hidden.renderer.root.findAllByType('a').map(link => link.children.join(''));
     assert.equal(links.includes('Inventory'), false);
     assert.equal(links.includes('SEO audit'), false);
+    assert.equal(links.includes('Media manager'), false);
     assert.equal(links.includes('Export CSV'), false);
     assert.equal(links.includes('Add product'), false);
     assert.equal(links.includes('Duplicate'), false);
@@ -312,10 +327,12 @@ test('catalog gates Inventory, SEO audit, Export CSV, Duplicate, and Stock links
     canExport: true,
     canViewInventory: true,
     canViewSeo: true,
+    canViewMedia: true,
   });
   try {
     const renderedLinks = permitted.renderer.root.findAllByType('a');
     assert.ok(renderedLinks.some(link => link.children.includes('SEO audit')));
+    assert.ok(renderedLinks.some(link => link.children.includes('Media manager') && String(link.props.href).includes('/admin/media?usage=broken')));
     assert.ok(renderedLinks.some(link => link.children.includes('Duplicate')));
     assert.ok(renderedLinks.some(link => link.children.includes('Stock')));
     const exporter = renderedLinks.find(link => link.children.includes('Export CSV'));
@@ -337,4 +354,73 @@ test('catalog gates Inventory, SEO audit, Export CSV, Duplicate, and Stock links
     await permitted.click(promoChip);
     assert.equal(Object.hasOwn(permitted.calls[0].data, 'flag'), false);
   } finally { await permitted.close(); }
+});
+
+test('Audit images runs progressive incremental JSON batches, updates counts, and reloads catalog', async () => {
+  const requests = [];
+  const app = await mount({}, {
+    fetch: async (url, init) => {
+      const body = JSON.parse(init.body);
+      requests.push({ url, headers: init.headers, body });
+      if (requests.length === 1) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ checked: 15, ok: 13, broken: 2, remaining: 5, total_target: 20, next_after_id: 15, missing_products: 1 }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ checked: 5, ok: 5, broken: 0, remaining: 0, total_target: 20, next_after_id: 20, missing_products: 1 }),
+      };
+    },
+  });
+
+  try {
+    const auditBtn = app.renderer.root.findAllByType('button').find(btn => btn.children[0] === 'Audit images');
+    await app.click(auditBtn);
+
+    assert.equal(requests.length, 2);
+    assert.equal(requests[0].headers['X-CSRF-TOKEN'], 'csrf-test-token');
+    assert.deepEqual(requests[0].body, { verify_remote: true, repair: true, scope: 'pending', after_id: 0, limit: 15 });
+    assert.deepEqual(requests[1].body, { verify_remote: true, repair: true, scope: 'pending', after_id: 15, limit: 15 });
+    assert.equal(app.reloadCalls.length, 1);
+
+    const panel = app.renderer.root.findByProps({ 'aria-label': 'Image audit progress' });
+    const treeText = JSON.stringify(app.renderer.toJSON());
+    assert.match(treeText, /Image audit complete/);
+    assert.match(treeText, /20/);
+    assert.match(treeText, /Shortlist image issues/);
+
+    const shortlistBtn = panel.findAllByType('button').find(btn => btn.children[0] === 'Shortlist image issues');
+    await app.click(shortlistBtn);
+    assert.equal(app.calls[0].data.health, 'image_issues');
+  } finally { await app.close(); }
+});
+
+test('Audit images shows inline error banner on server failure and supports Fast local disk check mode', async () => {
+  const requests = [];
+  const app = await mount({}, {
+    fetch: async (url, init) => {
+      requests.push(JSON.parse(init.body));
+      return {
+        ok: false,
+        status: 500,
+        json: async () => ({ message: 'Server busy during batch.' }),
+      };
+    },
+  });
+
+  try {
+    await app.change(app.renderer.root.findByProps({ 'aria-label': 'Audit image mode' }), 'local_only');
+    const auditBtn = app.renderer.root.findAllByType('button').find(btn => btn.children[0] === 'Audit images');
+    await app.click(auditBtn);
+
+    assert.deepEqual(requests[0], { verify_remote: false, repair: false, scope: 'all', after_id: 0, limit: 120 });
+    assert.equal(app.calls.length, 0);
+    const alert = app.renderer.root.findByProps({ role: 'alert' });
+    assert.ok(alert);
+    assert.match(JSON.stringify(app.renderer.toJSON()), /Server busy during batch\./);
+  } finally { await app.close(); }
 });

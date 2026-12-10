@@ -432,4 +432,87 @@ class ProductCatalogWorkflowTest extends TestCase
             ->assertOk()
             ->assertJson(['cleared' => true, 'count' => 0]);
     }
+
+    public function test_incremental_json_audit_prioritizes_pending_rows_uses_cursor_pagination_and_exposes_can_view_media(): void
+    {
+        $category = Category::create(['name' => 'Audit Apparel', 'slug' => 'audit-apparel']);
+        $healthyFile = 'uploads/products/audit-ok-'.bin2hex(random_bytes(4)).'.png';
+        if (! is_dir(public_path('uploads/products'))) {
+            mkdir(public_path('uploads/products'), 0775, true);
+        }
+        $bmp = imagecreatetruecolor(64, 64);
+        imagepng($bmp, public_path($healthyFile));
+        imagedestroy($bmp);
+
+        try {
+            $alreadyOk = Product::create(['category_id' => $category->id, 'name' => 'Already OK Item', 'regular_price' => 500, 'stock_quantity' => 5, 'is_published' => true]);
+            $alreadyOk->images()->create([
+                'path' => $healthyFile,
+                'is_primary' => true,
+                'health_status' => 'ok',
+                'health_checked_at' => now()->subDay(),
+            ]);
+
+            $pendingMissing = Product::create(['category_id' => $category->id, 'name' => 'Pending Missing Item', 'regular_price' => 600, 'stock_quantity' => 5, 'is_published' => true]);
+            $imgMissing = $pendingMissing->images()->create([
+                'path' => 'uploads/products/missing-'.bin2hex(random_bytes(4)).'.jpg',
+                'is_primary' => true,
+            ]);
+
+            $pendingValid = Product::create(['category_id' => $category->id, 'name' => 'Pending Valid Item', 'regular_price' => 700, 'stock_quantity' => 5, 'is_published' => true]);
+            $imgValid = $pendingValid->images()->create([
+                'path' => $healthyFile,
+                'is_primary' => true,
+            ]);
+
+            $viewNoMedia = User::factory()->create(['role' => 'staff', 'permissions' => ['products.view']]);
+            $this->actingAs($viewNoMedia)->get('/admin/products')
+                ->assertOk()
+                ->assertInertia(fn (Assert $page) => $page->where('canViewMedia', false));
+
+            $editorWithMedia = User::factory()->create(['role' => 'staff', 'permissions' => ['products.view', 'products.edit', 'media.view']]);
+            $this->actingAs($editorWithMedia)->get('/admin/products')
+                ->assertOk()
+                ->assertInertia(fn (Assert $page) => $page->where('canViewMedia', true));
+
+            // Pending scope skips already-checked OK image and processes batch 1 (limit=1 -> remaining=1)
+            $batch1 = $this->actingAs($editorWithMedia)
+                ->postJson('/admin/products/audit-images', [
+                    'verify_remote' => false,
+                    'repair' => false,
+                    'scope' => 'pending',
+                    'after_id' => 0,
+                    'limit' => 1,
+                ])
+                ->assertOk()
+                ->json();
+
+            $this->assertSame(1, $batch1['checked']);
+            $this->assertSame(1, $batch1['broken']);
+            $this->assertSame(1, $batch1['remaining']);
+            $this->assertSame($imgMissing->id, $batch1['next_after_id']);
+            $this->assertSame('missing_file', $imgMissing->fresh()->health_status);
+
+            // Batch 2 advances past cursor and completes remaining pending image
+            $batch2 = $this->actingAs($editorWithMedia)
+                ->postJson('/admin/products/audit-images', [
+                    'verify_remote' => false,
+                    'repair' => false,
+                    'scope' => 'pending',
+                    'after_id' => $batch1['next_after_id'],
+                    'limit' => 10,
+                ])
+                ->assertOk()
+                ->json();
+
+            $this->assertSame(1, $batch2['checked']);
+            $this->assertSame(1, $batch2['ok']);
+            $this->assertSame(0, $batch2['remaining']);
+            $this->assertSame('ok', $imgValid->fresh()->health_status);
+        } finally {
+            if (is_file(public_path($healthyFile))) {
+                unlink(public_path($healthyFile));
+            }
+        }
+    }
 }

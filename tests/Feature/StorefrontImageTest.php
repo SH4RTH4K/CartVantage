@@ -108,4 +108,36 @@ class StorefrontImageTest extends TestCase
         $this->assertSame('missing_file', $missingImg->fresh()->health_status);
         $this->assertSame('remote_error', $remoteImg->fresh()->health_status);
     }
+
+    public function test_image_health_service_scrubs_invalid_utf8_errors_and_supports_storage_fallback(): void
+    {
+        $dir = storage_path('app/public/products');
+        if (! is_dir($dir)) {
+            mkdir($dir, 0775, true);
+        }
+        $rel = 'products/storage-fallback-'.bin2hex(random_bytes(4)).'.png';
+        $full = storage_path('app/public/'.$rel);
+        $img = imagecreatetruecolor(40, 40);
+        imagepng($img, $full);
+        imagedestroy($img);
+
+        try {
+            $health = app(\App\Services\ProductImageHealthService::class);
+            $classified = $health->classifyPath('storage/'.$rel);
+            $this->assertSame('local', $classified['kind']);
+            $this->assertSame('ok', $classified['status']);
+
+            $category = Category::create(['name' => 'Fallback Cat', 'slug' => 'fallback-cat', 'is_active' => true]);
+            $product = Product::create(['category_id' => $category->id, 'name' => 'UTF8 Safe Item', 'regular_price' => 300, 'stock_quantity' => 2, 'is_published' => true]);
+            $record = $product->images()->create(['path' => 'https://cdn.example.com/corrupt.jpg', 'is_primary' => true]);
+
+            $status = $health->recordFailure($record, new \RuntimeException("Upstream error \xFF\xFE\x80 details"));
+            $this->assertSame('remote_error', $status);
+            $this->assertTrue(mb_check_encoding((string) $record->fresh()->health_error, 'UTF-8'));
+        } finally {
+            if (is_file($full)) {
+                unlink($full);
+            }
+        }
+    }
 }

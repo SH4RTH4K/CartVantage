@@ -224,4 +224,51 @@ class SeoCompletionTest extends TestCase
         $this->assertNotSame($first->fresh()->meta_title, $second->fresh()->meta_title);
         $this->assertSame([], app(SeoCompletionService::class)->englishNames());
     }
+
+    public function test_legacy_seo_completion_alias_redirects_and_index_enforces_rbac_capabilities_and_cache_invalidation(): void
+    {
+        $category = $this->category();
+        $product = $this->product($category);
+
+        // Unauthorized staff cannot hit alias or index
+        $this->actingAs(User::factory()->create(['role' => 'staff', 'permissions' => ['products.view']]));
+        $this->get('/admin/seo-completion')->assertForbidden();
+
+        // seo_completion.view user redirects cleanly from alias and sees read-only capability flags
+        $viewer = User::factory()->create(['role' => 'staff', 'permissions' => ['seo_completion.view']]);
+        $this->actingAs($viewer)
+            ->get('/admin/seo-completion')
+            ->assertRedirect('/admin/settings/seo-completion');
+
+        $this->actingAs($viewer)
+            ->get('/admin/settings/seo-completion')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('canExecute', false)
+                ->where('canViewSettings', false)
+                ->where('canViewProducts', false)
+                ->where('canEditProducts', false)
+                ->where('canEditCategories', false)
+                ->where('canViewTranslationSettings', false));
+
+        $this->actingAs($viewer)->post('/admin/settings/seo-completion', ['fill_missing' => true])->assertForbidden();
+
+        // seo_completion.execute + products.view exposes cross-links and invalidates StorefrontPageCache on complete
+        $executor = User::factory()->create(['role' => 'staff', 'permissions' => ['seo_completion.view', 'seo_completion.execute', 'products.view']]);
+        $this->actingAs($executor)
+            ->get('/admin/settings/seo-completion')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('canExecute', true)
+                ->where('canViewProducts', true)
+                ->where('canViewSettings', false));
+
+        $beforeVersion = app(\App\Services\StorefrontPageCache::class)->version();
+        $this->actingAs($executor)
+            ->post('/admin/settings/seo-completion', ['fill_missing' => true])
+            ->assertRedirect('/admin/settings/seo-completion')
+            ->assertSessionHasNoErrors();
+        $this->assertGreaterThan($beforeVersion, app(\App\Services\StorefrontPageCache::class)->version());
+        $this->assertNotEmpty($product->fresh()->meta_title);
+    }
 }

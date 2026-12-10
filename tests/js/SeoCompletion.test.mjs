@@ -13,13 +13,13 @@ const source = (await readFile(filename, 'utf8')).replace(/^import .*;\r?\n/gm, 
 const { code } = await transformWithOxc(source, filename.pathname, { jsx: { runtime: 'classic' } });
 const stats = { total: 3, incomplete: 2, meta_title: 1, meta_description: 2, meta_keywords: 1 };
 
-async function mount(summary, englishNames = [], fetcher = globalThis.fetch) {
+async function mount(summary, englishNames = [], fetcher = globalThis.fetch, extraProps = {}) {
   const calls = []; const original = router.post;
   router.post = (url, data, options) => calls.push({ url, data, options });
   const context = vm.createContext({ React, useForm, fetch: fetcher, document: { querySelector: () => ({ content: 'test-token' }) }, Head: () => null, AdminLayout: ({children}) => React.createElement('main', {}, children) });
   vm.runInContext(`${code}\nglobalThis.Component = SeoCompletion;`, context);
   let renderer;
-  await act(async () => { renderer = create(React.createElement(context.Component, { summary, englishNames })); });
+  await act(async () => { renderer = create(React.createElement(context.Component, { summary, englishNames, ...extraProps })); });
   return { renderer, calls, close: async () => { await act(async () => renderer.unmount()); router.post = original; } };
 }
 
@@ -106,5 +106,43 @@ test('Bengali script cannot be submitted as an English SEO name', async () => {
     });
     assert.equal(app.renderer.root.findAllByType('button').find(button => button.props.type === 'submit').props.disabled, true);
     assert.equal(app.renderer.root.findByProps({ 'aria-label': 'English SEO name 3374' }).props['aria-invalid'], true);
+  } finally { await app.close(); }
+});
+
+test('read-only view gates execute buttons, translation actions, settings/product/edit links, and binds label htmlFor cleanly', async () => {
+  const englishNames = [{ id: 3374, name: 'বাংলা Hoodie', count: 1 }];
+  const samples = [{
+    type: 'products',
+    id: 99,
+    name: 'Sample Product',
+    current: { meta_title: '', meta_description: '', meta_keywords: '' },
+    proposed: { meta_title: 'Sample Product | Store', meta_description: 'Desc', meta_keywords: 'Sample Product' },
+    edit_url: '/admin/products/99/edit',
+  }];
+  const app = await mount({ categories: stats, products: stats }, englishNames, globalThis.fetch, {
+    samples,
+    canExecute: false,
+    canViewSettings: false,
+    canViewProducts: true,
+    canEditProducts: false,
+    canEditCategories: false,
+    canViewTranslationSettings: false,
+  });
+
+  try {
+    const label = app.renderer.root.findByProps({ htmlFor: 'seo-name-3374' });
+    const input = app.renderer.root.findByProps({ id: 'seo-name-3374' });
+    assert.ok(label);
+    assert.equal(input.props.readOnly, true);
+    assert.equal(input.props.disabled, true);
+
+    assert.equal(app.renderer.root.findAllByType('button').some(b => b.props.type === 'submit'), false);
+    assert.equal(app.renderer.root.findAllByType('button').some(b => b.props.children === 'Translate to English'), false);
+
+    const links = app.renderer.root.findAllByType('a').map(a => a.props.href);
+    assert.ok(links.includes('/admin/products?health=missing_seo'));
+    assert.equal(links.includes('/admin/settings?tab=seo'), false);
+    assert.equal(links.includes('/admin/products/99/edit'), false);
+    assert.match(JSON.stringify(app.renderer.toJSON()), /Read-only access/);
   } finally { await app.close(); }
 });

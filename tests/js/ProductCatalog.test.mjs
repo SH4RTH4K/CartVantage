@@ -331,7 +331,9 @@ test('catalog gates Inventory, SEO audit, Export CSV, Duplicate, and Stock links
   });
   try {
     const renderedLinks = permitted.renderer.root.findAllByType('a');
-    assert.ok(renderedLinks.some(link => link.children.includes('SEO audit')));
+    const seoAuditLink = renderedLinks.find(link => link.children.includes('SEO audit'));
+    assert.ok(seoAuditLink);
+    assert.equal(seoAuditLink.props.href, '/admin/settings/seo-completion');
     assert.ok(renderedLinks.some(link => link.children.includes('Media manager') && String(link.props.href).includes('/admin/media?usage=broken')));
     assert.ok(renderedLinks.some(link => link.children.includes('Duplicate')));
     assert.ok(renderedLinks.some(link => link.children.includes('Stock')));

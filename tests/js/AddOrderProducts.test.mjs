@@ -187,3 +187,19 @@ test('a zero-stock sourcing-enabled product can be added without altering its st
     assert.deepEqual(app.submissions[0].data, { items: [{ product_id: 7, quantity: 2 }] });
   } finally { await app.close(); }
 });
+
+test('AddOrderProducts supports In stock only toggle with separate query cache', async () => {
+  const app = await mount([]);
+  try {
+    await app.click('Add Products'); await app.flush();
+    assert.equal(app.calls[0].url, '/admin/orders/product-search?q=');
+
+    const checkbox = app.renderer.root.findAllByType('input').find(el => el.props.type === 'checkbox');
+    assert.ok(checkbox);
+    await act(async () => checkbox.props.onChange({ target: { checked: true } }));
+    await app.flush();
+
+    assert.equal(app.calls.length, 2);
+    assert.equal(app.calls[1].url, '/admin/orders/product-search?q=&in_stock=1');
+  } finally { await app.close(); }
+});

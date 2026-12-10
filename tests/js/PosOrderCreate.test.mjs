@@ -105,6 +105,7 @@ async function mountCreatePage(props = {}) {
     window: globalThis.window,
     document: { addEventListener() {}, removeEventListener() {} },
     URLSearchParams: globalThis.URLSearchParams,
+    AbortController: globalThis.AbortController,
     fetch: props.fetch || (async () => ({ json: async () => [] })),
     setTimeout: globalThis.setTimeout,
     clearTimeout: globalThis.clearTimeout,
@@ -236,6 +237,118 @@ test('OrderCreate respects canViewInvoice=false, supports customer lookup overwr
     assert.equal(qtyInput.props.value, 1);
     await act(async () => qtyInput.props.onChange({ target: { value: '3' } }));
     assert.equal(app.renderer.root.findByProps({ 'aria-label': 'Quantity for Canvas Sneaker' }).props.value, 3);
+  } finally {
+    await app.close();
+  }
+});
+
+test('In stock only strictly excludes zero-stock sourcing products, supports Load more, error retry, image_url & canViewOrders=false', async () => {
+  const readyProduct = {
+    id: 201,
+    name: 'Ready Polo Shirt',
+    sku: 'POLO-201',
+    price: 750,
+    stock_quantity: 8,
+    sourced_stock_quantity: 0,
+    allow_backorder: false,
+    image_url: '/media/product/201/320',
+    variants: [],
+  };
+  const zeroSourcingProduct = {
+    id: 202,
+    name: 'Printed Sourcing Hoodie',
+    sku: 'SRC-202',
+    price: 585,
+    stock_quantity: 0,
+    sourced_stock_quantity: 0,
+    allow_backorder: true,
+    image_url: '/media/product/202/320',
+    variants: [],
+  };
+  const extraReadyProduct = {
+    id: 203,
+    name: 'Ready Cotton Shirt',
+    sku: 'SHIRT-203',
+    price: 920,
+    stock_quantity: 0,
+    sourced_stock_quantity: 4,
+    allow_backorder: true,
+    image_url: '/media/product/203/320',
+    variants: [],
+  };
+
+  const fetchUrls = [];
+  let failNextSearch = false;
+  const app = await mountCreatePage({
+    initialProducts: [zeroSourcingProduct, readyProduct],
+    initialTotalCount: 3,
+    initialInStockCount: 2,
+    canViewOrders: false,
+    canViewInventory: true,
+    fetch: async target => {
+      const url = String(target);
+      fetchUrls.push(url);
+      if (failNextSearch) {
+        return { ok: false, status: 500, json: async () => ({}) };
+      }
+      if (url.includes('offset=1')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            items: [extraReadyProduct],
+            total: 2,
+            has_more: false,
+          }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          items: [readyProduct, zeroSourcingProduct], // client safety filter must still strip zeroSourcingProduct when in_stock
+          total: 2,
+          has_more: true,
+        }),
+      };
+    },
+  });
+
+  try {
+    // 1) orders.add without orders.view hides Back to orders link & 'list' option, defaulting to 'stay'
+    assert.equal(app.renderer.root.findAllByProps({ 'aria-label': 'Back to orders' }).length, 0);
+    const afterSelect = app.renderer.root.findByProps({ 'aria-label': 'After Creating Action' });
+    assert.equal(afterSelect.findAllByProps({ value: 'list' }).length, 0);
+    assert.equal(afterSelect.props.value, 'stay');
+
+    // 2) Toggle 'In stock only' -> excludes zero-stock allow_backorder sourcing product & requests in_stock=1&stock_filter=in_stock
+    const inStockCheckbox = app.renderer.root.findAllByType('input').find(el => el.props.type === 'checkbox');
+    await act(async () => inStockCheckbox.props.onChange({ target: { checked: true } }));
+
+    assert.ok(fetchUrls.some(u => u.includes('in_stock=1') && u.includes('stock_filter=in_stock') && u.includes('with_meta=1')));
+    const afterToggleTree = JSON.stringify(app.renderer.toJSON());
+    assert.match(afterToggleTree, /Ready Polo Shirt/);
+    assert.doesNotMatch(afterToggleTree, /Printed Sourcing Hoodie/);
+    assert.match(afterToggleTree, /\/media\/product\/201\/320/);
+    assert.match(afterToggleTree, /Showing 1 of 2 in-stock product\(s\)/);
+
+    // 3) Click 'Load more (1 remaining)' -> appends page 2 ready product cleanly
+    const loadMoreBtn = app.renderer.root.findAllByType('button').find(b => String(b.children.join('')).includes('Load more'));
+    assert.ok(loadMoreBtn);
+    await act(async () => loadMoreBtn.props.onClick());
+    assert.match(JSON.stringify(app.renderer.toJSON()), /Ready Cotton Shirt/);
+    assert.match(JSON.stringify(app.renderer.toJSON()), /Showing 2 of 2 in-stock product\(s\)/);
+
+    // 4) Failed search triggers visible alert + Retry button
+    failNextSearch = true;
+    const stockSelect = app.renderer.root.findByProps({ 'aria-label': 'Product stock filter' });
+    await act(async () => stockSelect.props.onChange({ target: { value: 'orderable' } }));
+    assert.match(JSON.stringify(app.renderer.toJSON()), /Could not load products\. Please try again\./);
+    failNextSearch = false;
+    const retryBtn = app.renderer.root.findAllByType('button').find(b => b.children.join('') === 'Retry');
+    assert.ok(retryBtn);
+    await act(async () => retryBtn.props.onClick());
+    assert.doesNotMatch(JSON.stringify(app.renderer.toJSON()), /Could not load products/);
   } finally {
     await app.close();
   }

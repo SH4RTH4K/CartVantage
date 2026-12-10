@@ -405,22 +405,142 @@ class ShippingAndPosWorkflowTest extends TestCase
             'discount_amount' => 3000,
         ])->assertUnprocessable()->assertJsonValidationErrors('discount_amount');
 
-        // Permission check: orders.add user without invoices.view receives canViewInvoice=false and skips invoice redirect
+        // Permission check: orders.add-only user stays safely on orders.create instead of hitting 403 on orders.index
+        $staffAddOnly = User::factory()->create();
+        $staffAddOnly->forceFill(['role' => 'staff', 'permissions' => ['orders.add']])->save();
+
+        $this->actingAs($staffAddOnly)->get('/admin/orders/create')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('canViewOrders', false)
+                ->where('canViewInvoice', false)
+                ->where('canExecute', false));
+
+        $this->actingAs($staffAddOnly)->post('/admin/orders', [
+            'customer_name' => 'Counter Buyer',
+            'customer_phone' => '01711000333',
+            'shipping_zone' => 'pickup',
+            'after_action' => 'list',
+            'items' => [['product_id' => $inStockBag->id, 'qty' => 1]],
+        ])->assertRedirect(route('admin.orders.create'));
+
+        // orders.add + orders.view without invoices.view receives canViewInvoice=false and skips invoice redirect
         $staff = User::factory()->create();
-        $staff->forceFill(['role' => 'staff', 'permissions' => ['orders.add']])->save();
+        $staff->forceFill(['role' => 'staff', 'permissions' => ['orders.add', 'orders.view']])->save();
 
         $this->actingAs($staff)->get('/admin/orders/create')
             ->assertOk()
             ->assertInertia(fn ($page) => $page
+                ->where('canViewOrders', true)
                 ->where('canViewInvoice', false)
                 ->where('canExecute', false));
 
         $this->actingAs($staff)->post('/admin/orders', [
-            'customer_name' => 'Counter Buyer',
-            'customer_phone' => '01711000333',
+            'customer_name' => 'Counter Buyer 2',
+            'customer_phone' => '01711000334',
             'shipping_zone' => 'pickup',
             'after_action' => 'invoice',
             'items' => [['product_id' => $inStockBag->id, 'qty' => 1]],
         ])->assertRedirect(route('admin.orders.index'));
+    }
+
+    public function test_pos_product_search_strictly_separates_in_stock_from_zero_stock_sourcing_and_supports_pagination(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $cat = Category::create(['name' => 'Winter', 'slug' => 'winter', 'is_active' => true]);
+
+        $inStockWarehouse = Product::create([
+            'category_id' => $cat->id,
+            'name' => 'Warehouse Winter Hoodie',
+            'sku' => 'WH-101',
+            'regular_price' => 950,
+            'stock_quantity' => 5,
+            'sourced_stock_quantity' => 0,
+            'allow_backorder' => false,
+            'is_published' => true,
+        ]);
+        $inStockWarehouse->images()->create(['path' => 'uploads/products/wh.jpg', 'is_primary' => false]);
+
+        $inStockSourced = Product::create([
+            'category_id' => $cat->id,
+            'name' => 'Locally Received Hoodie',
+            'sku' => 'LR-102',
+            'regular_price' => 880,
+            'stock_quantity' => 0,
+            'sourced_stock_quantity' => 3,
+            'allow_backorder' => true,
+            'is_published' => true,
+        ]);
+
+        // Newer ID with zero physical/received stock but allow_backorder = true (dropship sourcing)
+        $zeroStockSourcing = Product::create([
+            'category_id' => $cat->id,
+            'name' => 'Printed Sourcing Hoodie',
+            'sku' => 'SRC-103',
+            'regular_price' => 585,
+            'stock_quantity' => 0,
+            'sourced_stock_quantity' => 0,
+            'allow_backorder' => true,
+            'is_published' => true,
+        ]);
+
+        $outOfStock = Product::create([
+            'category_id' => $cat->id,
+            'name' => 'Dead Out of Stock Hoodie',
+            'sku' => 'OOS-104',
+            'regular_price' => 500,
+            'stock_quantity' => 0,
+            'sourced_stock_quantity' => 0,
+            'allow_backorder' => false,
+            'is_published' => true,
+        ]);
+
+        // 1) ?in_stock=1 strictly excludes zero-stock allow_backorder=true sourcing items & dead out-of-stock items
+        $resInStock = $this->actingAs($admin)->getJson('/admin/orders/product-search?in_stock=1');
+        $resInStock->assertOk()
+            ->assertHeader('X-Total-Count', '2')
+            ->assertHeader('X-Has-More', '0')
+            ->assertJsonCount(2);
+        $inStockSkus = collect($resInStock->json())->pluck('sku')->all();
+        $this->assertEqualsCanonicalizing(['WH-101', 'LR-102'], $inStockSkus);
+        $this->assertNotContains('SRC-103', $inStockSkus);
+        $this->assertNotContains('OOS-104', $inStockSkus);
+
+        // 2) ?stock_filter=sourcing isolates 0-stock allow_backorder items; orderable returns physical + sourcing
+        $this->actingAs($admin)->getJson('/admin/orders/product-search?stock_filter=sourcing')
+            ->assertOk()
+            ->assertJsonCount(1)
+            ->assertJsonPath('0.sku', 'SRC-103');
+
+        $this->actingAs($admin)->getJson('/admin/orders/product-search?stock_filter=orderable')
+            ->assertOk()
+            ->assertJsonCount(3);
+
+        // 3) Default ?stock_filter=all puts ready-stock products first ahead of newer 0-stock imports + supports with_meta pagination
+        $page1 = $this->actingAs($admin)->getJson('/admin/orders/product-search?stock_filter=all&limit=2&offset=0&with_meta=1')
+            ->assertOk()
+            ->assertJsonPath('total', 4)
+            ->assertJsonPath('has_more', true)
+            ->json();
+        $this->assertCount(2, $page1['items']);
+        $this->assertEqualsCanonicalizing(['WH-101', 'LR-102'], collect($page1['items'])->pluck('sku')->all());
+        $whRow = collect($page1['items'])->firstWhere('sku', 'WH-101');
+        $this->assertSame('uploads/products/wh.jpg', $whRow['image']);
+
+        $page2 = $this->actingAs($admin)->getJson('/admin/orders/product-search?stock_filter=all&limit=2&offset=2&with_meta=1')
+            ->assertOk()
+            ->assertJsonPath('total', 4)
+            ->assertJsonPath('has_more', false)
+            ->json();
+        $this->assertCount(2, $page2['items']);
+        $this->assertSame('SRC-103', $page2['items'][0]['sku']);
+        $this->assertSame('OOS-104', $page2['items'][1]['sku']);
+
+        // 4) Orders Create Inertia props expose initialInStockCount & initialTotalCount accurately
+        $this->actingAs($admin)->get('/admin/orders/create')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('initialTotalCount', 4)
+                ->where('initialInStockCount', 2));
     }
 }

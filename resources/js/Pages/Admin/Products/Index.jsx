@@ -1,7 +1,7 @@
 import AdminLayout from '@/Layouts/AdminLayout';
 import CategoryPicker from '@/Components/Admin/CategoryPicker';
 import { Head, router, usePage } from '@inertiajs/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 const EMPTY_FILTERS = {
   q: '',
@@ -194,6 +194,7 @@ export default function ProductsIndex({
   canExport = false,
   canViewInventory = true,
   canViewSeo = false,
+  canViewMedia = false,
 }) {
   const { url, props } = usePage();
   const currency = props.app?.currency_symbol || '৳';
@@ -206,6 +207,9 @@ export default function ProductsIndex({
   const [bulkCategory, setBulkCategory] = useState('');
   const [busy, setBusy] = useState(false);
   const [showFiltersMobile, setShowFiltersMobile] = useState(false);
+  const [auditMode, setAuditMode] = useState('pending_repair');
+  const [auditProgress, setAuditProgress] = useState(null);
+  const auditAbortRef = useRef(false);
 
   const rows = products.data || [];
   const resultIds = rows.map(product => product.id).join(',');
@@ -268,9 +272,161 @@ export default function ProductsIndex({
       ? window.showConfirm(`Delete ${selectedRows.length} selected products permanently?`, save)
       : save();
   };
-  const auditAllImages = () => {
-    if (!canEdit || busy) return;
-    router.post('/admin/products/audit-images', { verify_remote: true, repair: true }, options);
+  const auditConfig = {
+    pending_repair: { label: 'Audit & repair unchecked/issues', scope: 'pending', verify_remote: true, repair: true, limit: 15 },
+    local_only: { label: 'Fast local disk check', scope: 'all', verify_remote: false, repair: false, limit: 120 },
+    full_rescan: { label: 'Full catalog re-check & repair', scope: 'all', verify_remote: true, repair: true, limit: 15 },
+  }[auditMode] || { label: 'Audit & repair unchecked/issues', scope: 'pending', verify_remote: true, repair: true, limit: 15 };
+
+  const stopImageAudit = () => {
+    auditAbortRef.current = true;
+  };
+
+  const auditAllImages = async () => {
+    if (!canEdit || busy || auditProgress?.running) return;
+
+    if (typeof fetch !== 'function') {
+      router.post(
+        '/admin/products/audit-images',
+        { verify_remote: false, repair: false, scope: auditConfig.scope },
+        {
+          ...options,
+          onError: errors => {
+            setAuditProgress({
+              running: false,
+              modeLabel: auditConfig.label,
+              checked: 0,
+              ok: 0,
+              broken: 0,
+              remaining: 0,
+              totalTarget: 0,
+              missingProducts: 0,
+              stopped: true,
+              error: Object.values(errors || {}).flat()[0] || 'Unable to run image audit.',
+            });
+          },
+        }
+      );
+      return;
+    }
+
+    auditAbortRef.current = false;
+    setAuditProgress({
+      running: true,
+      modeLabel: auditConfig.label,
+      checked: 0,
+      ok: 0,
+      broken: 0,
+      remaining: null,
+      totalTarget: null,
+      missingProducts: null,
+      stopped: false,
+      error: '',
+    });
+
+    const csrfToken =
+      typeof document !== 'undefined'
+        ? document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || ''
+        : '';
+
+    let afterId = 0;
+    let totalChecked = 0;
+    let totalOk = 0;
+    let totalBroken = 0;
+    let lastRemaining = 0;
+    let initialTotalTarget = null;
+    let missingProducts = 0;
+    let auditError = '';
+
+    try {
+      for (let step = 0; step < 200; step++) {
+        if (auditAbortRef.current) break;
+
+        const response = await fetch('/admin/products/audit-images', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+            ...(csrfToken ? { 'X-CSRF-TOKEN': csrfToken } : {}),
+          },
+          body: JSON.stringify({
+            verify_remote: auditConfig.verify_remote,
+            repair: auditConfig.repair,
+            scope: auditConfig.scope,
+            after_id: afterId,
+            limit: auditConfig.limit,
+          }),
+        });
+
+        let payload = null;
+        try {
+          payload = await response.json();
+        } catch {
+          payload = null;
+        }
+
+        if (!response.ok) {
+          auditError =
+            payload?.message ||
+            (response.status === 419
+              ? 'Session expired (CSRF token mismatch). Reload this page and try again.'
+              : response.status === 403
+                ? 'You do not have permission to audit product images.'
+                : `Image audit stopped cleanly due to server response HTTP ${response.status}. Already audited batches are saved.`);
+          break;
+        }
+
+        const batchChecked = Number(payload?.checked || 0);
+        totalChecked += batchChecked;
+        totalOk += Number(payload?.ok || 0);
+        totalBroken += Number(payload?.broken || 0);
+        lastRemaining = Number(payload?.remaining || 0);
+        missingProducts = Number(payload?.missing_products || 0);
+        if (initialTotalTarget === null) {
+          initialTotalTarget = Number(payload?.total_target ?? batchChecked);
+        }
+        afterId = Number(payload?.next_after_id || afterId);
+
+        setAuditProgress({
+          running: !auditAbortRef.current && batchChecked > 0 && lastRemaining > 0,
+          modeLabel: auditConfig.label,
+          checked: totalChecked,
+          ok: totalOk,
+          broken: totalBroken,
+          remaining: lastRemaining,
+          totalTarget: initialTotalTarget,
+          missingProducts,
+          stopped: auditAbortRef.current,
+          error: '',
+        });
+
+        if (batchChecked === 0 || lastRemaining === 0 || afterId <= 0) {
+          break;
+        }
+      }
+    } catch {
+      auditError = 'Network connection interrupted during image audit. Already audited batches are saved.';
+    }
+
+    const wasStopped = auditAbortRef.current;
+    setAuditProgress({
+      running: false,
+      modeLabel: auditConfig.label,
+      checked: totalChecked,
+      ok: totalOk,
+      broken: totalBroken,
+      remaining: lastRemaining,
+      totalTarget: initialTotalTarget ?? totalChecked,
+      missingProducts,
+      stopped: wasStopped,
+      error: auditError,
+    });
+
+    if (totalChecked > 0 && typeof router.reload === 'function') {
+      router.reload({ only: ['products', 'summary'], preserveScroll: true });
+    }
   };
 
   const inventoryParams = catalogParameters({
@@ -471,15 +627,33 @@ export default function ProductsIndex({
                   SEO audit
                 </a>
               )}
+              {canViewMedia && (
+                <a href="/admin/media?usage=broken" className="rounded-xl bg-white border border-gray-200 px-4 py-2.5 text-sm font-semibold text-gray-600 hover:border-gray-300">
+                  Media manager
+                </a>
+              )}
               {canEdit && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={auditAllImages}
-                  className="rounded-xl bg-white border border-gray-200 px-4 py-2.5 text-sm font-semibold text-gray-700 hover:border-orange-300 hover:text-orange-700 disabled:opacity-50"
-                >
-                  Audit images
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    aria-label="Audit image mode"
+                    disabled={busy || auditProgress?.running}
+                    value={auditMode}
+                    onChange={event => setAuditMode(event.target.value)}
+                    className="rounded-xl bg-white border border-gray-200 px-3 py-2.5 text-xs font-medium text-gray-700 disabled:opacity-50"
+                  >
+                    <option value="pending_repair">Pending &amp; issues (safe batches)</option>
+                    <option value="local_only">Fast local disk check</option>
+                    <option value="full_rescan">Full catalog re-check</option>
+                  </select>
+                  <button
+                    type="button"
+                    disabled={busy || auditProgress?.running}
+                    onClick={auditAllImages}
+                    className="rounded-xl bg-white border border-gray-200 px-4 py-2.5 text-sm font-semibold text-gray-700 hover:border-orange-300 hover:text-orange-700 disabled:opacity-50"
+                  >
+                    {auditProgress?.running ? 'Auditing…' : 'Audit images'}
+                  </button>
+                </div>
               )}
               {canExport && (
                 <a href={exportHref} className="rounded-xl bg-white border border-gray-200 px-4 py-2.5 text-sm font-semibold text-gray-600 hover:border-gray-300">
@@ -493,6 +667,95 @@ export default function ProductsIndex({
               )}
             </div>
           </header>
+
+          {auditProgress && (
+            <section
+              aria-live="polite"
+              aria-label="Image audit progress"
+              className={`rounded-2xl border p-4 shadow-sm ${
+                auditProgress.error
+                  ? 'border-red-200 bg-red-50/70'
+                  : auditProgress.running
+                    ? 'border-orange-200 bg-orange-50/60'
+                    : 'border-emerald-200 bg-emerald-50/60'
+              }`}
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0 space-y-1">
+                  <p className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                    {auditProgress.running
+                      ? `Running: ${auditProgress.modeLabel}`
+                      : auditProgress.error
+                        ? 'Image audit paused'
+                        : auditProgress.stopped
+                          ? 'Image audit stopped'
+                          : 'Image audit complete'}
+                  </p>
+                  {auditProgress.error ? (
+                    <p role="alert" className="text-sm font-medium text-red-700 break-words">
+                      {auditProgress.error}
+                    </p>
+                  ) : (
+                    <p className="text-sm text-slate-700 break-words">
+                      Audited <strong className="tabular-nums">{auditProgress.checked.toLocaleString()}</strong> image(s):{' '}
+                      <strong className="text-emerald-700 tabular-nums">{auditProgress.ok.toLocaleString()}</strong> ok,{' '}
+                      <strong className="text-red-700 tabular-nums">{auditProgress.broken.toLocaleString()}</strong> broken/missing file
+                      {auditProgress.missingProducts != null && (
+                        <>
+                          {', '}
+                          <strong className="tabular-nums">{auditProgress.missingProducts.toLocaleString()}</strong> product(s) without images
+                        </>
+                      )}
+                      {auditProgress.remaining > 0 && (
+                        <span className="text-slate-500"> · {auditProgress.remaining.toLocaleString()} remaining</span>
+                      )}
+                    </p>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {auditProgress.running ? (
+                    <button
+                      type="button"
+                      onClick={stopImageAudit}
+                      className="rounded-lg border border-orange-300 bg-white px-3 py-1.5 text-xs font-semibold text-orange-800 hover:bg-orange-100"
+                    >
+                      Stop
+                    </button>
+                  ) : (
+                    <>
+                      {(auditProgress.broken > 0 || (auditProgress.missingProducts || 0) > 0) && (
+                        <button
+                          type="button"
+                          onClick={() => visit({ health: 'image_issues' })}
+                          className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+                        >
+                          Shortlist image issues
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setAuditProgress(null)}
+                        aria-label="Dismiss image audit status"
+                        className="rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-gray-600 hover:bg-gray-50"
+                      >
+                        Dismiss
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+              {auditProgress.running && auditProgress.totalTarget > 0 && (
+                <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-orange-100">
+                  <div
+                    className="h-full bg-orange-500 transition-all duration-300"
+                    style={{
+                      width: `${Math.min(100, Math.max(4, Math.round((auditProgress.checked / auditProgress.totalTarget) * 100)))}%`,
+                    }}
+                  />
+                </div>
+              )}
+            </section>
+          )}
 
           <nav aria-label="Product visibility segments" className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3">
             {[
@@ -547,7 +810,7 @@ export default function ProductsIndex({
                   <button
                     type="button"
                     onClick={() => setShowFiltersMobile(open => !open)}
-                    className="md:hidden rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-sm font-medium text-gray-700"
+                    className="lg:hidden rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-sm font-medium text-gray-700"
                   >
                     {showFiltersMobile ? 'Hide filters' : `Filters${activeSelectCount ? ` (${activeSelectCount})` : ''}`}
                   </button>
@@ -566,7 +829,7 @@ export default function ProductsIndex({
                 </div>
               </div>
 
-              <div className={`${showFiltersMobile ? 'grid' : 'hidden md:grid'} grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3`}>
+              <div className={`${showFiltersMobile ? 'grid' : 'hidden lg:grid'} grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3`}>
                 {selects.map(([key, label, choices]) => (
                   <label key={key} className="text-xs font-medium text-gray-500">
                     {label}

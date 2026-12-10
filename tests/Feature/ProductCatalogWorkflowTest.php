@@ -515,4 +515,88 @@ class ProductCatalogWorkflowTest extends TestCase
             }
         }
     }
+
+    public function test_uploading_new_image_to_broken_image_product_promotes_primary_clears_broken_images_and_marks_ok(): void
+    {
+        $category = Category::create(['name' => 'Replace Apparel', 'slug' => 'replace-apparel']);
+        $product = Product::create([
+            'category_id' => $category->id,
+            'name' => 'Broken Primary Shirt',
+            'regular_price' => 850,
+            'stock_quantity' => 4,
+            'is_published' => true,
+        ]);
+        $broken = $product->images()->create([
+            'path' => 'https://cdn.example.com/missing-404.jpg',
+            'is_primary' => true,
+            'health_status' => 'remote_error',
+            'health_error' => 'Image fetch failed (HTTP 404).',
+        ]);
+
+        $editor = User::factory()->create(['role' => 'staff', 'permissions' => ['products.view', 'products.edit']]);
+        $viewOnly = User::factory()->create(['role' => 'staff', 'permissions' => ['products.view']]);
+
+        // Edit page exposes broken image attribution
+        $this->actingAs($editor)->get("/admin/products/{$product->id}/edit")
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('product.images.0.is_broken', true)
+                ->where('product.images.0.health_status', 'remote_error')
+                ->where('product.images.0.health_error', 'Image fetch failed (HTTP 404).'));
+
+        $bmp = imagecreatetruecolor(80, 80);
+        ob_start();
+        imagepng($bmp);
+        $pngBytes = (string) ob_get_clean();
+        imagedestroy($bmp);
+        $b64 = 'data:image/png;base64,'.base64_encode($pngBytes);
+
+        $savedPath = null;
+        try {
+            $this->actingAs($editor)->put("/admin/products/{$product->id}", [
+                'category_id' => $category->id,
+                'name' => 'Broken Primary Shirt',
+                'regular_price' => 850,
+                'stock_quantity' => 4,
+                'product_type' => 'simple',
+                'images_b64' => [$b64],
+                'images_name' => ['replacement.png'],
+                'make_uploaded_primary' => true,
+                'replace_broken_images' => true,
+            ])->assertRedirect()->assertSessionHasNoErrors();
+
+            $freshImages = $product->fresh()->images()->get();
+            $this->assertCount(1, $freshImages);
+            $uploaded = $freshImages->first();
+            $this->assertNotSame($broken->id, $uploaded->id);
+            $this->assertTrue((bool) $uploaded->is_primary);
+            $this->assertSame('ok', $uploaded->health_status);
+            $savedPath = public_path(ltrim($uploaded->path, '/'));
+            $this->assertFileExists($savedPath);
+
+            // Product is no longer flagged under ?health=image_issues
+            $this->actingAs($editor)->get('/admin/products?health=image_issues')
+                ->assertOk()
+                ->assertInertia(fn (Assert $page) => $page
+                    ->where('summary.image_issues', 0)
+                    ->has('products.data', 0));
+
+            // Manual primary promotion works with products.edit and rejects products.view
+            $second = $product->images()->create([
+                'path' => $uploaded->path,
+                'is_primary' => false,
+                'health_status' => 'ok',
+            ]);
+            $this->actingAs($viewOnly)->patch("/admin/products/{$product->id}/images/{$second->id}/primary")->assertForbidden();
+            $this->actingAs($editor)->patch("/admin/products/{$product->id}/images/{$second->id}/primary")
+                ->assertRedirect()
+                ->assertSessionHasNoErrors();
+            $this->assertTrue((bool) $second->fresh()->is_primary);
+            $this->assertFalse((bool) $uploaded->fresh()->is_primary);
+        } finally {
+            if ($savedPath && is_file($savedPath)) {
+                @unlink($savedPath);
+            }
+        }
+    }
 }

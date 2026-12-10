@@ -140,4 +140,27 @@ class StorefrontImageTest extends TestCase
             }
         }
     }
+
+    public function test_public_uploader_decodes_base64_without_pcre_and_rejects_corrupt_non_image_payloads(): void
+    {
+        $bmp = imagecreatetruecolor(60, 60);
+        ob_start();
+        imagepng($bmp);
+        $pngBytes = (string) ob_get_clean();
+        imagedestroy($bmp);
+
+        // Wrapped data URI with whitespace succeeds
+        $chunkedB64 = 'data:image/png;base64,'.chunk_split(base64_encode($pngBytes), 16, "\n");
+        $decoded = \App\Support\PublicUploader::decodeBase64Payload($chunkedB64, 'sample.png', 'images.0');
+        $this->assertNotNull($decoded);
+        $stored = \App\Support\PublicUploader::storeBytes($decoded[0], 'products', $decoded[1], 'images.0');
+        $this->assertFileExists(public_path($stored));
+        @unlink(public_path($stored));
+
+        // Corrupt / PHP payload pretending to be .jpg fails validation cleanly
+        $maliciousB64 = 'data:image/jpeg;base64,'.base64_encode('<?php echo "hello"; ?>');
+        $badDecoded = \App\Support\PublicUploader::decodeBase64Payload($maliciousB64, 'evil.jpg', 'images.0');
+        $this->expectException(\Illuminate\Validation\ValidationException::class);
+        \App\Support\PublicUploader::storeBytes($badDecoded[0], 'products', $badDecoded[1], 'images.0');
+    }
 }

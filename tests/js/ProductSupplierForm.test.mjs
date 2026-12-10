@@ -6,7 +6,7 @@ import React, { act, useState } from 'react';
 import { create } from 'react-test-renderer';
 import { useForm, router } from '@inertiajs/react';
 import { transformWithOxc } from 'vite';
-import { imageUrl } from '../../resources/js/lib/utils.js';
+import { fileToBase64, imageUrl, optimizeImageUpload } from '../../resources/js/lib/utils.js';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 globalThis.window = { setTimeout: () => 0 };
@@ -16,9 +16,22 @@ const { code } = await transformWithOxc(source, filename.pathname, { jsx: { runt
 const QuickSupplierDialog = () => React.createElement('aside', {}, 'Quick supplier');
 
 async function mount(overrides = {}) {
+  const routerCalls = [];
+  const origPost = router.post;
+  const origPatch = router.patch;
+  router.post = (url, data, options) => routerCalls.push({ method: 'post', url, data, options });
+  router.patch = (url, data, options) => routerCalls.push({ method: 'patch', url, data, options });
+
+  const FakeFormData = class {
+    constructor() { this.entries = []; }
+    append(k, v) { this.entries.push([k, v]); }
+  };
+
   const context = vm.createContext({ React, useState, useForm, router, window: globalThis.window,
+    FormData: FakeFormData,
     Head: () => null, AdminLayout: ({ children }) => React.createElement('main', {}, children),
-    RichTextEditor: () => null, CategoryPicker: () => null, ProductPricingFields: () => null, QuickSupplierDialog, imageUrl,
+    RichTextEditor: () => null, CategoryPicker: () => null, ProductPricingFields: () => null, QuickSupplierDialog,
+    imageUrl, fileToBase64, optimizeImageUpload: overrides.optimizeImageUpload || optimizeImageUpload,
     pricingValues: () => ({ pricing_mode: 'manual', regular_price: 500, sale_price: '', selling_price: 500 }), pricingConflicts: () => [],
   });
   vm.runInContext(`${code}\nglobalThis.Component = ProductForm;`, context);
@@ -27,7 +40,15 @@ async function mount(overrides = {}) {
     product: { id: 1, name: 'Existing manual product', stock_quantity: 10, source_type: 'manual', images: [], variants: [] },
     categories: [], suppliers: [{ id: 1, name: 'API Business', supplier_type: 'dropshipping', is_active: true }, { id: 2, name: 'Inactive', is_active: false }], canManageSuppliers: true, ...overrides,
   })); });
-  return { renderer, close: async () => { await act(async () => renderer.unmount()); } };
+  return {
+    renderer,
+    routerCalls,
+    close: async () => {
+      await act(async () => renderer.unmount());
+      router.post = origPost;
+      router.patch = origPatch;
+    },
+  };
 }
 
 test('quick supplier creation preserves unsaved product name and source while selecting new supplier', async () => {
@@ -120,5 +141,59 @@ test('form gates Delete controls by canDelete, supports variable stock sum, supp
     await act(async () => variableBtn.props.onClick());
     assert.ok(app.renderer.root.findByProps({ 'aria-label': 'Total stock quantity' }));
     assert.ok(app.renderer.root.findAllByType('button').some(btn => btn.children.join('').includes('Use variant sum')));
+  } finally { await app.close(); }
+});
+
+test('broken-image edit displays Broken badge, Set primary control, oversize alert, and replacement upload flags', async () => {
+  const app = await mount({
+    canDelete: false,
+    optimizeImageUpload: async () => ({ b64: 'data:image/png;base64,iVBORw0KGgo=', name: 'clean.webp' }),
+    product: {
+      id: 9,
+      name: 'Broken Panjabi',
+      category_id: 5,
+      stock_quantity: 5,
+      source_type: 'manual',
+      images: [
+        { id: 10, path: 'https://cdn.test/dead.jpg', is_primary: true, is_broken: true, health_status: 'remote_error', health_error: 'HTTP 404' },
+        { id: 11, path: 'uploads/products/good.webp', is_primary: false, is_broken: false, health_status: 'ok' },
+      ],
+      variants: [],
+    },
+  });
+
+  try {
+    const json = JSON.stringify(app.renderer.toJSON());
+    assert.match(json, /Broken/);
+    assert.match(json, /Primary/);
+
+    // Set primary button is available even without canDelete
+    const setPrimaryBtn = app.renderer.root.findAllByType('button').find(btn => btn.children[0] === 'Set primary');
+    assert.ok(setPrimaryBtn);
+    await act(async () => setPrimaryBtn.props.onClick());
+    assert.equal(app.routerCalls[0].method, 'patch');
+    assert.equal(app.routerCalls[0].url, '/admin/products/9/images/11/primary');
+
+    // Picking an oversize file (>10MB) displays inline warning alert cleanly
+    const galleryInput = app.renderer.root.findAllByType('input').find(input => input.props.type === 'file' && input.props.multiple);
+    await act(async () => galleryInput.props.onChange({ target: { files: [{ name: 'huge.png', size: 12 * 1024 * 1024 }] } }));
+    assert.ok(app.renderer.root.findByProps({ role: 'alert' }));
+    assert.match(JSON.stringify(app.renderer.toJSON()), /over 10 MB/);
+
+    // Picking a valid image reveals make_uploaded_primary & replace_broken_images flags (auto-checked) and submits cleanly
+    await act(async () => galleryInput.props.onChange({ target: { files: [{ name: 'good-new.png', size: 150000 }] } }));
+    const treeWithQueue = JSON.stringify(app.renderer.toJSON());
+    assert.match(treeWithQueue, /Make first uploaded image Primary/);
+    assert.match(treeWithQueue, /Remove broken image\(s\) after upload/);
+
+    await act(async () => app.renderer.root.findByType('form').props.onSubmit({ preventDefault() {} }));
+    const postCall = app.routerCalls.find(c => c.method === 'post');
+    assert.ok(postCall);
+    assert.equal(postCall.url, '/admin/products/9');
+    const entries = Object.fromEntries(postCall.data.entries);
+    assert.equal(entries._method, 'PUT');
+    assert.equal(entries.make_uploaded_primary, '1');
+    assert.equal(entries.replace_broken_images, '1');
+    assert.equal(entries['images_b64[]'], 'data:image/png;base64,iVBORw0KGgo=');
   } finally { await app.close(); }
 });

@@ -144,6 +144,7 @@ class PublicUploader
         }
 
         if (! $isBranding && ! str_starts_with($folder, 'contact')) {
+            self::assertValidImageBinary($binary, $inputKey);
             [$binary, $ext] = self::normalizeOversizedUpload($binary, $ext);
         }
 
@@ -198,11 +199,23 @@ class PublicUploader
             return null;
         }
 
-        if (preg_match('/^data:([^;]+);base64,(.+)$/s', $b64, $m)) {
-            $b64 = $m[2];
+        // Slice data URI prefix with O(1) string indexing rather than PCRE (.+) over multi-MB payloads.
+        if (str_starts_with($b64, 'data:')) {
+            $markerPos = strpos($b64, ';base64,');
+            if ($markerPos === false || $markerPos > 128) {
+                throw ValidationException::withMessages([
+                    $inputKey ?: 'file' => 'Could not decode the uploaded image. Please try another file.',
+                ]);
+            }
+            $b64 = substr($b64, $markerPos + 8);
+        }
+
+        if (strpbrk($b64, "\r\n \t") !== false) {
+            $b64 = str_replace(["\r", "\n", ' ', "\t"], '', $b64);
         }
 
         $binary = base64_decode($b64, true);
+        unset($b64);
         if ($binary === false || $binary === '') {
             throw ValidationException::withMessages([
                 $inputKey ?: 'file' => 'Could not decode the uploaded image. Please try another file.',
@@ -334,8 +347,10 @@ class PublicUploader
                 }
                 $name = (string) ($nameList[$i] ?? ('image_' . $i . '.jpg'));
                 $decoded = self::decodeBase64Payload($b64, $name, "{$key}.{$i}");
+                unset($b64);
                 if ($decoded) {
                     $paths[] = self::storeBytes($decoded[0], $folder, $decoded[1], "{$key}.{$i}");
+                    unset($decoded);
                 }
             }
 
@@ -408,6 +423,29 @@ class PublicUploader
         }
 
         return [$binary, $ext];
+    }
+
+    private static function assertValidImageBinary(string $binary, ?string $inputKey = null): void
+    {
+        $info = @getimagesizefromstring($binary);
+        if ($info !== false && ($info[0] ?? 0) > 0 && ($info[1] ?? 0) > 0) {
+            return;
+        }
+
+        if (function_exists('finfo_open')) {
+            $finfo = @finfo_open(FILEINFO_MIME_TYPE);
+            $mime = $finfo ? @finfo_buffer($finfo, $binary) : null;
+            if ($finfo) {
+                @finfo_close($finfo);
+            }
+            if (is_string($mime) && str_starts_with($mime, 'image/')) {
+                return;
+            }
+        }
+
+        throw ValidationException::withMessages([
+            $inputKey ?: 'file' => 'The uploaded file is not a valid or supported image.',
+        ]);
     }
 
     private static function ensureDirectory(string $dir): void

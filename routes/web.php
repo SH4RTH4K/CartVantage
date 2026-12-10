@@ -335,6 +335,7 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::delete('orders/{order:id}', [AdminOrderController::class, 'destroy'])->name('orders.destroy');
 
         // Catalog — explicit {model:id} binding so admin uses numeric id, not slug
+        Route::patch('products/{product:id}/images/{image}/primary', [AdminProductController::class, 'setPrimaryImage'])->middleware('permission:products.edit')->name('products.images.primary');
         Route::delete('products/{product:id}/images/{image}', [AdminProductController::class, 'destroyImage'])->middleware('permission:products.delete')->name('products.images.destroy');
         Route::patch('products/{product:id}/toggle', [AdminProductController::class, 'toggle'])->middleware('permission:products.edit')->name('products.toggle');
         Route::post('products/audit-images', [AdminProductController::class, 'auditImages'])->middleware('permission:products.edit')->name('products.audit-images');

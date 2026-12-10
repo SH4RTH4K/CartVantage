@@ -235,12 +235,36 @@ class ProductController extends Controller
         $assignment = $this->assignmentContext($product);
         [$variants, $customGroups] = $this->variantGroups($product);
 
+        $healthService = app(ProductImageHealthService::class);
+
         return Inertia::render('Admin/Products/Form', [
             'product' => array_merge($product->toArray(), [
                 'supplier_id' => $product->supplier_id ?? $assignment['supplier_id'],
                 'source_type' => $assignment['locked'] ? 'dropshipping' : ($product->source_type ?: 'manual'),
                 ...$product->only(['purchase_price', 'selling_price', 'minimum_price', 'maximum_price', 'pricing_mode', 'enforce_minimum_price', 'enforce_maximum_price', 'protect_minimum_price']),
-                'images' => $product->images->map(fn ($img) => ['id' => $img->id, 'path' => $img->path, 'alt' => $img->alt, 'is_primary' => $img->is_primary])->values(),
+                'images' => $product->images->map(function (ProductImage $img) use ($healthService): array {
+                    $rawStatus = (string) ($img->health_status ?: ProductImageHealthService::STATUS_PENDING);
+                    $isBroken = in_array($rawStatus, ProductImageHealthService::BROKEN_STATUSES, true);
+                    $error = $img->health_error;
+                    if (! $isBroken) {
+                        $classified = $healthService->classifyPath($img->path);
+                        if (in_array($classified['status'], ProductImageHealthService::BROKEN_STATUSES, true)) {
+                            $isBroken = true;
+                            $rawStatus = $classified['status'];
+                            $error = $error ?: $classified['error'];
+                        }
+                    }
+
+                    return [
+                        'id' => $img->id,
+                        'path' => $img->path,
+                        'alt' => $img->alt,
+                        'is_primary' => (bool) $img->is_primary,
+                        'health_status' => $rawStatus,
+                        'health_error' => $error,
+                        'is_broken' => $isBroken,
+                    ];
+                })->values(),
                 'variants' => $variants,
                 'custom_variant_groups' => $customGroups,
                 'specifications' => $product->specifications ?? [],
@@ -315,10 +339,10 @@ class ProductController extends Controller
             if (($data['pricing_mode'] ?? null) === 'auto') {
                 $product->supplierLinks()->update(['price_override' => null]);
             }
+            $product->refresh();
+            $this->syncVariants($product, $request);
+            $this->storeImages($product, $request);
         });
-        $product->refresh();
-        $this->syncVariants($product, $request);
-        $this->storeImages($product, $request);
         app(StorefrontPageCache::class)->invalidate();
 
         return redirect()->route('admin.products.edit', ['product' => $product->id, ...($request->filled('return_to') ? ['return_to' => ProductCatalogService::returnUrl($request->input('return_to'))] : [])])->with('status', 'Product updated.');
@@ -454,6 +478,19 @@ class ProductController extends Controller
         app(StorefrontPageCache::class)->invalidate();
 
         return back()->with('status', 'Image removed.');
+    }
+
+    public function setPrimaryImage(Product $product, ProductImage $image): RedirectResponse
+    {
+        abort_unless($image->product_id === $product->id, 404);
+
+        DB::transaction(function () use ($product, $image): void {
+            $product->images()->where('id', '!=', $image->id)->update(['is_primary' => false]);
+            $image->forceFill(['is_primary' => true])->save();
+        });
+        app(StorefrontPageCache::class)->invalidate();
+
+        return back()->with('status', 'Primary image updated.');
     }
 
     public function auditImages(Request $request, ProductImageHealthService $health, SupplierImageMirrorService $mirror): RedirectResponse|\Illuminate\Http\JsonResponse
@@ -628,7 +665,9 @@ class ProductController extends Controller
             $data['custom_variant_groups'],
             $data['images'],
             $data['images_b64'],
-            $data['images_name']
+            $data['images_name'],
+            $data['make_uploaded_primary'],
+            $data['replace_broken_images']
         );
 
         $data['sale_price'] = array_key_exists('sale_price', $data)
@@ -789,7 +828,7 @@ class ProductController extends Controller
 
         if ($request->input('product_type') === 'simple') {
             if ($previousImagePaths !== []) {
-                app(MediaLifecycleService::class)->releaseMany($previousImagePaths);
+                DB::afterCommit(static fn () => app(MediaLifecycleService::class)->releaseMany($previousImagePaths));
             }
 
             return;
@@ -823,7 +862,7 @@ class ProductController extends Controller
             ->all();
         $removedPaths = array_values(array_diff($previousImagePaths, $currentImagePaths));
         if ($removedPaths !== []) {
-            app(MediaLifecycleService::class)->releaseMany($removedPaths);
+            DB::afterCommit(static fn () => app(MediaLifecycleService::class)->releaseMany($removedPaths));
         }
     }
 
@@ -862,16 +901,52 @@ class ProductController extends Controller
             return;
         }
 
-        $hasPrimary = $product->images()->where('is_primary', true)->exists();
+        $healthService = app(ProductImageHealthService::class);
+        $replaceBroken = $request->boolean('replace_broken_images');
+        $makePrimary = $request->boolean('make_uploaded_primary');
+
+        if ($replaceBroken) {
+            $brokenIds = [];
+            $brokenPaths = [];
+            foreach ($product->images()->get(['id', 'path', 'health_status']) as $existing) {
+                $status = (string) ($existing->health_status ?: ProductImageHealthService::STATUS_PENDING);
+                $isBroken = in_array($status, ProductImageHealthService::BROKEN_STATUSES, true)
+                    || in_array($healthService->classifyPath($existing->path)['status'], ProductImageHealthService::BROKEN_STATUSES, true);
+                if ($isBroken) {
+                    $brokenIds[] = (int) $existing->id;
+                    $brokenPaths[] = (string) $existing->path;
+                }
+            }
+            if ($brokenIds !== []) {
+                ProductImage::query()->whereIn('id', $brokenIds)->delete();
+                DB::afterCommit(static fn () => app(MediaLifecycleService::class)->releaseMany($brokenPaths, ['product_image_ids' => $brokenIds]));
+            }
+        }
+
+        $currentPrimary = $product->images()->where('is_primary', true)->first(['id', 'path', 'health_status']);
+        $primaryIsHealthy = $currentPrimary !== null
+            && ! in_array((string) $currentPrimary->health_status, ProductImageHealthService::BROKEN_STATUSES, true)
+            && ! in_array($healthService->classifyPath($currentPrimary->path)['status'], ProductImageHealthService::BROKEN_STATUSES, true);
+
+        if ($makePrimary || ($currentPrimary !== null && ! $primaryIsHealthy)) {
+            $product->images()->where('is_primary', true)->update(['is_primary' => false]);
+            $hasPrimary = false;
+        } else {
+            $hasPrimary = $currentPrimary !== null;
+        }
+
         $position = (int) $product->images()->max('position');
 
         foreach ($paths as $path) {
             ProductImage::create([
                 'product_id' => $product->id,
                 'path' => $path,
-                'alt' => $product->name,
+                'alt' => mb_substr((string) $product->name, 0, 250),
                 'is_primary' => ! $hasPrimary,
                 'position' => ++$position,
+                'health_status' => ProductImageHealthService::STATUS_OK,
+                'health_checked_at' => now(),
+                'health_error' => null,
             ]);
             $hasPrimary = true;
         }

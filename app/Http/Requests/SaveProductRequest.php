@@ -81,6 +81,8 @@ class SaveProductRequest extends FormRequest
             'images_b64.*' => ['nullable', 'string', 'max:15000000'],
             'images_name' => ['nullable', 'array', 'max:20'],
             'images_name.*' => ['nullable', 'string', 'max:255'],
+            'make_uploaded_primary' => ['nullable', 'boolean'],
+            'replace_broken_images' => ['nullable', 'boolean'],
             'save_action' => ['nullable', 'string', 'in:save,save_and_new'],
         ];
     }

@@ -497,22 +497,32 @@ class ProductController extends Controller
     {
         $attemptMirror = $request->boolean('repair');
         $verifyRemote = $request->boolean('verify_remote', true);
-        $scope = in_array((string) $request->input('scope', 'all'), ['pending', 'all'], true)
+        $scope = in_array((string) $request->input('scope', 'all'), ['unchecked', 'pending', 'issues', 'all'], true)
             ? (string) $request->input('scope', 'all')
             : 'all';
         $afterId = max(0, (int) $request->input('after_id', 0));
-        $defaultBatch = ($verifyRemote || $attemptMirror) ? 15 : 120;
-        $batchLimit = max(1, min(200, (int) $request->input('limit', $defaultBatch)));
+        $defaultBatch = ($verifyRemote || $attemptMirror) ? 80 : 150;
+        $batchLimit = max(1, min(250, (int) $request->input('limit', $defaultBatch)));
+        $remoteLimit = max(1, min(30, (int) $request->input('remote_limit', 10)));
         $budgetSeconds = max(3.0, min(20.0, (float) $request->input('budget_seconds', 12.0)));
         $deadline = microtime(true) + $budgetSeconds;
 
         $baseQuery = ProductImage::query()
+            ->when($scope === 'unchecked', function ($q): void {
+                $q->where(function ($sub): void {
+                    $sub->whereNull('health_checked_at')
+                        ->orWhere('health_status', ProductImageHealthService::STATUS_PENDING);
+                });
+            })
             ->when($scope === 'pending', function ($q): void {
                 $q->where(function ($sub): void {
                     $sub->whereNull('health_checked_at')
                         ->orWhere('health_status', ProductImageHealthService::STATUS_PENDING)
                         ->orWhereIn('health_status', ProductImageHealthService::BROKEN_STATUSES);
                 });
+            })
+            ->when($scope === 'issues', function ($q): void {
+                $q->broken();
             });
 
         $totalTarget = (clone $baseQuery)->count();
@@ -526,8 +536,10 @@ class ProductController extends Controller
         $ok = 0;
         $broken = 0;
         $pending = 0;
+        $remoteFetched = 0;
         $lastCheckedId = $afterId;
         $stoppedEarly = false;
+        $failedHosts = [];
 
         foreach ($batch as $image) {
             if ($checked > 0 && microtime(true) >= $deadline) {
@@ -535,15 +547,48 @@ class ProductController extends Controller
                 break;
             }
 
-            $status = $health->evaluateAndRepair(
-                $image,
-                verifyRemote: $verifyRemote,
-                attemptMirror: $attemptMirror,
-                mirror: $mirror,
-                connectTimeout: 4,
-                timeout: 10,
-                prewarmAllWidths: false,
-            );
+            $classified = $health->classifyPath($image->path);
+            $needsRemoteIo = $classified['kind'] === 'external' && ($verifyRemote || $attemptMirror);
+
+            if ($needsRemoteIo) {
+                $host = strtolower((string) parse_url((string) $image->path, PHP_URL_HOST));
+                if ($host !== '' && isset($failedHosts[$host])) {
+                    $health->markStatus($image, ProductImageHealthService::STATUS_REMOTE_ERROR, $failedHosts[$host]);
+                    $status = ProductImageHealthService::STATUS_REMOTE_ERROR;
+                } else {
+                    if ($checked > 0 && $remoteFetched >= $remoteLimit) {
+                        $stoppedEarly = true;
+                        break;
+                    }
+                    $remoteFetched++;
+                    $status = $health->evaluateAndRepair(
+                        $image,
+                        verifyRemote: $verifyRemote,
+                        attemptMirror: $attemptMirror,
+                        mirror: $mirror,
+                        connectTimeout: 4,
+                        timeout: 10,
+                        prewarmAllWidths: false,
+                    );
+                    if ($status === ProductImageHealthService::STATUS_REMOTE_ERROR && $host !== '') {
+                        $errMsg = strtolower((string) $image->health_error);
+                        if (str_contains($errMsg, 'timed out') || str_contains($errMsg, 'connect') || str_contains($errMsg, 'resolve') || str_contains($errMsg, 'curl')) {
+                            $failedHosts[$host] = (string) ($image->health_error ?: 'Remote host unreachable.');
+                        }
+                    }
+                }
+            } else {
+                $status = $health->evaluateAndRepair(
+                    $image,
+                    verifyRemote: $verifyRemote,
+                    attemptMirror: $attemptMirror,
+                    mirror: $mirror,
+                    connectTimeout: 4,
+                    timeout: 10,
+                    prewarmAllWidths: false,
+                );
+            }
+
             $checked++;
             $lastCheckedId = (int) $image->id;
 
@@ -579,6 +624,7 @@ class ProductController extends Controller
                 'ok' => $ok,
                 'broken' => $broken,
                 'pending' => $pending,
+                'remote_fetched' => $remoteFetched,
                 'remaining' => $remaining,
                 'total_target' => $totalTarget,
                 'next_after_id' => $lastCheckedId,

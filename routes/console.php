@@ -24,6 +24,11 @@ Schedule::command('storefront:cleanup-optimized-images')
     ->withoutOverlapping(30)
     ->onOneServer();
 
+Schedule::command('storefront:audit-images --chunk=100')
+    ->dailyAt('03:30')
+    ->withoutOverlapping(30)
+    ->onOneServer();
+
 Schedule::command('storefront:prewarm-images --kind=all --limit=250')
     ->dailyAt('03:45')
     ->withoutOverlapping(45)

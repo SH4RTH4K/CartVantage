@@ -75,6 +75,7 @@ class ProductController extends Controller
             'canExport' => $request->user()->hasPermission('products.view'),
             'canViewInventory' => $request->user()->hasPermission('inventory.view'),
             'canViewSeo' => $request->user()->hasPermission('seo_completion.view'),
+            'canViewMedia' => $request->user()->hasPermission('media.view'),
         ]);
     }
 
@@ -386,22 +387,43 @@ class ProductController extends Controller
             $health = app(ProductImageHealthService::class);
             $mirror = app(SupplierImageMirrorService::class);
             $attemptMirror = $data['bulk_action'] === 'mirror_images';
-            $counts = ['ok' => 0, 'broken' => 0];
+            $counts = ['ok' => 0, 'broken' => 0, 'pending' => 0, 'skipped' => 0];
+            $deadline = microtime(true) + 12.0;
+            $timedOut = false;
 
-            ProductImage::query()->whereIn('product_id', $ids)->orderBy('id')->chunkById(100, function ($batch) use ($health, $mirror, $attemptMirror, &$counts): void {
+            ProductImage::query()->whereIn('product_id', $ids)->orderBy('id')->chunkById(50, function ($batch) use ($health, $mirror, $attemptMirror, &$counts, $deadline, &$timedOut): bool {
                 foreach ($batch as $image) {
-                    $status = $health->evaluateAndRepair($image, verifyRemote: true, attemptMirror: $attemptMirror, mirror: $mirror);
+                    if ($timedOut || (($counts['ok'] + $counts['broken'] + $counts['pending']) > 0 && microtime(true) >= $deadline)) {
+                        $timedOut = true;
+                        $counts['skipped']++;
+                        continue;
+                    }
+                    $status = $health->evaluateAndRepair(
+                        $image,
+                        verifyRemote: true,
+                        attemptMirror: $attemptMirror,
+                        mirror: $mirror,
+                        connectTimeout: 4,
+                        timeout: 10,
+                        prewarmAllWidths: false,
+                    );
                     if ($status === ProductImageHealthService::STATUS_OK) {
                         $counts['ok']++;
+                    } elseif ($status === ProductImageHealthService::STATUS_PENDING) {
+                        $counts['pending']++;
                     } else {
                         $counts['broken']++;
                     }
                 }
+                gc_collect_cycles();
+
+                return true;
             });
 
             app(StorefrontPageCache::class)->invalidate();
+            $suffix = $timedOut ? " {$counts['skipped']} deferred to avoid server timeout — run again on remaining items." : '';
 
-            return back()->with('status', ($attemptMirror ? 'Mirrored/checked' : 'Audited')." images for {$count} product(s): {$counts['ok']} ok, {$counts['broken']} with issues.");
+            return back()->with('status', ($attemptMirror ? 'Mirrored/checked' : 'Audited')." images for {$count} product(s): {$counts['ok']} ok, {$counts['broken']} with issues.{$suffix}");
         }
 
         abort_unless($data['bulk_action'] === 'delete', 422);
@@ -434,33 +456,102 @@ class ProductController extends Controller
         return back()->with('status', 'Image removed.');
     }
 
-    public function auditImages(Request $request, ProductImageHealthService $health, SupplierImageMirrorService $mirror): RedirectResponse
+    public function auditImages(Request $request, ProductImageHealthService $health, SupplierImageMirrorService $mirror): RedirectResponse|\Illuminate\Http\JsonResponse
     {
         $attemptMirror = $request->boolean('repair');
         $verifyRemote = $request->boolean('verify_remote', true);
+        $scope = in_array((string) $request->input('scope', 'all'), ['pending', 'all'], true)
+            ? (string) $request->input('scope', 'all')
+            : 'all';
+        $afterId = max(0, (int) $request->input('after_id', 0));
+        $defaultBatch = ($verifyRemote || $attemptMirror) ? 15 : 120;
+        $batchLimit = max(1, min(200, (int) $request->input('limit', $defaultBatch)));
+        $budgetSeconds = max(3.0, min(20.0, (float) $request->input('budget_seconds', 12.0)));
+        $deadline = microtime(true) + $budgetSeconds;
+
+        $baseQuery = ProductImage::query()
+            ->when($scope === 'pending', function ($q): void {
+                $q->where(function ($sub): void {
+                    $sub->whereNull('health_checked_at')
+                        ->orWhere('health_status', ProductImageHealthService::STATUS_PENDING)
+                        ->orWhereIn('health_status', ProductImageHealthService::BROKEN_STATUSES);
+                });
+            });
+
+        $totalTarget = (clone $baseQuery)->count();
+        $batch = (clone $baseQuery)
+            ->where('id', '>', $afterId)
+            ->orderBy('id')
+            ->limit($batchLimit)
+            ->get();
+
         $checked = 0;
         $ok = 0;
         $broken = 0;
+        $pending = 0;
+        $lastCheckedId = $afterId;
+        $stoppedEarly = false;
 
-        ProductImage::query()
-            ->orderBy('id')
-            ->limit(250)
-            ->chunkById(100, function ($batch) use ($health, $mirror, $verifyRemote, $attemptMirror, &$checked, &$ok, &$broken): void {
-                foreach ($batch as $image) {
-                    $status = $health->evaluateAndRepair($image, verifyRemote: $verifyRemote, attemptMirror: $attemptMirror, mirror: $mirror);
-                    $checked++;
-                    if ($status === ProductImageHealthService::STATUS_OK) {
-                        $ok++;
-                    } elseif (in_array($status, ProductImageHealthService::BROKEN_STATUSES, true)) {
-                        $broken++;
-                    }
-                }
-            });
+        foreach ($batch as $image) {
+            if ($checked > 0 && microtime(true) >= $deadline) {
+                $stoppedEarly = true;
+                break;
+            }
 
+            $status = $health->evaluateAndRepair(
+                $image,
+                verifyRemote: $verifyRemote,
+                attemptMirror: $attemptMirror,
+                mirror: $mirror,
+                connectTimeout: 4,
+                timeout: 10,
+                prewarmAllWidths: false,
+            );
+            $checked++;
+            $lastCheckedId = (int) $image->id;
+
+            if ($status === ProductImageHealthService::STATUS_OK) {
+                $ok++;
+            } elseif ($status === ProductImageHealthService::STATUS_PENDING) {
+                $pending++;
+            } elseif (in_array($status, ProductImageHealthService::BROKEN_STATUSES, true)) {
+                $broken++;
+            }
+
+            if ($checked % 25 === 0) {
+                gc_collect_cycles();
+            }
+        }
+
+        $remaining = $lastCheckedId > 0
+            ? (clone $baseQuery)->where('id', '>', $lastCheckedId)->count()
+            : 0;
         $missingCount = Product::query()->doesntHave('images')->count();
-        app(StorefrontPageCache::class)->invalidate();
+        if ($checked > 0) {
+            app(StorefrontPageCache::class)->invalidate();
+        }
 
-        return back()->with('status', "Audited {$checked} image record(s): {$ok} ok, {$broken} broken/missing file, {$missingCount} product(s) without images.");
+        $message = "Audited {$checked} image record(s): {$ok} ok, {$broken} broken/missing file, {$missingCount} product(s) without images.";
+        if ($remaining > 0) {
+            $message .= " {$remaining} remaining in queue.";
+        }
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'checked' => $checked,
+                'ok' => $ok,
+                'broken' => $broken,
+                'pending' => $pending,
+                'remaining' => $remaining,
+                'total_target' => $totalTarget,
+                'next_after_id' => $lastCheckedId,
+                'stopped_early' => $stoppedEarly,
+                'missing_products' => $missingCount,
+                'status' => $message,
+            ]);
+        }
+
+        return back()->with('status', $message);
     }
 
     /* ------------------------------------------------------------------ */

@@ -48,7 +48,7 @@ class SupplierImageMirrorService
      * Mirror a remote ProductImage to a compact deduplicated WebP master if enabled.
      * Returns true when the ProductImage was upgraded to a local master.
      */
-    public function mirror(ProductImage $image): bool
+    public function mirror(ProductImage $image, int $connectTimeout = 5, int $timeout = 20): bool
     {
         if (! $this->enabled() || ! function_exists('imagewebp')) {
             return false;
@@ -78,7 +78,7 @@ class SupplierImageMirrorService
             return true;
         }
 
-        $bytes = $this->images->fetchRemoteBytes($path);
+        $bytes = $this->images->fetchRemoteBytes($path, $connectTimeout, $timeout);
         $webp = $this->images->encodeResizedWebp($bytes, self::MASTER_MAX_WIDTH, self::MASTER_QUALITY, true);
         $contentHash = hash('sha256', $webp);
         $relative = self::MASTER_DIRECTORY.'/'.$contentHash.'.webp';

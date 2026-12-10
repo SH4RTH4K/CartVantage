@@ -118,7 +118,7 @@ class StorefrontImageService
         return image_url($source, $fallbackSeed ?? 'CartVantage');
     }
 
-    public function optimized(string $source, int $width): string
+    public function optimized(string $source, int $width, int $connectTimeout = 5, int $timeout = 20): string
     {
         if (! function_exists('imagewebp')) {
             throw new RuntimeException('WebP is unavailable.');
@@ -136,11 +136,11 @@ class StorefrontImageService
             return '/'.$relative;
         }
 
-        Cache::lock('storefront-image-'.$key, 30)->block(20, function () use ($source, $local, $width, $target): void {
+        Cache::lock('storefront-image-'.$key, 30)->block(20, function () use ($source, $local, $width, $target, $connectTimeout, $timeout): void {
             if (is_file($target)) {
                 return;
             }
-            $bytes = $local ? file_get_contents($local) : $this->fetchRemoteBytes($source);
+            $bytes = $local ? file_get_contents($local) : $this->fetchRemoteBytes($source, $connectTimeout, $timeout);
             if (! is_string($bytes) || $bytes === '' || strlen($bytes) > self::MAX_IMAGE_BYTES) {
                 throw new RuntimeException('Image exceeds size limit.');
             }
@@ -175,14 +175,16 @@ class StorefrontImageService
             throw new RuntimeException($preserveGifFallback ? 'GIF remains in its original format.' : 'GIF remains in its original format.');
         }
 
+        $scale = min(1.0, $maxWidth / max($info[0], $info[1]));
+        $targetWidth = max(1, (int) round($info[0] * $scale));
+        $targetHeight = max(1, (int) round($info[1] * $scale));
+        $this->assertMemoryBudgetForGd($info[0], $info[1], $targetWidth, $targetHeight);
+
         $original = @imagecreatefromstring($bytes);
         if (! $original) {
             throw new RuntimeException('Cannot decode image.');
         }
 
-        $scale = min(1.0, $maxWidth / max($info[0], $info[1]));
-        $targetWidth = max(1, (int) round($info[0] * $scale));
-        $targetHeight = max(1, (int) round($info[1] * $scale));
         $resized = imagecreatetruecolor($targetWidth, $targetHeight);
         imagealphablending($resized, false);
         imagesavealpha($resized, true);
@@ -309,13 +311,14 @@ class StorefrontImageService
     }
 
     /** SSRF-protected streaming download of a remote image up to 12 MB. */
-    public function fetchRemoteBytes(string $source): string
+    public function fetchRemoteBytes(string $source, int $connectTimeout = 5, int $timeout = 20): string
     {
         $currentUrl = image_url($source);
         $validator = app(SupplierImageUrlValidator::class);
 
         for ($hop = 0; $hop <= 3; $hop++) {
             $host = parse_url($currentUrl, PHP_URL_HOST);
+            $port = (int) (parse_url($currentUrl, PHP_URL_PORT) ?: 443);
             $validated = $validator->validate($currentUrl, [(string) $host]);
             $ips = array_map(fn ($ip) => str_contains($ip, ':') ? '['.$ip.']' : $ip, $validated->resolvedIps);
 
@@ -333,8 +336,8 @@ class StorefrontImageService
                         }
                     },
                     'verify' => \Composer\CaBundle\CaBundle::getBundledCaBundlePath(),
-                    'curl' => [CURLOPT_RESOLVE => [$validated->host.':443:'.implode(',', $ips)]],
-                ])->connectTimeout(5)->timeout(20)->get($currentUrl);
+                    'curl' => [CURLOPT_RESOLVE => [$validated->host.':'.$port.':'.implode(',', $ips)]],
+                ])->connectTimeout($connectTimeout)->timeout($timeout)->get($currentUrl);
 
             if (in_array($response->status(), [301, 302, 303, 307, 308], true)) {
                 $location = trim((string) $response->header('Location'));
@@ -435,5 +438,39 @@ class StorefrontImageService
         $dir = rtrim(str_replace('\\', '/', dirname($basePath)), '/');
 
         return $scheme.'://'.$host.$dir.'/'.$location;
+    }
+
+    /** Abort GD decoding gracefully before triggering an uncatchable PHP memory_limit fatal error. */
+    private function assertMemoryBudgetForGd(int $srcWidth, int $srcHeight, int $dstWidth, int $dstHeight): void
+    {
+        $limitBytes = $this->phpMemoryLimitBytes();
+        if ($limitBytes <= 0) {
+            return;
+        }
+
+        // GD uses ~5 bytes/pixel for truecolor RGBA + internal scanline overhead.
+        $estimatedBytes = (($srcWidth * $srcHeight) + ($dstWidth * $dstHeight)) * 5;
+        $safetyReserve = 16 * 1024 * 1024;
+        if ((memory_get_usage(true) + $estimatedBytes + $safetyReserve) > $limitBytes) {
+            throw new RuntimeException('Image dimensions exceed server memory budget.');
+        }
+    }
+
+    private function phpMemoryLimitBytes(): int
+    {
+        $raw = trim((string) @ini_get('memory_limit'));
+        if ($raw === '' || $raw === '-1') {
+            return 0;
+        }
+
+        $unit = strtolower(substr($raw, -1));
+        $value = (int) $raw;
+
+        return match ($unit) {
+            'g' => $value * 1024 * 1024 * 1024,
+            'm' => $value * 1024 * 1024,
+            'k' => $value * 1024,
+            default => $value,
+        };
     }
 }

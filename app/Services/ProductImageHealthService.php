@@ -78,7 +78,7 @@ class ProductImageHealthService
             ];
         }
 
-        // Local file check across public/uploads, public/storage, or normalized relative path.
+        // Local file check across public/uploads, public/storage, or storage/app/public fallback.
         $resolvedUrlPath = parse_url(image_url($trimmed), PHP_URL_PATH) ?: $trimmed;
         $relative = ltrim(rawurldecode($resolvedUrlPath), '/');
         $absolute = $relative !== '' ? public_path($relative) : '';
@@ -90,6 +90,18 @@ class ProductImageHealthService
                 'status' => self::STATUS_OK,
                 'error' => null,
             ];
+        }
+
+        if (str_starts_with($relative, 'storage/')) {
+            $storageCandidate = storage_path('app/public/'.substr($relative, strlen('storage/')));
+            if (is_file($storageCandidate)) {
+                return [
+                    'kind' => 'local',
+                    'exists' => true,
+                    'status' => self::STATUS_OK,
+                    'error' => null,
+                ];
+            }
         }
 
         return [
@@ -121,11 +133,19 @@ class ProductImageHealthService
 
     public function markStatus(ProductImage $image, string $status, ?string $error = null): void
     {
-        $image->forceFill([
-            'health_status' => $status,
-            'health_checked_at' => now(),
-            'health_error' => $error !== null && $error !== '' ? mb_substr(trim($error), 0, 255) : null,
-        ])->saveQuietly();
+        if (! $image->exists) {
+            return;
+        }
+
+        try {
+            $image->forceFill([
+                'health_status' => $status,
+                'health_checked_at' => now(),
+                'health_error' => $this->sanitizeError($error),
+            ])->saveQuietly();
+        } catch (\Throwable) {
+            // Isolate DB constraint/transient lock issues to this single row so batch audits never abort 500.
+        }
     }
 
     public function recordFailure(ProductImage $image, \Throwable $exception): string
@@ -134,7 +154,7 @@ class ProductImageHealthService
         $lower = mb_strtolower($msg);
         $status = match (true) {
             str_contains($lower, 'missing') => self::STATUS_MISSING_FILE,
-            str_contains($lower, 'unsupported') || str_contains($lower, 'decode') || str_contains($lower, 'gif') || str_contains($lower, 'size limit') => self::STATUS_UNSUPPORTED,
+            str_contains($lower, 'unsupported') || str_contains($lower, 'decode') || str_contains($lower, 'gif') || str_contains($lower, 'size limit') || str_contains($lower, 'memory budget') => self::STATUS_UNSUPPORTED,
             default => self::STATUS_REMOTE_ERROR,
         };
 
@@ -148,50 +168,75 @@ class ProductImageHealthService
         bool $verifyRemote = false,
         bool $attemptMirror = false,
         ?SupplierImageMirrorService $mirror = null,
+        int $connectTimeout = 5,
+        int $timeout = 20,
+        bool $prewarmAllWidths = true,
     ): string {
-        $classified = $this->classifyPath($image->path);
-        if ($classified['kind'] !== 'external') {
-            $this->markStatus($image, $classified['status'], $classified['error']);
+        try {
+            $classified = $this->classifyPath($image->path);
+            if ($classified['kind'] !== 'external') {
+                $this->markStatus($image, $classified['status'], $classified['error']);
 
-            return $classified['status'];
-        }
+                return $classified['status'];
+            }
 
-        if ($attemptMirror && $mirror !== null) {
-            try {
-                if ($mirror->mirror($image)) {
-                    $image->refresh();
-                    foreach ($this->images->widthsForKind('product') as $width) {
-                        $this->images->optimized((string) $image->path, $width);
+            if ($attemptMirror && $mirror !== null) {
+                try {
+                    if ($mirror->mirror($image, $connectTimeout, $timeout)) {
+                        $image->refresh();
+                        $widths = $prewarmAllWidths ? $this->images->widthsForKind('product') : [640];
+                        foreach ($widths as $width) {
+                            $this->images->optimized((string) $image->path, $width, $connectTimeout, $timeout);
+                        }
+                        $this->markStatus($image, self::STATUS_OK, null);
+
+                        return self::STATUS_OK;
                     }
+                } catch (\Throwable $e) {
+                    return $this->recordFailure($image, $e);
+                }
+            }
+
+            if ($verifyRemote) {
+                try {
+                    $this->images->optimized((string) $image->path, 640, $connectTimeout, $timeout);
                     $this->markStatus($image, self::STATUS_OK, null);
 
                     return self::STATUS_OK;
+                } catch (\Throwable $e) {
+                    return $this->recordFailure($image, $e);
                 }
-            } catch (\Throwable $e) {
-                return $this->recordFailure($image, $e);
             }
+
+            $nextStatus = $classified['exists']
+                ? self::STATUS_OK
+                : (in_array((string) $image->health_status, self::BROKEN_STATUSES, true)
+                    ? (string) $image->health_status
+                    : $classified['status']);
+            $nextError = $nextStatus === self::STATUS_OK ? null : ($classified['error'] ?: $image->health_error);
+            $this->markStatus($image, $nextStatus, $nextError);
+
+            return $nextStatus;
+        } catch (\Throwable $e) {
+            return $this->recordFailure($image, $e);
+        }
+    }
+
+    private function sanitizeError(?string $error): ?string
+    {
+        if ($error === null) {
+            return null;
         }
 
-        if ($verifyRemote) {
-            try {
-                $this->images->optimized((string) $image->path, 640);
-                $this->markStatus($image, self::STATUS_OK, null);
-
-                return self::STATUS_OK;
-            } catch (\Throwable $e) {
-                return $this->recordFailure($image, $e);
-            }
+        $clean = function_exists('mb_convert_encoding')
+            ? (string) mb_convert_encoding($error, 'UTF-8', 'UTF-8')
+            : $error;
+        $clean = trim((string) preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $clean));
+        if ($clean === '') {
+            return null;
         }
 
-        $nextStatus = $classified['exists']
-            ? self::STATUS_OK
-            : (in_array((string) $image->health_status, self::BROKEN_STATUSES, true)
-                ? (string) $image->health_status
-                : $classified['status']);
-        $nextError = $nextStatus === self::STATUS_OK ? null : ($classified['error'] ?: $image->health_error);
-        $this->markStatus($image, $nextStatus, $nextError);
-
-        return $nextStatus;
+        return mb_substr($clean, 0, 255, 'UTF-8');
     }
 
     /**

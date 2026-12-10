@@ -106,4 +106,5 @@ Laravel Web Middleware Stack (bootstrap/app.php)
 - **Tests (`phpunit.xml` + `package.json`):**
   - PHPUnit (`php artisan test`): `tests/Unit` and `tests/Feature` using SQLite `:memory:`, array cache/session/mail, and `sync` queue.
   - Component tests (`npm run test:components`): `node --test tests/js/*.test.mjs` using `react-test-renderer`.
+- **POS Product Search Contract (`OrderController::productSearch`):** Accepts `q`, `in_stock` (strict physical `(stock_quantity + sourced_stock_quantity) > 0`), `stock_filter` (`all` | `in_stock` | `orderable` | `sourcing` | `out_of_stock`), `offset`, `limit` (`1..50`), and `with_meta`; returns flat JSON array by default with `X-Total-Count` / `X-Has-More` headers (preserving `AddOrderProducts.jsx` array compatibility) or `{ items, total, has_more, offset, limit, stock_filter }` when `with_meta=1`.
 - **cPanel Production Constraints:** Document root must point to `public/`; `storage/`, `bootstrap/cache/`, and `public/uploads/` must be writable; `COURIER_WEBHOOK_SECRET` is mandatory in `APP_ENV=production` (returns `401` otherwise).

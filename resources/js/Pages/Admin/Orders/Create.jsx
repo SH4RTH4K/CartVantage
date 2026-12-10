@@ -17,8 +17,24 @@ const AFTER_ACTION_OPTIONS = [
   { value: 'stay_invoice', label: 'Save, Stay & Print Invoice' },
 ];
 
+const STOCK_FILTER_OPTIONS = [
+  { value: 'all', label: 'All catalog' },
+  { value: 'in_stock', label: 'Ready in stock' },
+  { value: 'orderable', label: 'In stock + Sourcing' },
+  { value: 'sourcing', label: 'Sourcing only (0 stock)' },
+];
+
+const resolvePosImage = item => {
+  if (item?.image_url) return item.image_url;
+  const raw = String(item?.image || '').trim();
+  if (!raw) return '';
+  return raw.startsWith('http') || raw.startsWith('/') ? raw : `/${raw}`;
+};
+
 export default function OrderCreate({
   initialProducts = [],
+  initialTotalCount = null,
+  initialInStockCount = null,
   reorderPrefill = null,
   customerPrefill = null,
   paymentMethods = null,
@@ -28,19 +44,27 @@ export default function OrderCreate({
   pickupLabel = 'Store Pickup',
   freeShippingMinSubtotal = 0,
   taxPercent = 0,
+  canViewOrders: canViewOrdersProp,
   canViewInvoice: canViewInvoiceProp,
   canExecute: canExecuteProp,
+  canViewInventory: canViewInventoryProp,
+  canViewProducts: canViewProductsProp,
   bdcourierConfigured = false,
 }) {
   const { flash = {}, auth = {} } = usePage().props;
   const user = auth?.user;
   const isAdminFallback = Boolean(user?.is_super_admin || user?.role === 'admin');
   const hasPerm = perm => Boolean(isAdminFallback || (user?.permissions || []).includes(perm));
+  const canViewOrders = canViewOrdersProp ?? (user ? hasPerm('orders.view') : true);
   const canViewInvoice = canViewInvoiceProp ?? (user ? hasPerm('invoices.view') : true);
   const canExecute = canExecuteProp ?? (user ? hasPerm('orders.execute') : true);
-  const afterActionOptions = canViewInvoice
-    ? AFTER_ACTION_OPTIONS
-    : AFTER_ACTION_OPTIONS.filter(opt => !['invoice', 'stay_invoice'].includes(opt.value));
+  const canViewInventory = canViewInventoryProp ?? (user ? hasPerm('inventory.view') : true);
+  const canViewProducts = canViewProductsProp ?? (user ? hasPerm('products.view') : true);
+  const afterActionOptions = AFTER_ACTION_OPTIONS.filter(opt => {
+    if (!canViewOrders && opt.value === 'list') return false;
+    if (!canViewInvoice && ['invoice', 'stay_invoice'].includes(opt.value)) return false;
+    return true;
+  });
   const methodLabels = paymentMethods || DEFAULT_PAYMENT_METHODS;
   const methodKeys = Object.keys(methodLabels);
   const activePrefill = reorderPrefill || customerPrefill;
@@ -74,7 +98,7 @@ export default function OrderCreate({
     payment_txn_id: '',
     payment_sender_number: '',
     status: 'confirmed',
-    after_action: 'list',
+    after_action: canViewOrders ? 'list' : 'stay',
     items: prefillCartItems.map(i => ({
       product_id: i.id,
       qty: i.qty,
@@ -90,9 +114,16 @@ export default function OrderCreate({
   const { data, setData, post, processing, errors } = useForm(initialFormState);
 
   const [searchTerm, setSearchTerm] = useState('');
-  const [inStockOnly, setInStockOnly] = useState(false);
+  const [stockFilter, setStockFilter] = useState('all');
+  const inStockOnly = stockFilter === 'in_stock';
   const [searchResults, setSearchResults] = useState(initialProducts);
+  const [searchTotal, setSearchTotal] = useState(initialTotalCount ?? initialProducts.length);
+  const [searchHasMore, setSearchHasMore] = useState(
+    initialTotalCount != null ? initialProducts.length < initialTotalCount : false
+  );
   const [isSearching, setIsSearching] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [searchError, setSearchError] = useState('');
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [lookupLoading, setLookupLoading] = useState(false);
   const [lookupNotice, setLookupNotice] = useState(null);
@@ -104,20 +135,35 @@ export default function OrderCreate({
   );
   const [recentOrderBanner, setRecentOrderBanner] = useState(flash?.created_order || null);
   const searchTimeout = useRef(null);
+  const searchAbortRef = useRef(null);
+  const searchSeqRef = useRef(0);
   const searchContainerRef = useRef(null);
   const searchInputRef = useRef(null);
   const lastLoadedPhoneRef = useRef('');
 
   const [cartItems, setCartItems] = useState(prefillCartItems);
 
-  const productHasStock = p => Number(p.stock_quantity || 0) > 0 || Number(p.sourced_stock_quantity || 0) > 0 || Boolean(p.allow_backorder);
-  const filteredInitialProducts = inStockOnly ? initialProducts.filter(productHasStock) : initialProducts;
+  const productHasReadyStock = p => Number(p?.stock_quantity || 0) > 0 || Number(p?.sourced_stock_quantity || 0) > 0;
+  const productMatchesStockFilter = (p, filter = stockFilter) => {
+    if (filter === 'in_stock') return productHasReadyStock(p);
+    if (filter === 'orderable') return productHasReadyStock(p) || Boolean(p?.allow_backorder);
+    if (filter === 'sourcing') return !productHasReadyStock(p) && Boolean(p?.allow_backorder);
+    return true;
+  };
+  const filteredInitialProducts = initialProducts.filter(p => productMatchesStockFilter(p, stockFilter));
 
   useEffect(() => {
-    if (!searchTerm.trim()) {
-      setSearchResults(inStockOnly ? initialProducts.filter(productHasStock) : initialProducts);
+    if (!searchTerm.trim() && stockFilter === 'all') {
+      setSearchResults(initialProducts);
+      setSearchTotal(initialTotalCount ?? initialProducts.length);
+      setSearchHasMore(initialTotalCount != null ? initialProducts.length < initialTotalCount : false);
     }
-  }, [initialProducts, inStockOnly, searchTerm]);
+  }, [initialProducts, initialTotalCount, stockFilter, searchTerm]);
+
+  useEffect(() => () => {
+    if (searchTimeout.current) clearTimeout(searchTimeout.current);
+    searchAbortRef.current?.abort?.();
+  }, []);
 
   const subtotal = cartItems.reduce((acc, item) => acc + ((parseFloat(item.price) || 0) * item.qty), 0);
   const totalUnits = cartItems.reduce((acc, item) => acc + Number(item.qty || 0), 0);
@@ -157,33 +203,128 @@ export default function OrderCreate({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const fetchProductSearch = (term, onlyInStock = inStockOnly) => {
+  const fetchProductSearch = async (term, filter = stockFilter, offset = 0, signal = undefined) => {
     const params = new URLSearchParams();
     if (term.trim()) params.set('q', term.trim());
-    if (onlyInStock) params.set('in_stock', '1');
-    return fetch(`/admin/orders/product-search?${params.toString()}`).then(res => res.json());
+    if (filter === 'in_stock') params.set('in_stock', '1');
+    if (filter && filter !== 'all') params.set('stock_filter', filter);
+    params.set('limit', '25');
+    if (offset > 0) params.set('offset', String(offset));
+    params.set('with_meta', '1');
+
+    const res = await fetch(`/admin/orders/product-search?${params.toString()}`, {
+      headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+      credentials: 'same-origin',
+      cache: 'no-store',
+      ...(signal ? { signal } : {}),
+    });
+    if (res && res.status === 401) {
+      throw new Error('Your admin session expired. Refresh this page and sign in again.');
+    }
+    if (res && res.ok === false) {
+      throw new Error('Could not load products. Please try again.');
+    }
+    return res.json();
   };
 
-  const handleSearch = (term, onlyInStock = inStockOnly) => {
+  const applySearchPayload = (payload, append = false, activeFilter = stockFilter) => {
+    const rawItems = Array.isArray(payload) ? payload : (Array.isArray(payload?.items) ? payload.items : []);
+    const safeItems = rawItems.filter(p => productMatchesStockFilter(p, activeFilter));
+    const nextTotal = typeof payload?.total === 'number'
+      ? payload.total
+      : (append ? undefined : safeItems.length);
+
+    if (append) {
+      setSearchResults(prev => {
+        const seen = new Set(prev.map(i => i.id));
+        const merged = [...prev, ...safeItems.filter(i => !seen.has(i.id))];
+        if (typeof payload?.total === 'number') {
+          setSearchTotal(payload.total);
+        } else {
+          setSearchTotal(merged.length);
+        }
+        return merged;
+      });
+    } else {
+      setSearchResults(safeItems);
+      setSearchTotal(nextTotal ?? safeItems.length);
+    }
+    setSearchHasMore(Boolean(payload?.has_more));
+  };
+
+  const handleSearch = (term, nextFilter = stockFilter, immediate = false) => {
     setSearchTerm(term);
     setDropdownOpen(true);
+    setSearchError('');
     if (searchTimeout.current) clearTimeout(searchTimeout.current);
+    searchAbortRef.current?.abort?.();
 
-    if (!term.trim() && !onlyInStock) {
+    if (!term.trim() && nextFilter === 'all') {
+      searchSeqRef.current += 1;
       setSearchResults(initialProducts);
+      setSearchTotal(initialTotalCount ?? initialProducts.length);
+      setSearchHasMore(initialTotalCount != null ? initialProducts.length < initialTotalCount : false);
       setIsSearching(false);
       return;
     }
 
+    if (!term.trim()) {
+      const localMatches = initialProducts.filter(p => productMatchesStockFilter(p, nextFilter));
+      setSearchResults(localMatches);
+      if (nextFilter === 'in_stock' && initialInStockCount != null) {
+        setSearchTotal(initialInStockCount);
+        setSearchHasMore(localMatches.length < initialInStockCount);
+      } else {
+        setSearchTotal(localMatches.length);
+        setSearchHasMore(false);
+      }
+    }
+
+    const requestSeq = ++searchSeqRef.current;
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    searchAbortRef.current = controller;
     setIsSearching(true);
-    searchTimeout.current = setTimeout(() => {
-      fetchProductSearch(term, onlyInStock)
-        .then(results => {
-          setSearchResults(Array.isArray(results) ? results : []);
+
+    const runFetch = () => {
+      fetchProductSearch(term, nextFilter, 0, controller?.signal)
+        .then(payload => {
+          if (requestSeq !== searchSeqRef.current || controller?.signal?.aborted) return;
+          applySearchPayload(payload, false, nextFilter);
           setIsSearching(false);
         })
-        .catch(() => setIsSearching(false));
-    }, 220);
+        .catch(err => {
+          if (requestSeq !== searchSeqRef.current || controller?.signal?.aborted || err?.name === 'AbortError') return;
+          setSearchError(err?.message || 'Could not load products. Please try again.');
+          setIsSearching(false);
+        });
+    };
+
+    if (immediate) {
+      runFetch();
+    } else {
+      searchTimeout.current = setTimeout(runFetch, 200);
+    }
+  };
+
+  const loadMoreProducts = () => {
+    if (loadingMore || isSearching) return;
+    const requestSeq = searchSeqRef.current;
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    searchAbortRef.current = controller;
+    setLoadingMore(true);
+    setSearchError('');
+
+    fetchProductSearch(searchTerm, stockFilter, searchResults.length, controller?.signal)
+      .then(payload => {
+        if (requestSeq !== searchSeqRef.current || controller?.signal?.aborted) return;
+        applySearchPayload(payload, true, stockFilter);
+        setLoadingMore(false);
+      })
+      .catch(err => {
+        if (requestSeq !== searchSeqRef.current || controller?.signal?.aborted || err?.name === 'AbortError') return;
+        setSearchError(err?.message || 'Could not load more products.');
+        setLoadingMore(false);
+      });
   };
 
   const addToCart = (product) => {
@@ -193,6 +334,11 @@ export default function OrderCreate({
     if (!result.error) {
       setSearchTerm('');
       setSearchResults(filteredInitialProducts);
+      setSearchTotal(
+        stockFilter === 'all'
+          ? (initialTotalCount ?? initialProducts.length)
+          : (stockFilter === 'in_stock' && initialInStockCount != null ? initialInStockCount : filteredInitialProducts.length)
+      );
       setDropdownOpen(false);
     }
   };
@@ -218,11 +364,20 @@ export default function OrderCreate({
     }
 
     // Immediate lookup if barcode/Enter fired before debounce finished
+    if (searchTimeout.current) clearTimeout(searchTimeout.current);
+    searchAbortRef.current?.abort?.();
+    const requestSeq = ++searchSeqRef.current;
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    searchAbortRef.current = controller;
     setIsSearching(true);
-    fetchProductSearch(term, inStockOnly)
-      .then(results => {
-        const list = Array.isArray(results) ? results : [];
-        setSearchResults(list);
+    setSearchError('');
+
+    fetchProductSearch(term, stockFilter, 0, controller?.signal)
+      .then(payload => {
+        if (requestSeq !== searchSeqRef.current || controller?.signal?.aborted) return;
+        const list = (Array.isArray(payload) ? payload : (Array.isArray(payload?.items) ? payload.items : []))
+          .filter(p => productMatchesStockFilter(p, stockFilter));
+        applySearchPayload(payload, false, stockFilter);
         setIsSearching(false);
         const exact = list.find(p => String(p.sku || '').trim().toLowerCase() === lower);
         if (exact) {
@@ -233,7 +388,11 @@ export default function OrderCreate({
           setDropdownOpen(true);
         }
       })
-      .catch(() => setIsSearching(false));
+      .catch(err => {
+        if (requestSeq !== searchSeqRef.current || controller?.signal?.aborted || err?.name === 'AbortError') return;
+        setSearchError(err?.message || 'Could not load products.');
+        setIsSearching(false);
+      });
   };
 
   const updateQty = (lineKey, newQty) => {
@@ -420,11 +579,13 @@ export default function OrderCreate({
           {/* Header */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <Link href="/admin/orders" className="p-2 rounded-xl hover:bg-gray-100 text-gray-500 transition-colors" aria-label="Back to orders">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M19 12H5M12 19l-7-7 7-7"/>
-                </svg>
-              </Link>
+              {canViewOrders && (
+                <Link href="/admin/orders" className="p-2 rounded-xl hover:bg-gray-100 text-gray-500 transition-colors" aria-label="Back to orders">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M19 12H5M12 19l-7-7 7-7"/>
+                  </svg>
+                </Link>
+              )}
               <div>
                 <h1 className="text-xl font-bold text-gray-900">Create Order / Counter POS</h1>
                 <p className="text-xs text-gray-500 mt-0.5">Scan or search SKUs (press Enter for exact SKU match), pick payment &amp; reserve stock</p>
@@ -477,7 +638,7 @@ export default function OrderCreate({
                     Open Invoice
                   </a>
                 )}
-                {recentOrderBanner.show_url && (
+                {canViewOrders && recentOrderBanner.show_url && (
                   <Link
                     href={recentOrderBanner.show_url}
                     className="px-3 py-1.5 rounded-lg border border-emerald-300 bg-white text-emerald-800 text-xs font-semibold hover:bg-emerald-100 transition-colors"
@@ -515,20 +676,34 @@ export default function OrderCreate({
                       <h2 className="text-base font-semibold text-gray-900">Products &amp; Cart</h2>
                       <p className="text-xs text-gray-400 mt-0.5">Search name, SKU, variant, category, or supplier · Press Enter to quick-add SKU</p>
                     </div>
-                    <div className="flex items-center gap-3">
-                      <label className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-600 cursor-pointer select-none">
+                    <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+                      <label className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-700 cursor-pointer select-none py-1">
                         <input
                           type="checkbox"
                           checked={inStockOnly}
                           onChange={e => {
-                            const next = e.target.checked;
-                            setInStockOnly(next);
-                            handleSearch(searchTerm, next);
+                            const nextFilter = e.target.checked ? 'in_stock' : 'all';
+                            setStockFilter(nextFilter);
+                            handleSearch(searchTerm, nextFilter, true);
                           }}
                           className="h-3.5 w-3.5 rounded accent-orange-500"
                         />
                         <span>In stock only</span>
                       </label>
+                      <select
+                        aria-label="Product stock filter"
+                        value={stockFilter}
+                        onChange={e => {
+                          const nextFilter = e.target.value;
+                          setStockFilter(nextFilter);
+                          handleSearch(searchTerm, nextFilter, true);
+                        }}
+                        className="rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1 text-xs font-medium text-gray-700 focus:border-orange-500 focus:bg-white focus:outline-none"
+                      >
+                        {STOCK_FILTER_OPTIONS.map(opt => (
+                          <option key={opt.value} value={opt.value}>{opt.label}</option>
+                        ))}
+                      </select>
                       {cartItems.length > 0 && (
                         <div className="flex items-center gap-2">
                           <span className="text-xs bg-orange-100 text-orange-700 font-bold px-2.5 py-1 rounded-full">
@@ -585,65 +760,163 @@ export default function OrderCreate({
 
                     {/* Search / Selection Dropdown */}
                     {dropdownOpen && (
-                      <div className="absolute z-20 mt-2 w-full bg-white rounded-2xl shadow-2xl border border-gray-100 max-h-80 overflow-y-auto divide-y divide-gray-50">
-                        {searchResults.length === 0 ? (
-                          <div className="p-4 text-center text-xs text-gray-400">
-                            No products found matching &ldquo;{searchTerm}&rdquo;
-                          </div>
-                        ) : (
-                          searchResults.map(product => {
-                            const isAdded = cartItems.some(i => i.id === product.id);
-                            return (
+                      <div className="absolute z-40 mt-2 w-full bg-white rounded-2xl shadow-2xl border border-gray-100 max-h-[55vh] sm:max-h-96 flex flex-col overflow-hidden">
+                        <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-gray-100 bg-gray-50/80 text-[11px] text-gray-500 shrink-0">
+                          <span className="truncate font-medium">
+                            {isSearching
+                              ? 'Searching products…'
+                              : `Showing ${searchResults.length}${searchTotal != null ? ` of ${Number(searchTotal).toLocaleString()}` : ''} ${stockFilter === 'in_stock' ? 'in-stock' : stockFilter === 'sourcing' ? 'sourcing-only' : stockFilter === 'orderable' ? 'orderable' : 'published'} product(s)`}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setDropdownOpen(false)}
+                            className="font-semibold text-gray-600 hover:text-gray-900 px-1.5 py-0.5 rounded shrink-0"
+                          >
+                            Close
+                          </button>
+                        </div>
+
+                        <div className="overflow-y-auto divide-y divide-gray-50 flex-1">
+                          {searchError ? (
+                            <div role="alert" className="p-4 text-center space-y-2">
+                              <p className="text-xs font-semibold text-red-600">{searchError}</p>
                               <button
-                                key={product.id}
                                 type="button"
-                                onClick={() => addToCart(product)}
-                                className={`w-full flex items-center gap-3.5 p-3.5 text-left hover:bg-orange-50/50 transition-colors ${
-                                  isAdded ? 'bg-orange-50/30' : ''
-                                }`}
+                                onClick={() => handleSearch(searchTerm, stockFilter, true)}
+                                className="px-3 py-1 rounded-lg bg-orange-50 text-xs font-semibold text-orange-700 hover:bg-orange-100"
                               >
-                                <div className="h-11 w-11 rounded-xl bg-gray-100 flex-shrink-0 overflow-hidden border border-gray-100 flex items-center justify-center">
-                                  {product.image ? (
-                                    <img
-                                      src={product.image.startsWith('http') ? product.image : `/${product.image}`}
-                                      alt={product.name}
-                                      className="h-full w-full object-cover"
-                                    />
-                                  ) : (
-                                    <svg className="h-5 w-5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                                    </svg>
-                                  )}
-                                </div>
-                                <div className="flex-1 min-w-0">
-                                  <p className="text-sm font-semibold text-gray-900 truncate">{product.name}</p>
-                                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
-                                    <span className="text-xs text-gray-400 font-mono">SKU: {product.sku || 'N/A'}</span>
-                                    {(product.category_name || product.supplier_name) && (
-                                      <span className="text-[11px] text-gray-400">
-                                        {[product.category_name, product.supplier_name].filter(Boolean).join(' · ')}
-                                      </span>
-                                    )}
-                                    <span className="text-xs text-gray-300">•</span>
-                                    <span className={`text-xs font-semibold ${product.stock_quantity > 5 ? 'text-green-600' : product.stock_quantity > 0 ? 'text-amber-600' : 'text-red-500'}`}>
-                                      Stock: {product.stock_quantity} · Locally received: {Number(product.sourced_stock_quantity || 0)}{product.allow_backorder ? ' · Sourcing enabled' : ''}
-                                      {product.tracks_variant_stock && Array.isArray(product.variants) && product.variants.length > 0
-                                        ? ` · ${product.variants.filter(v => Number(v.stock || 0) > 0).length}/${product.variants.length} variants`
-                                        : ''}
-                                    </span>
-                                  </div>
-                                </div>
-                                <div className="text-right shrink-0">
-                                  <p className="text-sm font-extrabold text-gray-900">৳{Number(product.price).toLocaleString()}</p>
-                                  {isAdded ? (
-                                    <span className="text-[10px] text-green-600 font-bold bg-green-50 px-1.5 py-0.5 rounded">Added +</span>
-                                  ) : (
-                                    <span className="text-[10px] text-orange-600 font-bold bg-orange-50 px-1.5 py-0.5 rounded">+ Add</span>
-                                  )}
-                                </div>
+                                Retry
                               </button>
-                            );
-                          })
+                            </div>
+                          ) : searchResults.length === 0 ? (
+                            <div className="p-4 text-center space-y-2">
+                              <p className="text-xs text-gray-500">
+                                {stockFilter === 'in_stock'
+                                  ? (searchTerm ? `No physical in-stock products match "${searchTerm}".` : 'No physical in-stock products found right now.')
+                                  : (searchTerm ? `No products found matching "${searchTerm}"` : 'No products found.')}
+                              </p>
+                              <div className="flex flex-wrap items-center justify-center gap-2">
+                                {stockFilter === 'in_stock' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setStockFilter('orderable');
+                                      handleSearch(searchTerm, 'orderable', true);
+                                    }}
+                                    className="px-2.5 py-1 rounded-lg border border-orange-200 bg-orange-50 text-xs font-semibold text-orange-700 hover:bg-orange-100"
+                                  >
+                                    Include sourcing items
+                                  </button>
+                                )}
+                                {stockFilter !== 'all' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setStockFilter('all');
+                                      handleSearch(searchTerm, 'all', true);
+                                    }}
+                                    className="px-2.5 py-1 rounded-lg border border-gray-200 bg-white text-xs font-semibold text-gray-700 hover:bg-gray-50"
+                                  >
+                                    Show all catalog
+                                  </button>
+                                )}
+                                {canViewInventory && (
+                                  <a
+                                    href="/admin/inventory"
+                                    className="px-2.5 py-1 rounded-lg border border-gray-200 bg-white text-xs font-semibold text-gray-700 hover:bg-gray-50"
+                                  >
+                                    Manage Inventory
+                                  </a>
+                                )}
+                                {!canViewInventory && canViewProducts && (
+                                  <a
+                                    href="/admin/products"
+                                    className="px-2.5 py-1 rounded-lg border border-gray-200 bg-white text-xs font-semibold text-gray-700 hover:bg-gray-50"
+                                  >
+                                    Manage Products
+                                  </a>
+                                )}
+                              </div>
+                            </div>
+                          ) : (
+                            searchResults.map(product => {
+                              const isAdded = cartItems.some(i => i.id === product.id);
+                              const thumbSrc = resolvePosImage(product);
+                              const readyUnits = Number(product.stock_quantity || 0) + Number(product.sourced_stock_quantity || 0);
+                              return (
+                                <button
+                                  key={product.id}
+                                  type="button"
+                                  onClick={() => addToCart(product)}
+                                  className={`w-full flex items-start sm:items-center gap-3 p-3 sm:p-3.5 text-left hover:bg-orange-50/50 transition-colors ${
+                                    isAdded ? 'bg-orange-50/30' : ''
+                                  }`}
+                                >
+                                  <div className="h-11 w-11 rounded-xl bg-gray-100 flex-shrink-0 overflow-hidden border border-gray-100 flex items-center justify-center">
+                                    {thumbSrc ? (
+                                      <img
+                                        src={thumbSrc}
+                                        alt={product.name}
+                                        className="h-full w-full object-cover"
+                                      />
+                                    ) : (
+                                      <svg className="h-5 w-5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                                      </svg>
+                                    )}
+                                  </div>
+                                  <div className="flex-1 min-w-0">
+                                    <p className="text-sm font-semibold text-gray-900 line-clamp-2 sm:truncate">{product.name}</p>
+                                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
+                                      <span className="text-xs text-gray-500 font-mono">SKU: {product.sku || 'N/A'}</span>
+                                      {(product.category_name || product.supplier_name) && (
+                                        <span className="text-[11px] text-gray-400">
+                                          {[product.category_name, product.supplier_name].filter(Boolean).join(' · ')}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="mt-1">
+                                      <span className={`text-xs font-semibold ${
+                                        readyUnits > 5
+                                          ? 'text-green-600'
+                                          : readyUnits > 0
+                                            ? 'text-amber-600'
+                                            : product.allow_backorder
+                                              ? 'text-amber-700'
+                                              : 'text-red-500'
+                                      }`}>
+                                        {`Stock: ${product.stock_quantity} · Locally received: ${Number(product.sourced_stock_quantity || 0)}${product.allow_backorder ? ' · Sourcing enabled' : ''}`}
+                                        {product.tracks_variant_stock && Array.isArray(product.variants) && product.variants.length > 0
+                                          ? ` · ${product.variants.filter(v => Number(v.stock || 0) > 0).length}/${product.variants.length} variants`
+                                          : ''}
+                                      </span>
+                                    </div>
+                                  </div>
+                                  <div className="text-right shrink-0">
+                                    <p className="text-sm font-extrabold text-gray-900">৳{Number(product.price).toLocaleString()}</p>
+                                    {isAdded ? (
+                                      <span className="text-[10px] text-green-600 font-bold bg-green-50 px-1.5 py-0.5 rounded">Added +</span>
+                                    ) : (
+                                      <span className="text-[10px] text-orange-600 font-bold bg-orange-50 px-1.5 py-0.5 rounded">+ Add</span>
+                                    )}
+                                  </div>
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+
+                        {searchHasMore && !searchError && (
+                          <div className="border-t border-gray-100 bg-gray-50/70 px-3.5 py-2 text-center shrink-0">
+                            <button
+                              type="button"
+                              disabled={loadingMore}
+                              onClick={loadMoreProducts}
+                              className="text-xs font-semibold text-orange-600 hover:text-orange-700 disabled:opacity-50"
+                            >
+                              {loadingMore ? 'Loading more…' : `Load more (${Math.max(0, Number(searchTotal || 0) - searchResults.length)} remaining)`}
+                            </button>
+                          </div>
                         )}
                       </div>
                     )}
@@ -673,9 +946,9 @@ export default function OrderCreate({
                         <div key={item.lineKey} className="p-3 bg-gray-50/70 hover:bg-gray-50 rounded-xl border border-gray-100 flex flex-col sm:grid sm:grid-cols-12 sm:items-center gap-3 transition-colors">
                           <div className="sm:col-span-5 flex items-center gap-3 min-w-0">
                             <div className="h-10 w-10 rounded-lg bg-white overflow-hidden border border-gray-200 flex-shrink-0 flex items-center justify-center">
-                              {item.image ? (
+                              {resolvePosImage(item) ? (
                                 <img
-                                  src={item.image.startsWith('http') ? item.image : `/${item.image}`}
+                                  src={resolvePosImage(item)}
                                   alt={item.name}
                                   className="h-full w-full object-cover"
                                 />

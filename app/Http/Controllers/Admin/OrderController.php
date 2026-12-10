@@ -444,8 +444,17 @@ class OrderController extends Controller
 
     public function create(Request $request)
     {
-        $initialProducts = Product::where('is_published', true)
+        $publishedQuery = Product::where('is_published', true);
+        $initialTotalCount = (clone $publishedQuery)->count();
+        $initialInStockCount = (clone $publishedQuery)
+            ->where(fn (Builder $q) => $q
+                ->where('stock_quantity', '>', 0)
+                ->orWhere('sourced_stock_quantity', '>', 0))
+            ->count();
+
+        $initialProducts = (clone $publishedQuery)
             ->with(['images', 'variants', 'supplier:id,name,supplier_code', 'category:id,name'])
+            ->orderByRaw('CASE WHEN (COALESCE(stock_quantity, 0) + COALESCE(sourced_stock_quantity, 0)) > 0 THEN 0 WHEN allow_backorder = 1 THEN 1 ELSE 2 END')
             ->orderBy('id', 'desc')
             ->limit(50)
             ->get()
@@ -536,6 +545,8 @@ class OrderController extends Controller
 
         return Inertia::render('Admin/Orders/Create', [
             'initialProducts' => $initialProducts,
+            'initialTotalCount' => $initialTotalCount,
+            'initialInStockCount' => $initialInStockCount,
             'reorderPrefill' => $reorderPrefill,
             'customerPrefill' => $customerPrefill,
             'paymentMethods' => Order::PAYMENT_METHOD_LABELS,
@@ -545,8 +556,11 @@ class OrderController extends Controller
             'pickupLabel' => setting('shipping_pickup_label', 'Store Pickup'),
             'freeShippingMinSubtotal' => ShippingService::freeShippingMinSubtotal(),
             'taxPercent' => (float) setting('tax_percent', 0),
+            'canViewOrders' => $request->user()?->hasPermission('orders.view') ?? false,
             'canViewInvoice' => $request->user()?->hasPermission('invoices.view') ?? false,
             'canExecute' => $request->user()?->hasPermission('orders.execute') ?? false,
+            'canViewInventory' => $request->user()?->hasPermission('inventory.view') ?? false,
+            'canViewProducts' => $request->user()?->hasPermission('products.view') ?? false,
             'bdcourierConfigured' => (string) setting('fog_enabled', '1') === '1'
                 && (string) setting('fog_bdcourier_enabled', '0') === '1'
                 && (bool) ! empty(setting('fog_bdcourier_api_key', ''))
@@ -557,17 +571,31 @@ class OrderController extends Controller
     public function productSearch(Request $request): JsonResponse
     {
         $term = trim((string) $request->input('q', ''));
-        $inStockOnly = $request->boolean('in_stock');
+        $rawStockFilter = strtolower(trim((string) $request->input('stock_filter', '')));
+        $stockFilter = in_array($rawStockFilter, ['all', 'in_stock', 'orderable', 'sourcing', 'out_of_stock'], true)
+            ? $rawStockFilter
+            : ($request->boolean('in_stock') ? 'in_stock' : 'all');
+        $limit = max(1, min(50, $request->integer('limit', 25)));
+        $offset = max(0, $request->integer('offset', 0));
 
         $query = Product::where('is_published', true)
             ->with(['images', 'variants', 'supplier:id,name,supplier_code', 'category:id,name']);
 
-        if ($inStockOnly) {
-            $query->where(fn (Builder $q) => $q
+        match ($stockFilter) {
+            'in_stock' => $query->where(fn (Builder $q) => $q
                 ->where('stock_quantity', '>', 0)
-                ->orWhere('sourced_stock_quantity', '>', 0)
-                ->orWhere('allow_backorder', true));
-        }
+                ->orWhere('sourced_stock_quantity', '>', 0)),
+            'orderable' => $query->orderable(),
+            'sourcing' => $query
+                ->where('stock_quantity', '<=', 0)
+                ->where('sourced_stock_quantity', '<=', 0)
+                ->where('allow_backorder', true),
+            'out_of_stock' => $query
+                ->where('stock_quantity', '<=', 0)
+                ->where('sourced_stock_quantity', '<=', 0)
+                ->where('allow_backorder', false),
+            default => null,
+        };
 
         if ($term !== '') {
             $tokens = preg_split('/\s+/', $term, -1, PREG_SPLIT_NO_EMPTY) ?: [];
@@ -590,12 +618,36 @@ class OrderController extends Controller
             $query->orderByRaw('CASE WHEN LOWER(sku) = ? THEN 0 ELSE 1 END', [mb_strtolower($term)]);
         }
 
-        $products = $query->orderBy('id', 'desc')
-            ->limit(25)
-            ->get()
-            ->map(fn (Product $p) => $this->formatPosProduct($p));
+        $total = (clone $query)->count();
 
-        return response()->json($products)->header('Cache-Control', 'private, no-store');
+        $products = $query
+            ->orderByRaw('CASE WHEN (COALESCE(stock_quantity, 0) + COALESCE(sourced_stock_quantity, 0)) > 0 THEN 0 WHEN allow_backorder = 1 THEN 1 ELSE 2 END')
+            ->orderBy('id', 'desc')
+            ->offset($offset)
+            ->limit($limit)
+            ->get()
+            ->map(fn (Product $p) => $this->formatPosProduct($p))
+            ->values();
+
+        $hasMore = ($offset + $products->count()) < $total;
+        $headers = [
+            'Cache-Control' => 'private, no-store',
+            'X-Total-Count' => (string) $total,
+            'X-Has-More' => $hasMore ? '1' : '0',
+        ];
+
+        if ($request->boolean('with_meta')) {
+            return response()->json([
+                'items' => $products,
+                'total' => $total,
+                'has_more' => $hasMore,
+                'offset' => $offset,
+                'limit' => $limit,
+                'stock_filter' => $stockFilter,
+            ])->withHeaders($headers);
+        }
+
+        return response()->json($products)->withHeaders($headers);
     }
 
     public function customerLookup(Request $request): JsonResponse
@@ -726,7 +778,7 @@ class OrderController extends Controller
             'sourced_stock_quantity' => $p->sourced_stock_quantity,
             'available_stock_quantity' => $p->availableStockQuantity(),
             'allow_backorder' => $p->allow_backorder,
-            'image' => $p->images->where('is_primary', true)->first()?->path,
+            'image' => $p->primaryImage()?->path,
             'image_url' => $p->imageUrl(),
             'variants' => $variants,
             'tracks_variant_stock' => $p->tracksVariantStock(),
@@ -894,17 +946,18 @@ class OrderController extends Controller
 
             $afterAction = $validated['after_action'] ?? 'list';
             $canViewInvoice = $request->user()?->hasPermission('invoices.view') ?? false;
+            $canViewOrders = $request->user()?->hasPermission('orders.view') ?? false;
             if ($afterAction === 'invoice' && $canViewInvoice) {
                 return redirect()->route('admin.orders.invoice', $order)->with('status', $statusMessage);
             }
-            if (in_array($afterAction, ['stay', 'stay_invoice'], true)) {
-                return back()
+            if (in_array($afterAction, ['stay', 'stay_invoice'], true) || ! $canViewOrders) {
+                return redirect()->route('admin.orders.create')
                     ->with('status', $statusMessage)
                     ->with('created_order', [
                         'id' => $order->id,
                         'order_number' => $order->order_number,
                         'invoice_url' => $canViewInvoice ? route('admin.orders.invoice', $order) : null,
-                        'show_url' => route('admin.orders.show', $order),
+                        'show_url' => $canViewOrders ? route('admin.orders.show', $order) : null,
                         'open_invoice' => $canViewInvoice && $afterAction === 'stay_invoice',
                         'awaiting_sourcing' => $sourcingHeld,
                     ]);

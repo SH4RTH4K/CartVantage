@@ -6,6 +6,7 @@ import { orderQuantityLimit } from '@/lib/productAvailability';
 export default function AddOrderProducts({ order, taxPercent = 0 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const [inStockOnly, setInStockOnly] = useState(false);
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(false);
   const [searchError, setSearchError] = useState('');
@@ -16,8 +17,9 @@ export default function AddOrderProducts({ order, taxPercent = 0 }) {
   useEffect(() => {
     if (!open) return;
     const search = query.trim();
-    if (productCache.current.has(search)) {
-      setProducts(productCache.current.get(search));
+    const cacheKey = `${inStockOnly ? '1' : '0'}:${search}`;
+    if (productCache.current.has(cacheKey)) {
+      setProducts(productCache.current.get(cacheKey));
       setLoading(false);
       setSearchError('');
       return;
@@ -28,7 +30,8 @@ export default function AddOrderProducts({ order, taxPercent = 0 }) {
     setSearchError('');
     const timeout = setTimeout(async () => {
       try {
-        const response = await fetch(`/admin/orders/product-search?q=${encodeURIComponent(search)}`, {
+        const endpoint = `/admin/orders/product-search?q=${encodeURIComponent(search)}${inStockOnly ? '&in_stock=1' : ''}`;
+        const response = await fetch(endpoint, {
           headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
           credentials: 'same-origin', cache: 'no-store', signal: controller.signal,
         });
@@ -39,7 +42,7 @@ export default function AddOrderProducts({ order, taxPercent = 0 }) {
         const results = await response.json();
         if (!Array.isArray(results)) throw new Error('Could not load products. Please try again.');
         if (!controller.signal.aborted) {
-          productCache.current.set(search, results);
+          productCache.current.set(cacheKey, results);
           setProducts(results);
         }
       } catch (error) {
@@ -49,7 +52,7 @@ export default function AddOrderProducts({ order, taxPercent = 0 }) {
       }
     }, 250);
     return () => { clearTimeout(timeout); controller.abort(); };
-  }, [open, query, retry]);
+  }, [open, query, inStockOnly, retry]);
 
   const selectProduct = (product) => {
     form.clearErrors();
@@ -93,8 +96,20 @@ export default function AddOrderProducts({ order, taxPercent = 0 }) {
       {open && (
         <form id="add-order-products" onSubmit={submit} className="mt-4 space-y-4">
           <p className="text-xs text-gray-500">Add products to this pending order. The saved discount and delivery charge will be kept.</p>
-          <div>
-            <label htmlFor="order-product-search" className="block text-sm font-medium text-gray-700 mb-1.5">Search by product name or SKU</label>
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label htmlFor="order-product-search" className="block text-sm font-medium text-gray-700">Search by product name or SKU</label>
+              <label className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={inStockOnly}
+                  onChange={event => setInStockOnly(event.target.checked)}
+                  disabled={form.processing}
+                  className="h-3.5 w-3.5 rounded accent-orange-500"
+                />
+                <span>In stock only</span>
+              </label>
+            </div>
             <input id="order-product-search" type="search" value={query} onChange={event => setQuery(event.target.value)}
               disabled={form.processing} placeholder="Search products…"
               className="w-full border border-gray-200 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-300" />

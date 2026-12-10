@@ -1,7 +1,7 @@
 import AdminLayout from '@/Layouts/AdminLayout';
 import { Head, useForm, router } from '@inertiajs/react';
 import { useState } from 'react';
-import { fileToBase64, imageUrl } from '@/lib/utils';
+import { fileToBase64, imageUrl, optimizeImageUpload } from '@/lib/utils';
 import RichTextEditor from '@/Components/Admin/RichTextEditor';
 import CategoryPicker from '@/Components/Admin/CategoryPicker';
 import ProductPricingFields, { pricingConflicts, pricingValues } from '@/Components/Admin/ProductPricingFields';
@@ -144,6 +144,69 @@ function VariantOptionRow({
   );
 }
 
+function ExistingProductImageTile({ img, productName, canDelete, busy, onSetPrimary, onDelete }) {
+  const [loadFailed, setLoadFailed] = useState(false);
+  const broken = Boolean(img.is_broken || loadFailed);
+
+  return (
+    <div
+      className={`w-28 rounded-xl border bg-white p-1.5 shadow-2xs flex flex-col gap-1.5 ${
+        broken ? 'border-red-300 bg-red-50/40' : img.is_primary ? 'border-orange-300' : 'border-gray-200'
+      }`}
+      title={img.health_error || undefined}
+    >
+      <div className="relative h-20 w-full rounded-lg overflow-hidden bg-gray-50">
+        <img
+          src={imageUrl(img.path, productName || 'product')}
+          alt={img.alt || productName || ''}
+          onError={() => setLoadFailed(true)}
+          className="h-full w-full object-cover"
+        />
+        {img.is_primary && (
+          <span className="absolute top-1 left-1 bg-orange-500 text-white text-[9px] font-bold px-1.5 py-0.5 rounded">
+            Primary
+          </span>
+        )}
+        {broken && (
+          <span className="absolute bottom-1 left-1 bg-red-600 text-white text-[9px] font-bold px-1.5 py-0.5 rounded">
+            Broken
+          </span>
+        )}
+      </div>
+      <div className="flex items-center justify-between gap-1">
+        {!img.is_primary && !broken ? (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onSetPrimary(img.id)}
+            className="flex-1 rounded-lg border border-orange-200 bg-orange-50 px-1.5 py-1 text-[10px] font-semibold text-orange-700 hover:bg-orange-100 disabled:opacity-50"
+          >
+            Set primary
+          </button>
+        ) : (
+          <span className="text-[10px] font-medium text-gray-500 px-1 truncate">
+            {broken ? (img.health_status === 'missing_file' ? 'Missing' : 'Dead URL') : 'Default'}
+          </span>
+        )}
+        {canDelete && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onDelete(img.id)}
+            aria-label="Remove existing image"
+            className="h-7 w-7 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 flex items-center justify-center shrink-0 disabled:opacity-50 cursor-pointer"
+            title="Remove existing image"
+          >
+            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 const inputClass = 'w-full border border-gray-200 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-300';
 const checkboxClass = 'h-4 w-4 accent-orange-500 rounded';
 
@@ -192,11 +255,15 @@ export default function ProductForm({
   returnTo = '/admin/products',
 }) {
   const isEdit = !!product.id;
+  const brokenImagesCount = (product.images || []).filter(img => img.is_broken).length;
   const [submitting, setSubmitting] = useState(false);
   const [supplierOptions, setSupplierOptions] = useState(suppliers);
   const [supplierFilter, setSupplierFilter] = useState('');
   const [addingSupplier, setAddingSupplier] = useState(false);
   const [queuedImages, setQueuedImages] = useState([]);
+  const [uploadNotice, setUploadNotice] = useState('');
+  const [makeUploadedPrimary, setMakeUploadedPrimary] = useState(brokenImagesCount > 0 || (product.images || []).length === 0);
+  const [replaceBrokenImages, setReplaceBrokenImages] = useState(brokenImagesCount > 0);
 
   const existingVariants = product.variants || [];
   const existingCustomGroups = product.custom_variant_groups || [];
@@ -291,9 +358,9 @@ export default function ProductForm({
     formData.append(`${prefix}[price_delta]`, row.price_delta || 0);
     formData.append(`${prefix}[stock]`, row.stock || 0);
     if (row.image_file) {
-      const b64 = await fileToBase64(row.image_file);
-      formData.append(`${prefix}[image_b64]`, b64);
-      formData.append(`${prefix}[image_name]`, row.image_file.name || defaultName);
+      const prepared = await optimizeImageUpload(row.image_file);
+      formData.append(`${prefix}[image_b64]`, prepared.b64);
+      formData.append(`${prefix}[image_name]`, prepared.name || defaultName);
     } else if (row.image_path) {
       formData.append(`${prefix}[image_path]`, row.image_path);
     }
@@ -304,6 +371,7 @@ export default function ProductForm({
     if (pricingInvalid || assignment.conflict) return;
     const saveAction = forcedAction || e?.nativeEvent?.submitter?.dataset?.saveAction || 'save';
     clearErrors();
+    setUploadNotice('');
     setSubmitting(true);
     try {
       const formData = new FormData();
@@ -315,13 +383,23 @@ export default function ProductForm({
 
       formData.append('product_type', productType);
       formData.append('save_action', saveAction);
+      formData.append('make_uploaded_primary', makeUploadedPrimary ? '1' : '0');
+      formData.append('replace_broken_images', replaceBrokenImages ? '1' : '0');
 
       const uploadList = queuedImages.length ? queuedImages.map(item => item.file) : Array.from(data.images || []);
+      let encodedPayloadBytes = 0;
       for (let i = 0; i < uploadList.length; i++) {
         const file = uploadList[i];
-        const b64 = await fileToBase64(file);
-        formData.append('images_b64[]', b64);
-        formData.append('images_name[]', file.name || `image_${i}.jpg`);
+        const prepared = await optimizeImageUpload(file);
+        encodedPayloadBytes += prepared.b64.length;
+        formData.append('images_b64[]', prepared.b64);
+        formData.append('images_name[]', prepared.name || `image_${i}.jpg`);
+      }
+
+      if (encodedPayloadBytes > 7.5 * 1024 * 1024) {
+        setUploadNotice('Selected images exceed the 7.5 MB single-request upload limit. Upload fewer images per save to avoid server timeout.');
+        setSubmitting(false);
+        return;
       }
 
       if (productType === 'variable') {
@@ -354,8 +432,13 @@ export default function ProductForm({
           setSubmitting(false);
         },
         onSuccess: page => {
+          const nextImages = page?.props?.product?.images || [];
+          const nextBroken = nextImages.filter(img => img.is_broken).length;
           setQueuedImages([]);
-          setData(current => ({ ...current, images: [], ...pricingValues(page.props.product || {}, page.props.pricing) }));
+          setUploadNotice('');
+          setMakeUploadedPrimary(nextBroken > 0 || nextImages.length === 0);
+          setReplaceBrokenImages(nextBroken > 0);
+          setData(current => ({ ...current, images: [], ...pricingValues(page?.props?.product || {}, page?.props?.pricing) }));
         },
       };
 
@@ -368,7 +451,7 @@ export default function ProductForm({
       }
     } catch (err) {
       setSubmitting(false);
-      console.error(err);
+      setError('images', err?.message || 'Unable to process the selected image file. Try a smaller JPG, PNG, or WebP.');
     }
   };
 
@@ -376,8 +459,16 @@ export default function ProductForm({
   const appendGalleryFiles = fileList => {
     const incoming = Array.from(fileList || []);
     if (!incoming.length) return;
+    const tooLarge = incoming.filter(file => (file.size || 0) > 10 * 1024 * 1024);
+    const accepted = incoming.filter(file => (file.size || 0) <= 10 * 1024 * 1024);
+    if (tooLarge.length > 0) {
+      setUploadNotice(`Skipped ${tooLarge.length} file(s) over 10 MB. Upload images under 10 MB.`);
+    } else {
+      setUploadNotice('');
+    }
+    if (!accepted.length) return;
     setQueuedImages(prev => {
-      const next = [...prev, ...incoming.map(file => ({ file, preview: objectPreview(file), name: file.name, size: file.size }))].slice(0, 20);
+      const next = [...prev, ...accepted.map(file => ({ file, preview: objectPreview(file), name: file.name, size: file.size }))].slice(0, 20);
       setData('images', next.map(item => item.file));
       return next;
     });
@@ -420,6 +511,10 @@ export default function ProductForm({
     window.showConfirm('Remove this image?', () => {
       router.delete(`/admin/products/${product.id}/images/${imageId}`, { preserveScroll: true });
     });
+  };
+
+  const handleSetPrimaryImage = imageId => {
+    router.patch(`/admin/products/${product.id}/images/${imageId}/primary`, {}, { preserveScroll: true });
   };
 
   const autoFillSeo = () => {
@@ -971,35 +1066,62 @@ export default function ProductForm({
                   )
                 }
               >
+                {brokenImagesCount > 0 && (
+                  <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-900">
+                    This product has <strong>{brokenImagesCount}</strong> broken or unreachable image(s). Upload a healthy image below — it will be marked <strong>Primary</strong> and clean up the broken record on save.
+                  </div>
+                )}
                 {(product.images || []).length > 0 && (
                   <div className="flex flex-wrap gap-3 mb-4">
                     {product.images.map(img => (
-                      <div key={img.id} className="relative group">
-                        <img src={imageUrl(img.path, product?.name || 'product')} alt="" className="h-20 w-20 rounded-xl object-cover border border-gray-100" />
-                        {img.is_primary && <span className="absolute top-1 left-1 bg-orange-500 text-white text-[9px] font-bold px-1.5 py-0.5 rounded">Primary</span>}
-                        {canDelete && (
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteImage(img.id)}
-                            aria-label="Remove existing image"
-                            className="absolute top-1 right-1 h-5 w-5 bg-red-500 text-white rounded-full flex sm:hidden sm:group-hover:flex items-center justify-center text-xs cursor-pointer"
-                          >
-                            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                            </svg>
-                          </button>
-                        )}
-                      </div>
+                      <ExistingProductImageTile
+                        key={img.id}
+                        img={img}
+                        productName={product?.name}
+                        canDelete={canDelete}
+                        busy={processing || submitting}
+                        onSetPrimary={handleSetPrimaryImage}
+                        onDelete={handleDeleteImage}
+                      />
                     ))}
                   </div>
+                )}
+                {uploadNotice && (
+                  <p role="alert" className="mb-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+                    {uploadNotice}
+                  </p>
                 )}
                 <label className="flex items-center gap-3 p-4 border-2 border-dashed border-gray-200 rounded-xl hover:border-orange-300 cursor-pointer transition-colors">
                   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" strokeWidth="2">
                     <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12" />
                   </svg>
-                  <span className="text-sm text-gray-500">Click to select product gallery images (appends up to 20)</span>
+                  <span className="text-sm text-gray-500">Click to select product gallery images (auto-optimized, max 10 MB each, up to 20)</span>
                   <input type="file" multiple accept="image/*" className="hidden" onChange={e => appendGalleryFiles(e.target.files)} />
                 </label>
+                {queuedImages.length > 0 && isEdit && (product.images || []).length > 0 && (
+                  <div className="mt-3 flex flex-wrap gap-4 rounded-xl border border-gray-100 bg-gray-50/80 px-3 py-2.5 text-xs text-gray-700">
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={makeUploadedPrimary}
+                        onChange={e => setMakeUploadedPrimary(e.target.checked)}
+                        className={checkboxClass}
+                      />
+                      <span>Make first uploaded image Primary</span>
+                    </label>
+                    {brokenImagesCount > 0 && (
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={replaceBrokenImages}
+                          onChange={e => setReplaceBrokenImages(e.target.checked)}
+                          className={checkboxClass}
+                        />
+                        <span>Remove broken image(s) after upload</span>
+                      </label>
+                    )}
+                  </div>
+                )}
                 {queuedImages.length > 0 && (
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-3">
                     {queuedImages.map((item, i) => (
@@ -1200,25 +1322,32 @@ export default function ProductForm({
           </div>
 
           {/* Sticky Mobile / Tablet Save Bar */}
-          <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-gray-200 bg-white/95 backdrop-blur px-4 py-3 flex items-center gap-2 shadow-lg">
-            <button
-              type="submit"
-              data-save-action="save"
-              disabled={saveBlocked}
-              className="flex-1 py-2.5 bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white text-sm font-semibold rounded-xl"
-            >
-              {processing || submitting ? 'Saving…' : isEdit ? 'Update' : 'Create Product'}
-            </button>
-            {!isEdit && (
+          <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-gray-200 bg-white/95 backdrop-blur px-4 py-3 space-y-2 shadow-lg">
+            {errorEntries.length > 0 && (
+              <p className="text-[11px] font-medium text-red-600 truncate">
+                {errorEntries.length} validation error(s) — scroll up to review.
+              </p>
+            )}
+            <div className="flex items-center gap-2">
               <button
                 type="submit"
-                data-save-action="save_and_new"
+                data-save-action="save"
                 disabled={saveBlocked}
-                className="px-3.5 py-2.5 bg-slate-900 disabled:opacity-60 text-white text-xs font-semibold rounded-xl"
+                className="flex-1 py-2.5 bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white text-sm font-semibold rounded-xl"
               >
-                Save & New
+                {processing || submitting ? 'Saving…' : isEdit ? 'Update' : 'Create Product'}
               </button>
-            )}
+              {!isEdit && (
+                <button
+                  type="submit"
+                  data-save-action="save_and_new"
+                  disabled={saveBlocked}
+                  className="px-3.5 py-2.5 bg-slate-900 disabled:opacity-60 text-white text-xs font-semibold rounded-xl"
+                >
+                  Save & New
+                </button>
+              )}
+            </div>
           </div>
         </form>
         {addingSupplier && (

@@ -46,13 +46,17 @@ class SitemapService
 
     public function invalidate(): void
     {
-        foreach (self::TYPES as $type) {
-            Cache::forget($this->cacheKey($type));
-        }
+        try {
+            foreach (self::TYPES as $type) {
+                Cache::forget($this->cacheKey($type));
+            }
 
-        // Keep clearing the legacy key for callers and deployments that still
-        // have the pre-split sitemap cached.
-        Cache::forget('sitemap_urls_v2');
+            // Keep clearing the legacy key for callers and deployments that still
+            // have the pre-split sitemap cached.
+            Cache::forget('sitemap_urls_v2');
+        } catch (\Throwable) {
+            // Sitemap cache availability must never block a catalog write.
+        }
     }
 
     public function visibleCategories(): Collection

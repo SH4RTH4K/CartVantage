@@ -1,6 +1,6 @@
 import AdminLayout from '@/Layouts/AdminLayout';
 import { Head, useForm, router } from '@inertiajs/react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { fileToBase64, imageUrl, optimizeImageUpload } from '@/lib/utils';
 import RichTextEditor from '@/Components/Admin/RichTextEditor';
 import CategoryPicker from '@/Components/Admin/CategoryPicker';
@@ -150,7 +150,7 @@ function ExistingProductImageTile({ img, productName, canDelete, busy, onSetPrim
 
   return (
     <div
-      className={`w-28 rounded-xl border bg-white p-1.5 shadow-2xs flex flex-col gap-1.5 ${
+      className={`w-full rounded-xl border bg-white p-1.5 shadow-2xs flex flex-col gap-1.5 ${
         broken ? 'border-red-300 bg-red-50/40' : img.is_primary ? 'border-orange-300' : 'border-gray-200'
       }`}
       title={img.health_error || undefined}
@@ -257,15 +257,58 @@ export default function ProductForm({
   returnTo = '/admin/products',
 }) {
   const isEdit = !!product.id;
-  const brokenImagesCount = (product.images || []).filter(img => img.is_broken).length;
+  const [galleryImages, setGalleryImages] = useState(product.images || []);
+  const brokenImagesCount = galleryImages.filter(img => img.is_broken).length;
   const [submitting, setSubmitting] = useState(false);
+  const [uploadingImages, setUploadingImages] = useState(false);
   const [supplierOptions, setSupplierOptions] = useState(suppliers);
   const [supplierFilter, setSupplierFilter] = useState('');
   const [addingSupplier, setAddingSupplier] = useState(false);
   const [queuedImages, setQueuedImages] = useState([]);
   const [uploadNotice, setUploadNotice] = useState('');
+  const [uploadStatus, setUploadStatus] = useState('');
+  const [serverError, setServerError] = useState('');
   const [makeUploadedPrimary, setMakeUploadedPrimary] = useState(brokenImagesCount > 0 || (product.images || []).length === 0);
   const [replaceBrokenImages, setReplaceBrokenImages] = useState(brokenImagesCount > 0);
+  const activeSaveRef = useRef(false);
+
+  useEffect(() => {
+    setGalleryImages(product.images || []);
+  }, [product.images]);
+
+  useEffect(() => {
+    if (typeof router?.on !== 'function') return undefined;
+    const describeHttpStatus = status => {
+      if (status === 413) return 'Upload failed (HTTP 413): Selected file(s) exceed server upload limit. Try a smaller image under 2 MB.';
+      if (status === 419) return 'Session expired (HTTP 419): Please refresh the page and try again.';
+      if (status === 403) return 'Permission denied (HTTP 403): You do not have permission to edit product images.';
+      if (status === 502 || status === 503 || status === 504) return `Server timeout/unavailable (HTTP ${status}): Please retry with smaller or fewer images.`;
+      if (status >= 500) return `Server error (HTTP ${status}) while saving product changes or images. Check upload folder permissions / PHP memory or try a smaller JPG/WebP image.`;
+      return `Unexpected server response (HTTP ${status}). Please try again.`;
+    };
+    const offInvalid = router.on('invalid', event => {
+      if (!activeSaveRef.current) return;
+      event.preventDefault();
+      activeSaveRef.current = false;
+      setSubmitting(false);
+      const status = Number(event?.detail?.response?.status || 500);
+      const message = describeHttpStatus(status);
+      setServerError(message);
+      setUploadNotice(message);
+    });
+    const offException = router.on('exception', () => {
+      if (!activeSaveRef.current) return;
+      activeSaveRef.current = false;
+      setSubmitting(false);
+      const message = 'Network error or interrupted upload before the server responded. Please retry.';
+      setServerError(message);
+      setUploadNotice(message);
+    });
+    return () => {
+      offInvalid?.();
+      offException?.();
+    };
+  }, []);
 
   const existingVariants = product.variants || [];
   const existingCustomGroups = product.custom_variant_groups || [];
@@ -376,6 +419,8 @@ export default function ProductForm({
     const saveAction = forcedAction || e?.nativeEvent?.submitter?.dataset?.saveAction || 'save';
     clearErrors();
     setUploadNotice('');
+    setUploadStatus('');
+    setServerError('');
     setSubmitting(true);
     try {
       const formData = new FormData();
@@ -430,16 +475,26 @@ export default function ProductForm({
 
       const options = {
         forceFormData: true,
-        onFinish: () => setSubmitting(false),
+        onFinish: () => {
+          activeSaveRef.current = false;
+          setSubmitting(false);
+        },
         onError: validationErrors => {
           setError(validationErrors);
+          const specific = validationErrors?.images || validationErrors?.['images.0'] || validationErrors?.variant_image || '';
+          if (specific) {
+            setUploadNotice(specific);
+            setServerError(specific);
+          }
           setSubmitting(false);
         },
         onSuccess: page => {
           const nextImages = page?.props?.product?.images || [];
           const nextBroken = nextImages.filter(img => img.is_broken).length;
+          setGalleryImages(nextImages);
           setQueuedImages([]);
           setUploadNotice('');
+          setServerError('');
           setMakeUploadedPrimary(nextBroken > 0 || nextImages.length === 0);
           setReplaceBrokenImages(nextBroken > 0);
           setData(current => ({
@@ -457,6 +512,7 @@ export default function ProductForm({
       };
 
       formData.append('return_to', returnTo);
+      activeSaveRef.current = true;
       if (isEdit) {
         formData.append('_method', 'PUT');
         router.post(`/admin/products/${product.id}`, formData, options);
@@ -464,8 +520,96 @@ export default function ProductForm({
         router.post('/admin/products', formData, options);
       }
     } catch (err) {
+      activeSaveRef.current = false;
       setSubmitting(false);
       setError('images', err?.message || 'Unable to process the selected image file. Try a smaller JPG, PNG, or WebP.');
+    }
+  };
+
+  const uploadGalleryOnly = async () => {
+    if (!isEdit || uploadingImages) return;
+    const uploadList = queuedImages.length ? queuedImages.map(item => item.file) : Array.from(data.images || []);
+    if (uploadList.length === 0) {
+      setUploadNotice('Please select at least one image before clicking Upload.');
+      return;
+    }
+
+    clearErrors('images');
+    setUploadNotice('');
+    setUploadStatus('');
+    setServerError('');
+    setUploadingImages(true);
+
+    try {
+      const formData = new FormData();
+      formData.append('make_uploaded_primary', makeUploadedPrimary ? '1' : '0');
+      formData.append('replace_broken_images', replaceBrokenImages ? '1' : '0');
+      let encodedBytes = 0;
+      for (let i = 0; i < uploadList.length; i++) {
+        const prepared = await optimizeImageUpload(uploadList[i]);
+        encodedBytes += prepared.b64.length;
+        formData.append('images_b64[]', prepared.b64);
+        formData.append('images_name[]', prepared.name || `image_${i}.jpg`);
+      }
+
+      if (encodedBytes > 7.5 * 1024 * 1024) {
+        setUploadNotice('Selected images exceed the 7.5 MB single-request upload limit. Upload fewer images at once.');
+        setUploadingImages(false);
+        return;
+      }
+
+      const csrfToken =
+        typeof document !== 'undefined'
+          ? document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || ''
+          : '';
+
+      const res = await fetch(`/admin/products/${product.id}/images`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          Accept: 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+          ...(csrfToken ? { 'X-CSRF-TOKEN': csrfToken } : {}),
+        },
+        body: formData,
+      });
+
+      let payload = null;
+      try {
+        payload = await res.json();
+      } catch {
+        payload = null;
+      }
+
+      if (!res.ok) {
+        const firstValidationError = payload?.errors ? Object.values(payload.errors).flat()[0] : '';
+        const msg =
+          firstValidationError ||
+          payload?.message ||
+          (res.status === 413
+            ? 'Upload failed (HTTP 413): File payload exceeded server limit. Try a smaller JPG/WebP image.'
+            : res.status === 419
+              ? 'Session expired (HTTP 419): Refresh the page and try again.'
+              : `Image upload failed (HTTP ${res.status}). Check file size/format and server folder permissions.`);
+        setUploadNotice(msg);
+        setServerError(msg);
+        return;
+      }
+
+      const nextImages = Array.isArray(payload?.images) ? payload.images : galleryImages;
+      const nextBroken = nextImages.filter(img => img.is_broken).length;
+      setGalleryImages(nextImages);
+      setQueuedImages([]);
+      setData('images', []);
+      setMakeUploadedPrimary(nextBroken > 0 || nextImages.length === 0);
+      setReplaceBrokenImages(nextBroken > 0);
+      setUploadStatus(payload?.message || 'Image(s) uploaded successfully.');
+    } catch (err) {
+      const msg = err?.message || 'Network or browser error while uploading image(s). Please retry.';
+      setUploadNotice(msg);
+      setServerError(msg);
+    } finally {
+      setUploadingImages(false);
     }
   };
 
@@ -547,7 +691,7 @@ export default function ProductForm({
   };
 
   const errorEntries = Object.entries(errors || {});
-  const totalImagesCount = (product.images?.length || 0) + queuedImages.length;
+  const totalImagesCount = galleryImages.length + queuedImages.length;
   const readiness = [
     ['Product name', Boolean(String(data.name || '').trim())],
     ['Category', Boolean(data.category_id)],
@@ -587,6 +731,19 @@ export default function ProductForm({
           {isDuplicate && (
             <div className="rounded-2xl border border-blue-200 bg-blue-50/70 px-4 py-3 text-xs text-blue-900">
               Duplicating existing product: SKU, slug, stock quantities, and gallery images were cleared, and visibility defaults to Draft.
+            </div>
+          )}
+
+          {serverError && (
+            <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700 flex items-start justify-between gap-3">
+              <span className="break-words">{serverError}</span>
+              <button
+                type="button"
+                onClick={() => setServerError('')}
+                className="text-xs font-semibold text-red-600 hover:underline shrink-0"
+              >
+                Dismiss
+              </button>
             </div>
           )}
 
@@ -1178,58 +1335,77 @@ export default function ProductForm({
               >
                 {brokenImagesCount > 0 && (
                   <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-900">
-                    This product has <strong>{brokenImagesCount}</strong> broken or unreachable image(s). Upload a healthy image below — it will be marked <strong>Primary</strong> and clean up the broken record on save.
+                    This product has <strong>{brokenImagesCount}</strong> broken or unreachable image(s). Upload a healthy image below — it will be marked <strong>Primary</strong> and clean up the broken record cleanly.
                   </div>
                 )}
-                {(product.images || []).length > 0 && (
-                  <div className="flex flex-wrap gap-3 mb-4">
-                    {product.images.map(img => (
+                {galleryImages.length > 0 && (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-3 mb-4">
+                    {galleryImages.map(img => (
                       <ExistingProductImageTile
                         key={img.id}
                         img={img}
                         productName={product?.name}
                         canDelete={canDelete}
-                        busy={processing || submitting}
+                        busy={processing || submitting || uploadingImages}
                         onSetPrimary={handleSetPrimaryImage}
                         onDelete={handleDeleteImage}
                       />
                     ))}
                   </div>
                 )}
-                {uploadNotice && (
-                  <p role="alert" className="mb-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
-                    {uploadNotice}
+                {uploadStatus && (
+                  <p role="status" className="mb-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-700 break-words">
+                    {uploadStatus}
+                  </p>
+                )}
+                {(uploadNotice || errors.images || errors['images.0']) && (
+                  <p role="alert" className="mb-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700 break-words">
+                    {uploadNotice || errors.images || errors['images.0']}
                   </p>
                 )}
                 <label className="flex items-center gap-3 p-4 border-2 border-dashed border-gray-200 rounded-xl hover:border-orange-300 cursor-pointer transition-colors">
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" strokeWidth="2">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" strokeWidth="2" className="shrink-0">
                     <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12" />
                   </svg>
                   <span className="text-sm text-gray-500">Click to select product gallery images (auto-optimized, max 10 MB each, up to 20)</span>
                   <input type="file" multiple accept="image/*" className="hidden" onChange={e => appendGalleryFiles(e.target.files)} />
                 </label>
-                {queuedImages.length > 0 && isEdit && (product.images || []).length > 0 && (
-                  <div className="mt-3 flex flex-wrap gap-4 rounded-xl border border-gray-100 bg-gray-50/80 px-3 py-2.5 text-xs text-gray-700">
-                    <label className="flex items-center gap-2 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={makeUploadedPrimary}
-                        onChange={e => setMakeUploadedPrimary(e.target.checked)}
-                        className={checkboxClass}
-                      />
-                      <span>Make first uploaded image Primary</span>
-                    </label>
-                    {brokenImagesCount > 0 && (
-                      <label className="flex items-center gap-2 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={replaceBrokenImages}
-                          onChange={e => setReplaceBrokenImages(e.target.checked)}
-                          className={checkboxClass}
-                        />
-                        <span>Remove broken image(s) after upload</span>
-                      </label>
+                {queuedImages.length > 0 && isEdit && (
+                  <div className="mt-3 rounded-xl border border-gray-100 bg-gray-50/80 px-3 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-gray-700">
+                    {galleryImages.length > 0 ? (
+                      <div className="flex flex-wrap gap-4">
+                        <label className="flex items-center gap-2 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={makeUploadedPrimary}
+                            onChange={e => setMakeUploadedPrimary(e.target.checked)}
+                            className={checkboxClass}
+                          />
+                          <span>Make first uploaded image Primary</span>
+                        </label>
+                        {brokenImagesCount > 0 && (
+                          <label className="flex items-center gap-2 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={replaceBrokenImages}
+                              onChange={e => setReplaceBrokenImages(e.target.checked)}
+                              className={checkboxClass}
+                            />
+                            <span>Remove broken image(s) after upload</span>
+                          </label>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="text-gray-500">First uploaded image will be saved as Primary.</span>
                     )}
+                    <button
+                      type="button"
+                      disabled={uploadingImages || processing || submitting}
+                      onClick={uploadGalleryOnly}
+                      className="w-full sm:w-auto rounded-lg bg-orange-500 hover:bg-orange-600 disabled:opacity-60 px-3.5 py-2 text-xs font-semibold text-white transition-colors shrink-0 cursor-pointer"
+                    >
+                      {uploadingImages ? 'Uploading…' : `Upload selected (${queuedImages.length})`}
+                    </button>
                   </div>
                 )}
                 {queuedImages.length > 0 && (
@@ -1433,9 +1609,9 @@ export default function ProductForm({
 
           {/* Sticky Mobile / Tablet Save Bar */}
           <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-gray-200 bg-white/95 backdrop-blur px-4 py-3 space-y-2 shadow-lg">
-            {errorEntries.length > 0 && (
+            {(errorEntries.length > 0 || serverError || uploadNotice) && (
               <p className="text-[11px] font-medium text-red-600 truncate">
-                {errorEntries.length} validation error(s) — scroll up to review.
+                {serverError || uploadNotice || `${errorEntries.length} validation error(s) — scroll up to review.`}
               </p>
             )}
             <div className="flex items-center gap-2">

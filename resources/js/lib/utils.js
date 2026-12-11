@@ -129,7 +129,7 @@ export function fileToBase64(file) {
   });
 }
 
-export async function optimizeImageUpload(file, { maxDimension = 1920, maxBytes = 900 * 1024, quality = 0.86 } = {}) {
+export async function optimizeImageUpload(file, { maxDimension = 1600, maxBytes = 500 * 1024, quality = 0.84 } = {}) {
   if (!file) {
     return { b64: '', name: '' };
   }
@@ -148,13 +148,33 @@ export async function optimizeImageUpload(file, { maxDimension = 1920, maxBytes 
   }
 
   const rawB64 = await fileToBase64(file);
-  if (file.size <= 250 * 1024 && !/\.(bmp|heic|heif)$/i.test(originalName)) {
+  if (file.size <= 200 * 1024 && !/\.(bmp|heic|heif)$/i.test(originalName)) {
     return { b64: rawB64, name: originalName };
   }
 
   return new Promise(resolve => {
     const objectUrl = URL.createObjectURL(file);
     const img = new Image();
+
+    const encodeScaled = (w, h, targetMaxDim, encodeQuality) => {
+      const scale = Math.min(1, targetMaxDim / Math.max(w, h));
+      const targetW = Math.max(1, Math.round(w * scale));
+      const targetH = Math.max(1, Math.round(h * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = targetW;
+      canvas.height = targetH;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return null;
+      ctx.drawImage(img, 0, 0, targetW, targetH);
+
+      let compressed = canvas.toDataURL('image/webp', encodeQuality);
+      let nextExt = 'webp';
+      if (!compressed.startsWith('data:image/webp')) {
+        compressed = canvas.toDataURL('image/jpeg', encodeQuality);
+        nextExt = 'jpg';
+      }
+      return { compressed, nextExt };
+    };
 
     img.onload = () => {
       try {
@@ -166,29 +186,17 @@ export async function optimizeImageUpload(file, { maxDimension = 1920, maxBytes 
           return;
         }
 
-        const scale = Math.min(1, maxDimension / Math.max(w, h));
-        const targetW = Math.max(1, Math.round(w * scale));
-        const targetH = Math.max(1, Math.round(h * scale));
-        const canvas = document.createElement('canvas');
-        canvas.width = targetW;
-        canvas.height = targetH;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve({ b64: rawB64, name: originalName });
-          return;
-        }
-        ctx.drawImage(img, 0, 0, targetW, targetH);
-
-        let compressed = canvas.toDataURL('image/webp', quality);
-        let nextExt = 'webp';
-        if (!compressed.startsWith('data:image/webp')) {
-          compressed = canvas.toDataURL('image/jpeg', quality);
-          nextExt = 'jpg';
+        let attempt = encodeScaled(w, h, maxDimension, quality);
+        if (attempt && attempt.compressed.length > 900 * 1024) {
+          const second = encodeScaled(w, h, 1280, 0.72);
+          if (second && second.compressed.length < attempt.compressed.length) {
+            attempt = second;
+          }
         }
 
-        if (compressed && compressed.length < rawB64.length) {
+        if (attempt?.compressed && attempt.compressed.length < rawB64.length) {
           const base = originalName.replace(/\.[^.]+$/, '') || 'image';
-          resolve({ b64: compressed, name: `${base}.${nextExt}` });
+          resolve({ b64: attempt.compressed, name: `${base}.${attempt.nextExt}` });
           return;
         }
       } catch {

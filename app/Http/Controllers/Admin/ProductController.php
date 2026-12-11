@@ -24,10 +24,12 @@ use App\Services\SitemapService;
 use App\Services\SkuConfigurationService;
 use App\Services\StorefrontPageCache;
 use App\Support\PublicUploader;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -207,19 +209,25 @@ class ProductController extends Controller
         $this->applyFlags($request, $data, null);
         $data['specifications'] = $this->normalizeSpecifications($request);
 
-        $data = app(ProductPricingService::class)->prepare($data);
-        $productData = Arr::except($data, ['external_product_id', 'supplier_product_code']);
-        $product = DB::transaction(function () use ($productData, $data, $request) {
-            $this->validateSupplierAssignment($productData['supplier_id'] ?? null, true);
-            $product = Product::create($productData);
-            app(SkuConfigurationService::class)->assignNew($product);
-            $this->syncSupplierProductReference($product, $data, $request->user());
-            $this->syncVariants($product, $request);
-            $this->storeImages($product, $request);
-            app(InventoryStockService::class)->recordOpening($request->user(), $product);
+        try {
+            $data = app(ProductPricingService::class)->prepare($data);
+            $productData = Arr::except($data, ['external_product_id', 'supplier_product_code']);
+            $product = DB::transaction(function () use ($productData, $data, $request) {
+                $this->validateSupplierAssignment($productData['supplier_id'] ?? null, true);
+                $product = Product::create($productData);
+                app(SkuConfigurationService::class)->assignNew($product);
+                $this->syncSupplierProductReference($product, $data, $request->user());
+                $this->syncVariants($product, $request);
+                $this->storeImages($product, $request);
+                app(InventoryStockService::class)->recordOpening($request->user(), $product);
 
-            return $product;
-        });
+                return $product;
+            });
+        } catch (ValidationException $e) {
+            throw $e;
+        } catch (\Throwable $e) {
+            throw $this->productSaveFailure($e, 'create product', null, $request->user()?->id);
+        }
 
         $returnTo = ProductCatalogService::returnUrl($request->input('return_to'));
         if ($request->input('save_action') === 'save_and_new') {
@@ -240,36 +248,12 @@ class ProductController extends Controller
         $assignment = $this->assignmentContext($product);
         [$variants, $customGroups] = $this->variantGroups($product);
 
-        $healthService = app(ProductImageHealthService::class);
-
         return Inertia::render('Admin/Products/Form', [
             'product' => array_merge($product->toArray(), [
                 'supplier_id' => $product->supplier_id ?? $assignment['supplier_id'],
                 'source_type' => $assignment['locked'] ? 'dropshipping' : ($product->source_type ?: 'manual'),
                 ...$product->only(['purchase_price', 'selling_price', 'minimum_price', 'maximum_price', 'pricing_mode', 'enforce_minimum_price', 'enforce_maximum_price', 'protect_minimum_price']),
-                'images' => $product->images->map(function (ProductImage $img) use ($healthService): array {
-                    $rawStatus = (string) ($img->health_status ?: ProductImageHealthService::STATUS_PENDING);
-                    $isBroken = in_array($rawStatus, ProductImageHealthService::BROKEN_STATUSES, true);
-                    $error = $img->health_error;
-                    if (! $isBroken) {
-                        $classified = $healthService->classifyPath($img->path);
-                        if (in_array($classified['status'], ProductImageHealthService::BROKEN_STATUSES, true)) {
-                            $isBroken = true;
-                            $rawStatus = $classified['status'];
-                            $error = $error ?: $classified['error'];
-                        }
-                    }
-
-                    return [
-                        'id' => $img->id,
-                        'path' => $img->path,
-                        'alt' => $img->alt,
-                        'is_primary' => (bool) $img->is_primary,
-                        'health_status' => $rawStatus,
-                        'health_error' => $error,
-                        'is_broken' => $isBroken,
-                    ];
-                })->values(),
+                'images' => $this->serializeEditImages($product),
                 'variants' => $variants,
                 'custom_variant_groups' => $customGroups,
                 'specifications' => $product->specifications ?? [],
@@ -304,54 +288,60 @@ class ProductController extends Controller
         $this->applyFlags($request, $data, $product);
         $data['specifications'] = $this->normalizeSpecifications($request);
 
-        DB::transaction(function () use ($product, $data, $request) {
-            $links = $product->supplierLinks()->orderBy('id')->get(['id', 'supplier_product_row_id']);
-            // Match the supplier sync lock order so an edit and sync cannot
-            // overwrite each other or deadlock over product/link rows.
-            DropshipSupplierProduct::whereIn('id', $links->pluck('supplier_product_row_id'))->orderBy('id')->lockForUpdate()->get();
-            DropshipProductLink::whereIn('id', $links->pluck('id'))->orderBy('id')->lockForUpdate()->get();
-            $product = Product::whereKey($product->id)->lockForUpdate()->firstOrFail();
-            $assignment = $this->assignmentContext($product);
-            if ($assignment['conflict']) {
-                throw ValidationException::withMessages(['supplier_id' => 'Conflicting supplier ownership requires review in Dropshipping before saving.']);
-            }
-            if ($assignment['locked']) {
-                if ((array_key_exists('supplier_id', $data) && (int) ($data['supplier_id'] ?? 0) !== (int) $assignment['supplier_id'])
-                    || (isset($data['source_type']) && $data['source_type'] !== 'dropshipping')) {
-                    throw ValidationException::withMessages(['supplier_id' => 'This product belongs to an integration. Use the validated Dropshipping relink workflow to change its supplier.']);
+        try {
+            DB::transaction(function () use ($product, $data, $request) {
+                $links = $product->supplierLinks()->orderBy('id')->get(['id', 'supplier_product_row_id']);
+                // Match the supplier sync lock order so an edit and sync cannot
+                // overwrite each other or deadlock over product/link rows.
+                DropshipSupplierProduct::whereIn('id', $links->pluck('supplier_product_row_id'))->orderBy('id')->lockForUpdate()->get();
+                DropshipProductLink::whereIn('id', $links->pluck('id'))->orderBy('id')->lockForUpdate()->get();
+                $product = Product::whereKey($product->id)->lockForUpdate()->firstOrFail();
+                $assignment = $this->assignmentContext($product);
+                if ($assignment['conflict']) {
+                    throw ValidationException::withMessages(['supplier_id' => 'Conflicting supplier ownership requires review in Dropshipping before saving.']);
                 }
-                $data['supplier_id'] = $assignment['supplier_id'];
-                $data['source_type'] = 'dropshipping';
-            } elseif (($data['source_type'] ?? $product->source_type) === 'dropshipping') {
-                throw ValidationException::withMessages(['source_type' => 'A Dropshipping source requires an integration product link.']);
-            }
-            $supplierChanged = array_key_exists('supplier_id', $data) && (int) ($data['supplier_id'] ?? 0) !== (int) ($product->supplier_id ?? 0);
-            if ($supplierChanged) {
-                $this->validateSupplierAssignment($data['supplier_id'], true);
-            }
-            $beforeSupplier = $product->supplier_id;
-            $beforeStock = (int) $product->stock_quantity;
-            if (array_key_exists('sku', $data) && $data['sku'] !== $product->sku) {
-                // Explicit admin edits also opt out of supplier SKU replacement.
-                $product->forceFill(['sku_managed' => true]);
-            }
-            $data = app(ProductPricingService::class)->prepare($data, $product);
-            $productData = Arr::except($data, ['external_product_id', 'supplier_product_code']);
-            $product->update($productData);
-            $this->syncSupplierProductReference($product, $data, $request->user());
-            app(InventoryStockService::class)->recordProductEdit($request->user(), $product, $beforeStock);
-            if ($supplierChanged) {
-                SupplierAudit::create(['supplier_id' => $product->supplier_id ?? $beforeSupplier, 'actor_id' => $request->user()->id, 'actor_name' => $request->user()->name,
-                    'event' => 'product_supplier_changed', 'before' => ['supplier_id' => $beforeSupplier], 'after' => ['supplier_id' => $product->supplier_id],
-                    'metadata' => ['product_id' => $product->id], 'created_at' => now()]);
-            }
-            if (($data['pricing_mode'] ?? null) === 'auto') {
-                $product->supplierLinks()->update(['price_override' => null]);
-            }
-            $product->refresh();
-            $this->syncVariants($product, $request);
-            $this->storeImages($product, $request);
-        });
+                if ($assignment['locked']) {
+                    if ((array_key_exists('supplier_id', $data) && (int) ($data['supplier_id'] ?? 0) !== (int) $assignment['supplier_id'])
+                        || (isset($data['source_type']) && $data['source_type'] !== 'dropshipping')) {
+                        throw ValidationException::withMessages(['supplier_id' => 'This product belongs to an integration. Use the validated Dropshipping relink workflow to change its supplier.']);
+                    }
+                    $data['supplier_id'] = $assignment['supplier_id'];
+                    $data['source_type'] = 'dropshipping';
+                } elseif (($data['source_type'] ?? $product->source_type) === 'dropshipping') {
+                    throw ValidationException::withMessages(['source_type' => 'A Dropshipping source requires an integration product link.']);
+                }
+                $supplierChanged = array_key_exists('supplier_id', $data) && (int) ($data['supplier_id'] ?? 0) !== (int) ($product->supplier_id ?? 0);
+                if ($supplierChanged) {
+                    $this->validateSupplierAssignment($data['supplier_id'], true);
+                }
+                $beforeSupplier = $product->supplier_id;
+                $beforeStock = (int) $product->stock_quantity;
+                if (array_key_exists('sku', $data) && $data['sku'] !== $product->sku) {
+                    // Explicit admin edits also opt out of supplier SKU replacement.
+                    $product->forceFill(['sku_managed' => true]);
+                }
+                $data = app(ProductPricingService::class)->prepare($data, $product);
+                $productData = Arr::except($data, ['external_product_id', 'supplier_product_code']);
+                $product->update($productData);
+                $this->syncSupplierProductReference($product, $data, $request->user());
+                app(InventoryStockService::class)->recordProductEdit($request->user(), $product, $beforeStock);
+                if ($supplierChanged) {
+                    SupplierAudit::create(['supplier_id' => $product->supplier_id ?? $beforeSupplier, 'actor_id' => $request->user()->id, 'actor_name' => $request->user()->name,
+                        'event' => 'product_supplier_changed', 'before' => ['supplier_id' => $beforeSupplier], 'after' => ['supplier_id' => $product->supplier_id],
+                        'metadata' => ['product_id' => $product->id], 'created_at' => now()]);
+                }
+                if (($data['pricing_mode'] ?? null) === 'auto') {
+                    $product->supplierLinks()->update(['price_override' => null]);
+                }
+                $product->refresh();
+                $this->syncVariants($product, $request);
+                $this->storeImages($product, $request);
+            });
+        } catch (ValidationException $e) {
+            throw $e;
+        } catch (\Throwable $e) {
+            throw $this->productSaveFailure($e, 'update product', $product->id, $request->user()?->id);
+        }
         app(StorefrontPageCache::class)->invalidate();
 
         return redirect()->route('admin.products.edit', ['product' => $product->id, ...($request->filled('return_to') ? ['return_to' => ProductCatalogService::returnUrl($request->input('return_to'))] : [])])->with('status', 'Product updated.');
@@ -487,6 +477,59 @@ class ProductController extends Controller
         app(StorefrontPageCache::class)->invalidate();
 
         return back()->with('status', 'Image removed.');
+    }
+
+    public function uploadImages(Request $request, Product $product): JsonResponse|RedirectResponse
+    {
+        $request->validate([
+            'images' => ['nullable', 'array', 'max:20'],
+            'images.*' => ['nullable', 'image', 'max:10240'],
+            'images_b64' => ['nullable', 'array', 'max:20'],
+            'images_b64.*' => ['nullable', 'string', 'max:15000000'],
+            'images_name' => ['nullable', 'array', 'max:20'],
+            'images_name.*' => ['nullable', 'string', 'max:255'],
+            'make_uploaded_primary' => ['nullable', 'boolean'],
+            'replace_broken_images' => ['nullable', 'boolean'],
+        ]);
+
+        $b64Count = count(array_filter((array) $request->input('images_b64', []), fn ($v) => is_string($v) && trim($v) !== ''));
+        $fileCount = count(PublicUploader::manyFromRequest($request, 'images'));
+        if ($b64Count + $fileCount === 0) {
+            throw ValidationException::withMessages([
+                'images' => 'Please select at least one image before clicking Upload.',
+            ]);
+        }
+
+        try {
+            $addedCount = 0;
+            DB::transaction(function () use ($product, $request, &$addedCount): void {
+                $locked = Product::whereKey($product->id)->lockForUpdate()->firstOrFail();
+                $beforeIds = $locked->images()->pluck('id')->all();
+                $this->storeImages($locked, $request);
+                $afterCount = $locked->images()->whereNotIn('id', $beforeIds)->count();
+                $addedCount = max(0, $afterCount);
+            });
+        } catch (ValidationException $e) {
+            throw $e;
+        } catch (\Throwable $e) {
+            throw $this->productSaveFailure($e, 'upload image(s)', $product->id, $request->user()?->id);
+        }
+
+        $product->refresh();
+        app(StorefrontPageCache::class)->invalidate();
+        app(SitemapService::class)->invalidate();
+        $message = $addedCount > 0
+            ? "{$addedCount} image(s) uploaded and saved."
+            : 'Images updated.';
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'message' => $message,
+                'images' => $this->serializeEditImages($product->load('images')),
+            ]);
+        }
+
+        return back()->with('status', $message);
     }
 
     public function setPrimaryImage(Product $product, ProductImage $image): RedirectResponse
@@ -1103,6 +1146,64 @@ class ProductController extends Controller
             'stock' => max(0, (int) ($row['stock'] ?? 0)),
             'image_path' => $imagePath,
             'position' => $position++,
+        ]);
+    }
+
+    /** Format product gallery images with live broken/missing status for the Edit page and JSON uploader. */
+    /** @return list<array<string, mixed>> */
+    private function serializeEditImages(Product $product): array
+    {
+        $healthService = app(ProductImageHealthService::class);
+        $product->loadMissing('images');
+
+        return $product->images->map(function (ProductImage $img) use ($healthService): array {
+            $rawStatus = (string) ($img->health_status ?: ProductImageHealthService::STATUS_PENDING);
+            $isBroken = in_array($rawStatus, ProductImageHealthService::BROKEN_STATUSES, true);
+            $error = $img->health_error;
+            if (! $isBroken) {
+                $classified = $healthService->classifyPath($img->path);
+                if (in_array($classified['status'], ProductImageHealthService::BROKEN_STATUSES, true)) {
+                    $isBroken = true;
+                    $rawStatus = $classified['status'];
+                    $error = $error ?: $classified['error'];
+                }
+            }
+
+            return [
+                'id' => $img->id,
+                'path' => $img->path,
+                'alt' => $img->alt,
+                'is_primary' => (bool) $img->is_primary,
+                'health_status' => $rawStatus,
+                'health_error' => $error,
+                'is_broken' => $isBroken,
+            ];
+        })->values()->all();
+    }
+
+    /** Log unexpected persistence/upload exceptions and convert them into explicit user-facing messages. */
+    private function productSaveFailure(\Throwable $e, string $actionLabel, ?int $productId, ?int $actorId): ValidationException
+    {
+        $ref = strtoupper(substr(bin2hex(random_bytes(3)), 0, 6));
+        Log::error("Product {$actionLabel} failed [#{$ref}]", [
+            'product_id' => $productId,
+            'user_id' => $actorId,
+            'exception' => $e::class,
+            'message' => $e->getMessage(),
+        ]);
+
+        $lower = mb_strtolower($e->getMessage());
+        $hint = match (true) {
+            str_contains($lower, 'permission') || str_contains($lower, 'writable') || str_contains($lower, 'mkdir') || str_contains($lower, 'failed to open stream') => 'Upload folder public/uploads/products is not writable on the server (check chmod 775).',
+            str_contains($lower, 'memory') => 'Server PHP memory limit reached while processing the image. Try a smaller JPG or WebP file.',
+            str_contains($lower, 'no space') || str_contains($lower, 'disk full') => 'Server disk space is full. Free storage space and retry.',
+            str_contains($lower, 'gd') || str_contains($lower, 'webp') || str_contains($lower, 'imagecreate') => 'The server image library could not decode this image. Re-save as a standard JPG or PNG and retry.',
+            $e instanceof \Illuminate\Database\QueryException => 'Database error while saving product records. Verify SKU/fields and retry.',
+            default => trim((string) preg_replace('/\s+/', ' ', strip_tags(mb_substr($e->getMessage(), 0, 140)))) ?: 'Unexpected server error.',
+        };
+
+        return ValidationException::withMessages([
+            'images' => "Unable to {$actionLabel}: {$hint} (Ref: #{$ref})",
         ]);
     }
 

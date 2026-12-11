@@ -37,7 +37,11 @@ class ProductImage extends Model
                 return;
             }
 
-            WarmProductImageVariants::dispatch($image->getKey())->afterCommit();
+            try {
+                WarmProductImageVariants::dispatch($image->getKey())->afterCommit();
+            } catch (\Throwable) {
+                // Non-critical variant prewarming must never abort product image creation.
+            }
         });
     }
 

@@ -85,24 +85,34 @@ class MediaLifecycleService
         }
 
         $localVersion = null;
+        $relative = ltrim(str_replace('\\', '/', $trimmed), '/');
         if (! str_starts_with($trimmed, 'http://') && ! str_starts_with($trimmed, 'https://')) {
-            $relative = ltrim($trimmed, '/');
-            if (str_starts_with($relative, 'uploads/')) {
+            if (str_starts_with($relative, 'uploads/') && ! str_contains($relative, '..')) {
                 $full = public_path($relative);
                 if (is_file($full)) {
-                    $localVersion = (int) filemtime($full);
+                    $localVersion = (int) @filemtime($full);
                 }
             }
         }
 
-        $this->images->forgetOptimizedVariants($trimmed, $localVersion);
+        try {
+            $this->images->forgetOptimizedVariants($trimmed, $localVersion);
+        } catch (\Throwable) {
+            // Best-effort variant cleanup must not fail a committed product save.
+        }
 
         if (! str_starts_with($trimmed, 'http://') && ! str_starts_with($trimmed, 'https://')) {
-            $relative = ltrim($trimmed, '/');
-            if (str_starts_with($relative, 'uploads/')) {
-                PublicUploader::delete($relative);
-            } else {
-                Storage::disk('public')->delete($relative);
+            if ($relative === '' || str_contains($relative, '..')) {
+                return false;
+            }
+            try {
+                if (str_starts_with($relative, 'uploads/')) {
+                    PublicUploader::delete($relative);
+                } else {
+                    Storage::disk('public')->delete($relative);
+                }
+            } catch (\Throwable) {
+                return false;
             }
         }
 

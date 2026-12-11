@@ -27,7 +27,7 @@ async function mount(overrides = {}) {
     append(k, v) { this.entries.push([k, v]); }
   };
 
-  const context = vm.createContext({ React, useState, useForm, router, window: globalThis.window,
+  const context = vm.createContext({ React, useState, useForm, router, window: globalThis.window, URLSearchParams,
     FormData: FakeFormData,
     Head: () => null, AdminLayout: ({ children }) => React.createElement('main', {}, children),
     RichTextEditor: () => null, CategoryPicker: () => null, ProductPricingFields: () => null, QuickSupplierDialog,
@@ -196,4 +196,81 @@ test('broken-image edit displays Broken badge, Set primary control, oversize ale
     assert.equal(entries.replace_broken_images, '1');
     assert.equal(entries['images_b64[]'], 'data:image/png;base64,iVBORw0KGgo=');
   } finally { await app.close(); }
+});
+
+test('Product Edit displays and submits editable Supplier code and External product ID plus capability-gated Dropshipping links', async () => {
+  const app = await mount({
+    canViewImportedProducts: true,
+    canViewSupplierProducts: true,
+    assignment: {
+      locked: true,
+      has_link: true,
+      supplier_id: 1,
+      integration: 'Mohasagor Bangladesh',
+      supplier_code: 'SUP-00001',
+      external_product_id: '3604',
+      external_product_code: '6668',
+      stock_source: 'Supplier-managed availability',
+    },
+    product: {
+      id: 3473,
+      name: 'Dropshipped Hoodie',
+      sku: 'SKU-3473',
+      category_id: 5,
+      stock_quantity: 0,
+      supplier_id: 1,
+      source_type: 'dropshipping',
+      images: [],
+      variants: [],
+    },
+  });
+
+  try {
+    const htmlJson = JSON.stringify(app.renderer.toJSON());
+    assert.match(htmlJson, /SUP-00001/);
+    assert.match(htmlJson, /6668/);
+    assert.match(htmlJson, /3604/);
+    assert.match(htmlJson, /Manage \/ Re-link in Dropshipping/);
+    assert.match(htmlJson, /View in Supplier Catalog/);
+    assert.match(htmlJson, /\/admin\/dropshipping\/imported\?supplier_id=1&q=SKU-3473/);
+
+    const codeInput = app.renderer.root.findByProps({ 'aria-label': 'Supplier product code' });
+    const extIdInput = app.renderer.root.findByProps({ 'aria-label': 'External product ID' });
+    assert.equal(codeInput.props.value, '6668');
+    assert.equal(extIdInput.props.value, '3604');
+
+    await act(async () => codeInput.props.onChange({ target: { value: 'NEW-CODE-77' } }));
+    await act(async () => extIdInput.props.onChange({ target: { value: '3777' } }));
+    await act(async () => app.renderer.root.findByType('form').props.onSubmit({ preventDefault() {} }));
+
+    const postCall = app.routerCalls.find(c => c.method === 'post');
+    assert.ok(postCall);
+    const entries = Object.fromEntries(postCall.data.entries);
+    assert.equal(entries.supplier_product_code, 'NEW-CODE-77');
+    assert.equal(entries.external_product_id, '3777');
+  } finally { await app.close(); }
+
+  const restricted = await mount({
+    canViewImportedProducts: false,
+    canViewSupplierProducts: false,
+    assignment: {
+      locked: true,
+      has_link: true,
+      supplier_id: 1,
+      integration: 'Mohasagor Bangladesh',
+      external_product_id: '3604',
+      external_product_code: '',
+      stock_source: 'Supplier-managed availability',
+    },
+    product: { id: 3473, name: 'Restricted', category_id: 5, supplier_id: 1, source_type: 'dropshipping', images: [], variants: [] },
+  });
+
+  try {
+    const restrictedJson = JSON.stringify(restricted.renderer.toJSON());
+    assert.match(restrictedJson, /Not provided/);
+    assert.doesNotMatch(restrictedJson, /Manage \/ Re-link in Dropshipping/);
+    assert.doesNotMatch(restrictedJson, /View in Supplier Catalog/);
+    assert.ok(restricted.renderer.root.findByProps({ 'aria-label': 'Supplier product code' }));
+    assert.ok(restricted.renderer.root.findByProps({ 'aria-label': 'External product ID' }));
+  } finally { await restricted.close(); }
 });

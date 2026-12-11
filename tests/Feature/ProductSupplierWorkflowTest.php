@@ -125,4 +125,109 @@ class ProductSupplierWorkflowTest extends TestCase
         $viewer = User::factory()->create(['role' => 'inventory', 'permissions' => ['products.view']]);
         $this->actingAs($viewer)->postJson('/admin/products', $this->payload())->assertForbidden();
     }
+
+    public function test_product_edit_exposes_and_updates_supplier_code_and_external_id_with_collision_and_audit_guards(): void
+    {
+        config(['dropshipping.enabled' => true]);
+        $supplier = $this->supplier(['driver_key' => 'fake', 'supplier_type' => 'dropshipping', 'supplier_code' => 'SUP-00001', 'name' => 'Mohasagor Bangladesh']);
+        $product = Product::create($this->payload(['supplier_id' => $supplier->id, 'source_type' => 'dropshipping', 'sku' => 'SKU-3473']));
+        $source = DropshipSupplierProduct::create([
+            'supplier_id' => $supplier->id,
+            'supplier_product_id' => '3604',
+            'product_code' => '6668',
+            'name' => 'Winter Hoodie',
+            'currency' => 'BDT',
+            'fetched_at' => now(),
+            'raw_payload' => [],
+        ]);
+        DropshipProductLink::create([
+            'product_id' => $product->id,
+            'supplier_product_row_id' => $source->id,
+            'product_created_by_integration' => true,
+            'sync_status' => 'active',
+        ]);
+
+        // Unlinked colliding row on the same supplier
+        DropshipSupplierProduct::create([
+            'supplier_id' => $supplier->id,
+            'supplier_product_id' => '9999',
+            'product_code' => 'P-9999',
+            'name' => 'Existing Other',
+            'currency' => 'BDT',
+            'fetched_at' => now(),
+            'raw_payload' => [],
+        ]);
+
+        $this->get('/admin/products/'.$product->id.'/edit')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('assignment.locked', true)
+                ->where('assignment.has_link', true)
+                ->where('assignment.supplier_code', 'SUP-00001')
+                ->where('assignment.external_product_id', '3604')
+                ->where('assignment.external_product_code', '6668')
+                ->where('canViewImportedProducts', true)
+                ->where('canViewSupplierProducts', true));
+
+        // Reject colliding external_product_id and empty external_product_id on linked item
+        $this->patchJson('/admin/products/'.$product->id, $this->payload([
+            'supplier_id' => $supplier->id,
+            'source_type' => 'dropshipping',
+            'sku' => 'SKU-3473',
+            'external_product_id' => '9999',
+            'supplier_product_code' => '6668',
+        ]))->assertUnprocessable()->assertJsonValidationErrors('external_product_id');
+
+        $this->patchJson('/admin/products/'.$product->id, $this->payload([
+            'supplier_id' => $supplier->id,
+            'source_type' => 'dropshipping',
+            'sku' => 'SKU-3473',
+            'external_product_id' => '',
+            'supplier_product_code' => '6668',
+        ]))->assertUnprocessable()->assertJsonValidationErrors('external_product_id');
+
+        // Valid update persists both supplier_product_id and product_code + writes audit record
+        $this->patch('/admin/products/'.$product->id, $this->payload([
+            'supplier_id' => $supplier->id,
+            'source_type' => 'dropshipping',
+            'sku' => 'SKU-3473',
+            'external_product_id' => '3668',
+            'supplier_product_code' => 'SC-6668',
+        ]))->assertSessionHasNoErrors();
+
+        $source->refresh();
+        $this->assertSame('3668', $source->supplier_product_id);
+        $this->assertSame('SC-6668', $source->product_code);
+        $this->assertDatabaseHas('supplier_audits', [
+            'supplier_id' => $supplier->id,
+            'event' => 'supplier_product_reference_updated',
+        ]);
+
+        // Manual product can attach supplier ID & code cleanly without locking ownership
+        $manualProduct = Product::create($this->payload(['supplier_id' => $supplier->id, 'source_type' => 'manual', 'sku' => 'MAN-10']));
+        $this->patch('/admin/products/'.$manualProduct->id, $this->payload([
+            'supplier_id' => $supplier->id,
+            'source_type' => 'manual',
+            'sku' => 'MAN-10',
+            'external_product_id' => 'MAN-EXT-50',
+            'supplier_product_code' => 'MC-50',
+        ]))->assertSessionHasNoErrors();
+
+        $this->get('/admin/products/'.$manualProduct->id.'/edit')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('assignment.locked', false)
+                ->where('assignment.has_link', true)
+                ->where('assignment.external_product_id', 'MAN-EXT-50')
+                ->where('assignment.external_product_code', 'MC-50'));
+
+        // Restricted editor (products.edit without dropshipping permissions) sees false capability flags
+        $editor = User::factory()->create(['role' => 'staff', 'permissions' => ['products.view', 'products.edit']]);
+        $this->actingAs($editor)
+            ->get('/admin/products/'.$product->id.'/edit')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('canViewImportedProducts', false)
+                ->where('canViewSupplierProducts', false));
+    }
 }

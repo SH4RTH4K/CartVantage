@@ -366,3 +366,68 @@ test('standalone gallery JSON upload and Inertia invalid/exception listeners sur
     await app.close();
   }
 });
+
+test('ProductForm renders global Color/Size presets, preserves variant row IDs on update, and confirms Variable->Simple switch', async () => {
+  let confirmPrompt = '';
+  const origConfirm = globalThis.window.showConfirm;
+  globalThis.window.showConfirm = (msg, ok) => {
+    confirmPrompt = msg;
+    ok();
+  };
+
+  const app = await mount({
+    canConfigureVariants: true,
+    variantPresets: {
+      colors: [{ name: 'Olive', hex: '#4d7c0f' }],
+      sizes: ['Free Size', 'XL'],
+      custom_templates: [{ name: 'Material', options: ['Cotton', 'Linen'] }],
+    },
+    product: {
+      id: 45,
+      name: 'Panjabi Shirt',
+      category_id: 2,
+      stock_quantity: 10,
+      source_type: 'manual',
+      images: [],
+      variants: [
+        { id: 501, type: 'Color', value: 'Olive', color_code: '#4d7c0f', price_delta: 0, stock: 5 },
+        { id: 502, type: 'Size', value: 'XL', price_delta: 50, stock: 5 },
+      ],
+      custom_variant_groups: [
+        { name: 'Weight', options: [{ id: 503, value: '250g', price_delta: 0, stock: 5 }] },
+      ],
+    },
+  });
+
+  try {
+    const json = JSON.stringify(app.renderer.toJSON());
+    assert.match(json, /\/admin\/variant-configuration/);
+    assert.match(json, /✓ Olive/);
+    assert.match(json, /✓ XL/);
+    assert.match(json, /Free Size/);
+    assert.match(json, /\+ Material/);
+
+    // Insert Custom Template group & submit to verify ID preservation
+    const insertMat = app.renderer.root.findAllByType('button').find(b => b.children.join('') === '+ Material');
+    await act(async () => insertMat.props.onClick());
+    await act(async () => app.renderer.root.findByType('form').props.onSubmit({ preventDefault() {} }));
+
+    const postCall = app.routerCalls.find(c => c.method === 'post');
+    assert.ok(postCall);
+    const entries = Object.fromEntries(postCall.data.entries);
+    assert.equal(entries['color_variants[0][id]'], 501);
+    assert.equal(entries['size_variants[0][id]'], 502);
+    assert.equal(entries['custom_variant_groups[0][options][0][id]'], 503);
+    assert.equal(entries['custom_variant_groups[1][name]'], 'Material');
+
+    // Switching to Simple triggers confirmation when variants exist
+    const simpleBtn = app.renderer.root.findAllByType('button').find(b =>
+      b.findAllByType('span').some(span => String(span.children.join('')).includes('Simple Product'))
+    );
+    await act(async () => simpleBtn.props.onClick());
+    assert.match(confirmPrompt, /Switching to Simple Product/);
+  } finally {
+    globalThis.window.showConfirm = origConfirm;
+    await app.close();
+  }
+});

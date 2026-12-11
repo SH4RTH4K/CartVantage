@@ -18,6 +18,8 @@ class SaveProductRequest extends FormRequest
             'product_type' => ['nullable', 'string', 'in:simple,variable'],
             'category_id' => ['required', 'exists:categories,id'],
             'supplier_id' => ['nullable', 'integer', 'exists:dropship_suppliers,id'],
+            'external_product_id' => ['nullable', 'string', 'max:255'],
+            'supplier_product_code' => ['nullable', 'string', 'max:255'],
             'source_type' => ['nullable', 'string', 'in:manual,dropshipping,other'],
             'purchase_price' => ['nullable', 'numeric', 'min:0', 'max:9999999999.99', 'decimal:0,2'],
             'name' => ['required', 'string', 'max:180'],

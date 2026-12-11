@@ -247,6 +247,8 @@ export default function ProductForm({
   assignment = { locked: false, stock_source: 'Local inventory' },
   canManageSuppliers = false,
   canViewSuppliers = false,
+  canViewImportedProducts = false,
+  canViewSupplierProducts = false,
   canDelete = false,
   canConfigureSku = false,
   skuConfig = { enabled: false, components: [], separator: '-', case: 'upper' },
@@ -275,6 +277,8 @@ export default function ProductForm({
   const { data, setData, processing, errors, setError, clearErrors } = useForm({
     category_id: product.category_id || '',
     supplier_id: product.supplier_id || '',
+    external_product_id: assignment.external_product_id || '',
+    supplier_product_code: assignment.external_product_code || '',
     source_type: product.source_type || 'manual',
     purchase_price: product.purchase_price ?? '',
     name: product.name || '',
@@ -438,7 +442,17 @@ export default function ProductForm({
           setUploadNotice('');
           setMakeUploadedPrimary(nextBroken > 0 || nextImages.length === 0);
           setReplaceBrokenImages(nextBroken > 0);
-          setData(current => ({ ...current, images: [], ...pricingValues(page?.props?.product || {}, page?.props?.pricing) }));
+          setData(current => ({
+            ...current,
+            images: [],
+            ...pricingValues(page?.props?.product || {}, page?.props?.pricing),
+            ...(page?.props?.assignment
+              ? {
+                  external_product_id: page.props.assignment.external_product_id ?? current.external_product_id,
+                  supplier_product_code: page.props.assignment.external_product_code ?? current.supplier_product_code,
+                }
+              : {}),
+          }));
         },
       };
 
@@ -706,21 +720,117 @@ export default function ProductForm({
                         </button>
                       )}
                       {canViewSuppliers && data.supplier_id && (
-                        <a href={`/admin/suppliers/${data.supplier_id}`} target="_blank" rel="noreferrer">
+                        <a href={`/admin/suppliers/${data.supplier_id}`} target="_blank" rel="noopener noreferrer">
                           View supplier
                         </a>
                       )}
                     </div>
                   </Field>
                 </div>
-                <div className="mt-4 rounded-xl bg-gray-50 p-3 text-xs text-gray-600">
-                  <p>Stock source: {assignment.stock_source}</p>
+
+                {(assignment.locked || assignment.has_link || Boolean(data.supplier_id)) && (
+                  <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <Field
+                      label="Supplier code"
+                      error={errors.supplier_product_code}
+                      hint="Catalog / invoice code"
+                    >
+                      <input
+                        type="text"
+                        aria-label="Supplier product code"
+                        maxLength={255}
+                        placeholder="e.g. 6668 or vendor code"
+                        value={data.supplier_product_code}
+                        onChange={e => setData('supplier_product_code', e.target.value)}
+                        className={`${inputClass} font-mono`}
+                      />
+                    </Field>
+                    <Field
+                      label="External product ID"
+                      error={errors.external_product_id}
+                      hint={assignment.locked || assignment.has_link ? 'Integration product ID' : 'External ID (optional)'}
+                    >
+                      <input
+                        type="text"
+                        aria-label="External product ID"
+                        maxLength={255}
+                        placeholder="e.g. 3604"
+                        value={data.external_product_id}
+                        onChange={e => setData('external_product_id', e.target.value)}
+                        className={`${inputClass} font-mono`}
+                      />
+                    </Field>
+                  </div>
+                )}
+
+                <div className="mt-4 rounded-xl bg-gray-50 p-3.5 text-xs text-gray-600 space-y-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <span className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">Stock source</span>
+                      <p className="mt-0.5 font-medium text-gray-800">{assignment.stock_source}</p>
+                    </div>
+                    {(assignment.locked || assignment.has_link) && (
+                      <>
+                        <div>
+                          <span className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">Integration / supplier</span>
+                          <p className="mt-0.5 font-medium text-gray-800 break-words">
+                            {assignment.integration || 'Linked supplier'}
+                            {assignment.supplier_code ? ` (${assignment.supplier_code})` : ''}
+                          </p>
+                        </div>
+                        <div>
+                          <span className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">Supplier code</span>
+                          <p className="mt-0.5 font-mono font-semibold text-indigo-700 break-all">
+                            {assignment.external_product_code || 'Not provided'}
+                          </p>
+                        </div>
+                        <div>
+                          <span className="text-[11px] font-semibold uppercase tracking-wide text-gray-400">External product ID</span>
+                          <p className="mt-0.5 font-mono font-semibold text-gray-900 break-all">
+                            {assignment.external_product_id || '—'}
+                          </p>
+                        </div>
+                      </>
+                    )}
+                  </div>
                   {assignment.locked && (
-                    <>
-                      <p className="mt-1">Integration: {assignment.integration}</p>
-                      <p className="mt-1">External product ID: {assignment.external_product_id}</p>
-                      <p className="mt-1">Supplier changes require the validated relink action in Dropshipping.</p>
-                    </>
+                    <div className="pt-2 border-t border-gray-200/80 space-y-1.5">
+                      <p className="text-gray-600">Supplier changes require the validated relink action in Dropshipping.</p>
+                      {(canViewImportedProducts || canViewSupplierProducts) && (
+                        <div className="flex flex-wrap gap-3 font-semibold text-orange-600">
+                          {canViewImportedProducts && (
+                            <a
+                              href={`/admin/dropshipping/imported?${[
+                                assignment.supplier_id ? `supplier_id=${encodeURIComponent(String(assignment.supplier_id))}` : '',
+                                data.sku || assignment.external_product_code || assignment.external_product_id
+                                  ? `q=${encodeURIComponent(String(data.sku || assignment.external_product_code || assignment.external_product_id))}`
+                                  : '',
+                              ].filter(Boolean).join('&')}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="hover:underline"
+                            >
+                              Manage / Re-link in Dropshipping
+                            </a>
+                          )}
+                          {canViewSupplierProducts && (
+                            <a
+                              href={`/admin/dropshipping/products?${[
+                                assignment.supplier_id ? `supplier_id=${encodeURIComponent(String(assignment.supplier_id))}` : '',
+                                assignment.external_product_code || assignment.external_product_id
+                                  ? `q=${encodeURIComponent(String(assignment.external_product_code || assignment.external_product_id))}`
+                                  : '',
+                              ].filter(Boolean).join('&')}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="hover:underline"
+                            >
+                              View in Supplier Catalog
+                            </a>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   )}
                 </div>
                 {!assignment.locked && (

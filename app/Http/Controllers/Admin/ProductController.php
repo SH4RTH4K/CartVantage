@@ -26,6 +26,7 @@ use App\Services\StorefrontPageCache;
 use App\Support\PublicUploader;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -183,6 +184,8 @@ class ProductController extends Controller
             'suppliers' => $this->supplierOptions(),
             'canManageSuppliers' => $request->user()->hasPermission('suppliers.add'),
             'canViewSuppliers' => $request->user()->hasPermission('suppliers.view'),
+            'canViewImportedProducts' => config('dropshipping.enabled', false) && $request->user()->hasPermission('imported_products.view'),
+            'canViewSupplierProducts' => config('dropshipping.enabled', false) && $request->user()->hasPermission('supplier_products.view'),
             'canDelete' => false,
             'canConfigureSku' => $request->user()->hasPermission('sku_configuration.view'),
             'skuConfig' => $this->skuConfigSummary(),
@@ -205,10 +208,12 @@ class ProductController extends Controller
         $data['specifications'] = $this->normalizeSpecifications($request);
 
         $data = app(ProductPricingService::class)->prepare($data);
-        $product = DB::transaction(function () use ($data, $request) {
-            $this->validateSupplierAssignment($data['supplier_id'] ?? null, true);
-            $product = Product::create($data);
+        $productData = Arr::except($data, ['external_product_id', 'supplier_product_code']);
+        $product = DB::transaction(function () use ($productData, $data, $request) {
+            $this->validateSupplierAssignment($productData['supplier_id'] ?? null, true);
+            $product = Product::create($productData);
             app(SkuConfigurationService::class)->assignNew($product);
+            $this->syncSupplierProductReference($product, $data, $request->user());
             $this->syncVariants($product, $request);
             $this->storeImages($product, $request);
             app(InventoryStockService::class)->recordOpening($request->user(), $product);
@@ -231,7 +236,7 @@ class ProductController extends Controller
 
     public function edit(Request $request, Product $product)
     {
-        $product->load('images', 'variants', 'supplier:id,name,key,supplier_code,supplier_type,is_active', 'supplierLinks.supplierProduct.supplier:id,name,key');
+        $product->load('images', 'variants', 'supplier:id,name,key,supplier_code,supplier_type,is_active', 'supplierLinks.supplierProduct.supplier:id,name,key,supplier_code');
         $assignment = $this->assignmentContext($product);
         [$variants, $customGroups] = $this->variantGroups($product);
 
@@ -274,6 +279,8 @@ class ProductController extends Controller
             'assignment' => $assignment,
             'canManageSuppliers' => $request->user()->hasPermission('suppliers.add'),
             'canViewSuppliers' => $request->user()->hasPermission('suppliers.view'),
+            'canViewImportedProducts' => config('dropshipping.enabled', false) && $request->user()->hasPermission('imported_products.view'),
+            'canViewSupplierProducts' => config('dropshipping.enabled', false) && $request->user()->hasPermission('supplier_products.view'),
             'canDelete' => $request->user()->hasPermission('products.delete'),
             'canConfigureSku' => $request->user()->hasPermission('sku_configuration.view'),
             'skuConfig' => $this->skuConfigSummary(),
@@ -329,7 +336,9 @@ class ProductController extends Controller
                 $product->forceFill(['sku_managed' => true]);
             }
             $data = app(ProductPricingService::class)->prepare($data, $product);
-            $product->update($data);
+            $productData = Arr::except($data, ['external_product_id', 'supplier_product_code']);
+            $product->update($productData);
+            $this->syncSupplierProductReference($product, $data, $request->user());
             app(InventoryStockService::class)->recordProductEdit($request->user(), $product, $beforeStock);
             if ($supplierChanged) {
                 SupplierAudit::create(['supplier_id' => $product->supplier_id ?? $beforeSupplier, 'actor_id' => $request->user()->id, 'actor_name' => $request->user()->name,
@@ -793,15 +802,172 @@ class ProductController extends Controller
 
     private function assignmentContext(Product $product): array
     {
-        $product->loadMissing('supplierLinks.supplierProduct.supplier:id,name,key');
-        $links = $product->supplierLinks->filter(fn ($link) => $link->supplierProduct !== null && $link->product_created_by_integration);
-        $supplierIds = $links->pluck('supplierProduct.supplier_id')->unique()->values();
-        $conflict = $links->count() > 1 || ($supplierIds->isNotEmpty() && $product->supplier_id !== null && (int) $product->supplier_id !== (int) $supplierIds->first());
-        $source = $links->first()?->supplierProduct;
+        $product->loadMissing('supplierLinks.supplierProduct.supplier:id,name,key,supplier_code');
+        $integrationLinks = $product->supplierLinks->filter(fn ($link) => $link->supplierProduct !== null && $link->product_created_by_integration);
+        $allLinks = $product->supplierLinks->filter(fn ($link) => $link->supplierProduct !== null);
+        $primaryLink = $integrationLinks->first() ?? $allLinks->first();
+        $supplierIds = $integrationLinks->pluck('supplierProduct.supplier_id')->unique()->values();
+        $conflict = $integrationLinks->count() > 1 || ($supplierIds->isNotEmpty() && $product->supplier_id !== null && (int) $product->supplier_id !== (int) $supplierIds->first());
+        $source = $primaryLink?->supplierProduct;
 
-        return ['locked' => $links->isNotEmpty(), 'supplier_id' => $supplierIds->first(), 'conflict' => $conflict,
-            'integration' => $source?->supplier?->name, 'external_product_id' => $source?->supplier_product_id,
-            'stock_source' => $links->isNotEmpty() ? 'Supplier-managed availability' : 'Local inventory'];
+        return [
+            'locked' => $integrationLinks->isNotEmpty(),
+            'has_link' => $primaryLink !== null,
+            'supplier_id' => $supplierIds->first() ?? $source?->supplier_id,
+            'conflict' => $conflict,
+            'integration' => $source?->supplier?->name,
+            'supplier_code' => $source?->supplier?->supplier_code,
+            'external_product_id' => $source?->supplier_product_id,
+            'external_product_code' => $source?->product_code,
+            'sync_status' => $primaryLink?->sync_status,
+            'stock_source' => $integrationLinks->isNotEmpty() ? 'Supplier-managed availability' : 'Local inventory',
+        ];
+    }
+
+    /**
+     * Persist optional admin edits to the product's external supplier ID (`supplier_product_id`)
+     * and supplier product code (`product_code`) inside an already-locked transaction.
+     */
+    private function syncSupplierProductReference(Product $product, array $data, ?\App\Models\User $actor): void
+    {
+        $hasExternalId = array_key_exists('external_product_id', $data);
+        $hasCode = array_key_exists('supplier_product_code', $data);
+        if (! $hasExternalId && ! $hasCode) {
+            return;
+        }
+
+        $nextExternalId = $hasExternalId ? trim((string) ($data['external_product_id'] ?? '')) : null;
+        $nextCode = $hasCode ? trim((string) ($data['supplier_product_code'] ?? '')) : null;
+
+        $primaryLink = $product->supplierLinks()
+            ->where('product_created_by_integration', true)
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->first()
+            ?? $product->supplierLinks()->orderBy('id')->lockForUpdate()->first();
+
+        if ($primaryLink !== null) {
+            $sourceRow = DropshipSupplierProduct::query()->lockForUpdate()->find($primaryLink->supplier_product_row_id);
+            if ($sourceRow === null) {
+                return;
+            }
+
+            $resolvedExternalId = $nextExternalId !== null ? $nextExternalId : (string) $sourceRow->supplier_product_id;
+            if ($hasExternalId && $resolvedExternalId === '') {
+                throw ValidationException::withMessages([
+                    'external_product_id' => 'External product ID cannot be empty for a supplier-linked product.',
+                ]);
+            }
+
+            $resolvedCode = $hasCode ? ($nextCode !== '' ? $nextCode : null) : $sourceRow->product_code;
+            if ($resolvedExternalId === (string) $sourceRow->supplier_product_id && $resolvedCode === $sourceRow->product_code) {
+                return;
+            }
+
+            if ($resolvedExternalId !== (string) $sourceRow->supplier_product_id) {
+                $collision = DropshipSupplierProduct::query()
+                    ->where('supplier_id', $sourceRow->supplier_id)
+                    ->where('supplier_product_id', $resolvedExternalId)
+                    ->whereKeyNot($sourceRow->id)
+                    ->exists();
+                if ($collision) {
+                    throw ValidationException::withMessages([
+                        'external_product_id' => "External product ID \"{$resolvedExternalId}\" already exists for this supplier. Use Re-link & Sync in Dropshipping instead.",
+                    ]);
+                }
+            }
+
+            $before = [
+                'supplier_product_row_id' => $sourceRow->id,
+                'external_product_id' => $sourceRow->supplier_product_id,
+                'product_code' => $sourceRow->product_code,
+            ];
+
+            $sourceRow->forceFill([
+                'supplier_product_id' => $resolvedExternalId,
+                'product_code' => $resolvedCode,
+            ])->save();
+
+            SupplierAudit::create([
+                'supplier_id' => $sourceRow->supplier_id,
+                'actor_id' => $actor?->id,
+                'actor_name' => $actor?->name,
+                'event' => 'supplier_product_reference_updated',
+                'before' => $before,
+                'after' => [
+                    'supplier_product_row_id' => $sourceRow->id,
+                    'external_product_id' => $resolvedExternalId,
+                    'product_code' => $resolvedCode,
+                ],
+                'metadata' => ['product_id' => $product->id],
+                'created_at' => now(),
+            ]);
+
+            return;
+        }
+
+        if (($nextExternalId ?? '') === '' && ($nextCode ?? '') === '') {
+            return;
+        }
+
+        if (! $product->supplier_id) {
+            throw ValidationException::withMessages([
+                'external_product_id' => 'Select a supplier before saving an external product ID or supplier code.',
+            ]);
+        }
+
+        $resolvedExternalId = ($nextExternalId !== null && $nextExternalId !== '') ? $nextExternalId : (string) $nextCode;
+        $resolvedCode = ($nextCode !== null && $nextCode !== '') ? $nextCode : null;
+
+        $existingSource = DropshipSupplierProduct::query()
+            ->where('supplier_id', $product->supplier_id)
+            ->where('supplier_product_id', $resolvedExternalId)
+            ->lockForUpdate()
+            ->first();
+
+        if ($existingSource !== null) {
+            $existingLink = $existingSource->productLink()->lockForUpdate()->first();
+            if ($existingLink !== null && $existingLink->product_id !== null && (int) $existingLink->product_id !== (int) $product->id) {
+                throw ValidationException::withMessages([
+                    'external_product_id' => "External product ID \"{$resolvedExternalId}\" is already linked to another product.",
+                ]);
+            }
+
+            if ($resolvedCode !== null && $existingSource->product_code !== $resolvedCode) {
+                $existingSource->forceFill(['product_code' => $resolvedCode])->save();
+            }
+            $sourceRow = $existingSource;
+        } else {
+            $sourceRow = DropshipSupplierProduct::create([
+                'supplier_id' => $product->supplier_id,
+                'supplier_product_id' => $resolvedExternalId,
+                'product_code' => $resolvedCode,
+                'name' => $product->name,
+                'currency' => 'BDT',
+                'raw_payload' => ['source' => 'manual_product_edit'],
+                'fetched_at' => now(),
+            ]);
+        }
+
+        DropshipProductLink::updateOrCreate(
+            ['supplier_product_row_id' => $sourceRow->id],
+            ['product_id' => $product->id, 'sync_status' => 'disabled', 'product_created_by_integration' => false]
+        );
+
+        SupplierAudit::create([
+            'supplier_id' => $product->supplier_id,
+            'actor_id' => $actor?->id,
+            'actor_name' => $actor?->name,
+            'event' => 'supplier_product_reference_updated',
+            'before' => ['external_product_id' => null, 'product_code' => null],
+            'after' => [
+                'supplier_product_row_id' => $sourceRow->id,
+                'external_product_id' => $resolvedExternalId,
+                'product_code' => $resolvedCode,
+            ],
+            'metadata' => ['product_id' => $product->id],
+            'created_at' => now(),
+        ]);
     }
 
     private function normalizeSpecifications(Request $request): array

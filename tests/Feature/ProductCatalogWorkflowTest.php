@@ -7,7 +7,10 @@ use App\Models\DropshipProductLink;
 use App\Models\DropshipSupplier;
 use App\Models\DropshipSupplierProduct;
 use App\Models\Product;
+use App\Models\ProductImage;
 use App\Models\User;
+use App\Services\InventoryStockService;
+use App\Services\MediaLifecycleService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -716,6 +719,86 @@ class ProductCatalogWorkflowTest extends TestCase
         } finally {
             if (is_file($localAbs)) {
                 @unlink($localAbs);
+            }
+        }
+    }
+
+    public function test_upload_images_endpoint_and_product_save_surface_explicit_errors_and_isolate_cleanup_failures(): void
+    {
+        $viewer = User::factory()->create(['role' => 'staff', 'permissions' => ['products.view']]);
+        $editor = User::factory()->create(['role' => 'staff', 'permissions' => ['products.view', 'products.edit']]);
+
+        $product = $this->product(['name' => 'Upload Guard Product', 'stock_quantity' => 5]);
+        ProductImage::create([
+            'product_id' => $product->id,
+            'path' => '../unsafe\\broken\\path.jpg',
+            'is_primary' => true,
+            'position' => 0,
+            'health_status' => 'broken_missing_file',
+            'health_error' => 'Original missing',
+        ]);
+
+        // 1) Fail-closed permission & empty upload validation
+        $this->actingAs($viewer)
+            ->postJson("/admin/products/{$product->id}/images", [])
+            ->assertForbidden();
+
+        $this->actingAs($editor)
+            ->postJson("/admin/products/{$product->id}/images", [])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['images']);
+
+        // 2) Direct MediaLifecycleService call on traversal/backslash path must never throw
+        app(MediaLifecycleService::class)->release('../unsafe\\broken\\path.jpg');
+
+        // 3) Replacing broken image with valid PNG base64 succeeds without Flysystem cleanup 500
+        $pngB64 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+        $uploadedPath = null;
+        try {
+            $res = $this->actingAs($editor)
+                ->postJson("/admin/products/{$product->id}/images", [
+                    'images_b64' => [$pngB64],
+                    'images_name' => ['replacement.png'],
+                    'make_uploaded_primary' => true,
+                    'replace_broken_images' => true,
+                ])
+                ->assertOk()
+                ->json();
+
+            $this->assertSame('1 image(s) uploaded and saved.', $res['message']);
+            $this->assertCount(1, $res['images']);
+            $this->assertTrue($res['images'][0]['is_primary']);
+            $this->assertSame('ok', $res['images'][0]['health_status']);
+            $this->assertFalse($res['images'][0]['is_broken']);
+            $uploadedPath = $res['images'][0]['path'] ?? null;
+
+            // 4) Unexpected save exception maps to explicit actionable 422 message with ref code
+            $this->mock(InventoryStockService::class, function ($mock): void {
+                $mock->shouldReceive('recordProductEdit')
+                    ->once()
+                    ->andThrow(new \RuntimeException('Simulated disk full error'));
+            });
+
+            $err = $this->actingAs($editor)
+                ->putJson("/admin/products/{$product->id}", [
+                    'name' => $product->name,
+                    'category_id' => $product->category_id,
+                    'regular_price' => 500,
+                    'stock_quantity' => 5,
+                ])
+                ->assertStatus(422)
+                ->json();
+
+            $msg = (string) ($err['errors']['images'][0] ?? '');
+            $this->assertStringContainsString('Unable to update product:', $msg);
+            $this->assertStringContainsString('Server disk space is full', $msg);
+            $this->assertMatchesRegularExpression('/Ref: #[0-9A-F]{6}/', $msg);
+        } finally {
+            if (is_string($uploadedPath) && str_starts_with($uploadedPath, '/uploads/')) {
+                $abs = public_path(ltrim($uploadedPath, '/'));
+                if (is_file($abs)) {
+                    @unlink($abs);
+                }
             }
         }
     }

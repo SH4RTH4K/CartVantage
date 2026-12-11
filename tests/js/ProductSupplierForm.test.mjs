@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import React, { act, useState } from 'react';
+import React, { act, useEffect, useRef, useState } from 'react';
 import { create } from 'react-test-renderer';
 import { useForm, router } from '@inertiajs/react';
 import { transformWithOxc } from 'vite';
@@ -17,18 +17,30 @@ const QuickSupplierDialog = () => React.createElement('aside', {}, 'Quick suppli
 
 async function mount(overrides = {}) {
   const routerCalls = [];
+  const listeners = {};
   const origPost = router.post;
   const origPatch = router.patch;
+  const origOn = router.on;
   router.post = (url, data, options) => routerCalls.push({ method: 'post', url, data, options });
   router.patch = (url, data, options) => routerCalls.push({ method: 'patch', url, data, options });
+  router.on = (type, cb) => {
+    listeners[type] ??= [];
+    listeners[type].push(cb);
+    return () => {
+      listeners[type] = (listeners[type] || []).filter(fn => fn !== cb);
+    };
+  };
 
   const FakeFormData = class {
     constructor() { this.entries = []; }
     append(k, v) { this.entries.push([k, v]); }
   };
 
-  const context = vm.createContext({ React, useState, useForm, router, window: globalThis.window, URLSearchParams,
+  const fakeDoc = { querySelector: () => ({ getAttribute: () => 'csrf-test-token' }) };
+
+  const context = vm.createContext({ React, useEffect, useRef, useState, useForm, router, window: globalThis.window, document: fakeDoc, URLSearchParams,
     FormData: FakeFormData,
+    fetch: overrides.fetch || (async () => ({ ok: true, status: 200, json: async () => ({}) })),
     Head: () => null, AdminLayout: ({ children }) => React.createElement('main', {}, children),
     RichTextEditor: () => null, CategoryPicker: () => null, ProductPricingFields: () => null, QuickSupplierDialog,
     imageUrl, fileToBase64, optimizeImageUpload: overrides.optimizeImageUpload || optimizeImageUpload,
@@ -43,10 +55,16 @@ async function mount(overrides = {}) {
   return {
     renderer,
     routerCalls,
+    triggerRouterEvent: async (type, event) => {
+      for (const fn of (listeners[type] || [])) {
+        await act(async () => { fn(event); });
+      }
+    },
     close: async () => {
       await act(async () => renderer.unmount());
       router.post = origPost;
       router.patch = origPatch;
+      router.on = origOn;
     },
   };
 }
@@ -273,4 +291,78 @@ test('Product Edit displays and submits editable Supplier code and External prod
     assert.ok(restricted.renderer.root.findByProps({ 'aria-label': 'Supplier product code' }));
     assert.ok(restricted.renderer.root.findByProps({ 'aria-label': 'External product ID' }));
   } finally { await restricted.close(); }
+});
+
+test('standalone gallery JSON upload and Inertia invalid/exception listeners surface explicit actionable errors', async () => {
+  const fetchCalls = [];
+  let failNext = true;
+  const app = await mount({
+    product: {
+      id: 3288,
+      name: 'Broken Image Product',
+      category_id: 5,
+      stock_quantity: 5,
+      source_type: 'manual',
+      images: [{ id: 91, path: '/uploads/products/missing.jpg', is_primary: true, health_status: 'broken_missing_file', health_error: 'File missing', is_broken: true }],
+      variants: [],
+    },
+    optimizeImageUpload: async file => ({
+      b64: 'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=',
+      name: file.name,
+    }),
+    fetch: async (url, init) => {
+      fetchCalls.push({ url, init });
+      if (failNext) {
+        return {
+          ok: false,
+          status: 422,
+          json: async () => ({
+            message: 'The given data was invalid.',
+            errors: { images: ['Unable to upload image(s): Upload folder public/uploads/products is not writable on the server (check chmod 775). (Ref: #AB12CD)'] },
+          }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          message: '1 image(s) uploaded and saved.',
+          images: [{ id: 99, path: '/uploads/products/fresh.png', is_primary: true, health_status: 'ok', health_error: '', is_broken: false }],
+        }),
+      };
+    },
+  });
+
+  try {
+    const fileInput = app.renderer.root.findAllByType('input').find(el => el.props.type === 'file' && el.props.multiple);
+    assert.ok(fileInput);
+    await act(async () => fileInput.props.onChange({ target: { files: [{ name: 'replacement.png', size: 2048, type: 'image/png' }] } }));
+
+    const uploadBtn = () => app.renderer.root.findAllByType('button').find(btn => String(btn.children.join('')).includes('Upload selected (1)'));
+    assert.ok(uploadBtn());
+
+    // 1) Server returns specific 422 JSON failure -> rendered in inline role="alert" without clearing queue
+    await act(async () => uploadBtn().props.onClick());
+    assert.equal(fetchCalls[0].url, '/admin/products/3288/images');
+    assert.match(JSON.stringify(app.renderer.toJSON()), /not writable on the server.*Ref: #AB12CD/);
+    assert.ok(uploadBtn(), 'queued file remains ready for retry after failure');
+
+    // 2) Retry succeeds -> replaces broken tile, clears queue, shows emerald status
+    failNext = false;
+    await act(async () => uploadBtn().props.onClick());
+    assert.match(JSON.stringify(app.renderer.toJSON()), /1 image\(s\) uploaded and saved\./);
+    assert.doesNotMatch(JSON.stringify(app.renderer.toJSON()), /missing\.jpg/);
+
+    // 3) Full form submit hitting Inertia 500 or 413 HTML response cancels default error modal and shows inline explanation
+    await act(async () => app.renderer.root.findByType('form').props.onSubmit({ preventDefault() {} }));
+    let prevented = false;
+    await app.triggerRouterEvent('invalid', {
+      preventDefault() { prevented = true; },
+      detail: { response: { status: 413 } },
+    });
+    assert.equal(prevented, true);
+    assert.match(JSON.stringify(app.renderer.toJSON()), /Upload failed \(HTTP 413\): Selected file\(s\) exceed server upload limit/);
+  } finally {
+    await app.close();
+  }
 });

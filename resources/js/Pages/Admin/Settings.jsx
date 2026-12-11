@@ -753,6 +753,7 @@ export default function Settings({
   canViewFlashSale = false,
   canViewSeoCompletion = false,
   canViewProductCta = false,
+  canConfigureVariants = false,
 }) {
   const resolvedTypographyDefaults = propTypographyDefaults || typographyDefaults;
   const [activeTab, setActiveTab] = useState(() => {
@@ -1924,6 +1925,9 @@ export default function Settings({
                           </div>
                           {canViewProductCta && (
                             <a href="/admin/product-button" className="text-xs font-semibold text-orange-600 hover:underline">Manage Product Page CTA Buttons ↗</a>
+                          )}
+                          {canConfigureVariants && (
+                            <a href="/admin/variant-configuration" className="text-xs font-semibold text-orange-600 hover:underline">Manage Color &amp; Size Variant Presets ↗</a>
                           )}
                         </div>
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-start">

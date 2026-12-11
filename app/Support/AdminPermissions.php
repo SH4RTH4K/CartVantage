@@ -20,6 +20,7 @@ class AdminPermissions
         'categories' => ['Categories & Subcategories', ['view', 'add', 'edit', 'delete']],
         'menu_ordering' => ['Navbar & Menu Ordering', ['view', 'edit']],
         'sku_configuration' => ['SKU Configuration', ['view', 'edit', 'execute']],
+        'variant_configuration' => ['Color & Size Variant Presets', ['view', 'edit']],
         'suppliers' => ['Suppliers', ['view', 'add', 'edit']],
         'supplier_reports' => ['Supplier Reports', ['view', 'execute']],
         'orders' => ['Orders', ['view', 'add', 'edit', 'delete', 'execute']],
@@ -92,6 +93,10 @@ class AdminPermissions
             'preview' => 'sku_configuration.execute',
             'apply' => 'sku_configuration.execute',
             'runDetails' => 'sku_configuration.view',
+        ],
+        'VariantConfigurationController' => [
+            'index' => 'variant_configuration.view',
+            'update' => 'variant_configuration.edit',
         ],
         'SupplierController' => ['report' => 'supplier_reports.view', 'bulk' => 'suppliers.edit', 'lookup' => ['suppliers.add', 'suppliers.edit']],
         'CategoryController' => ['image' => 'categories.view', 'ordering' => 'menu_ordering.view', 'saveOrdering' => 'menu_ordering.edit'],

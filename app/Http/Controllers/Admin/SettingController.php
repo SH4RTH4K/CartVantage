@@ -94,6 +94,7 @@ class SettingController extends Controller
             'canViewFlashSale' => (bool) $user?->hasPermission('flash_sale.view'),
             'canViewSeoCompletion' => (bool) $user?->hasPermission('seo_completion.view'),
             'canViewProductCta' => (bool) $user?->hasPermission('product_cta.view'),
+            'canConfigureVariants' => (bool) $user?->hasPermission('variant_configuration.view'),
         ]);
     }
 

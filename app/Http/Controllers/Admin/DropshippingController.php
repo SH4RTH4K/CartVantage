@@ -757,6 +757,8 @@ class DropshippingController extends Controller
                 ->withCount(['variants', 'products'])
                 ->latest('id')
                 ->get(['id', 'name', 'key', 'is_active', 'last_connection_status']),
+            'canConfigureVariants' => $request->user()->hasPermission('variant_configuration.view'),
+            'canEditProducts' => $request->user()->hasPermission('products.edit'),
         ]);
     }
 

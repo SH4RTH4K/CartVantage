@@ -116,6 +116,7 @@ class SkuConfigurationController extends Controller
             'canExecute' => $canExecute,
             'canViewCategories' => $user->hasPermission('categories.view'),
             'canViewProducts' => $user->hasPermission('products.view'),
+            'canConfigureVariants' => $user->hasPermission('variant_configuration.view'),
         ]);
     }
 

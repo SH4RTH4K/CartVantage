@@ -50,6 +50,7 @@ const navGroups = [
           { key: 'inventory-history', label: 'Stock History',     href: '/admin/inventory/history', pattern: /^\/admin\/inventory\/history/, perm: 'stock_history.view', keywords: 'movements log' },
           { key: 'categories',        label: 'Categories',        href: '/admin/categories',        pattern: /^\/admin\/categories(?:\/create|\/\d+\/edit)?\/?(?:\?.*)?$/, perm: 'categories.view', keywords: 'taxonomy subcategory' },
           { key: 'sku-configuration', label: 'SKU Configuration', href: '/admin/sku-configuration', pattern: /^\/admin\/sku-configuration/, perm: 'sku_configuration.view', keywords: 'variants bulk sku' },
+          { key: 'variant-configuration', label: 'Color & Size Variants', href: '/admin/variant-configuration', pattern: /^\/admin\/variant-configuration/, perm: 'variant_configuration.view', keywords: 'color size variants presets কালার সাইজ' },
         ],
       },
     ],

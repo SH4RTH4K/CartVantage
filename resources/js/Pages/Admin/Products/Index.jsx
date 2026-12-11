@@ -195,6 +195,7 @@ export default function ProductsIndex({
   canViewInventory = true,
   canViewSeo = false,
   canViewMedia = false,
+  canConfigureVariants = false,
 }) {
   const { url, props } = usePage();
   const currency = props.app?.currency_symbol || '৳';
@@ -529,7 +530,17 @@ export default function ProductsIndex({
         SKU: {product.sku || 'Not set'} · {product.category?.name || 'Uncategorized'}
       </p>
       <p className="text-[10px] text-gray-500 mt-1">
-        {product.has_variants ? `${product.variants_count} variant options` : 'Simple product'}
+        {product.has_variants ? (
+          canEdit ? (
+            <a href={`${editHref(product)}#variants`} className="text-orange-600 hover:underline font-medium">
+              {product.variants_count} variant options
+            </a>
+          ) : (
+            `${product.variants_count} variant options`
+          )
+        ) : (
+          'Simple product'
+        )}
         {product.brand ? ` · ${product.brand}` : ''}
       </p>
       {product.supplier && (
@@ -655,6 +666,11 @@ export default function ProductsIndex({
               {canViewMedia && (
                 <a href="/admin/media?usage=broken" className="rounded-xl bg-white border border-gray-200 px-4 py-2.5 text-sm font-semibold text-gray-600 hover:border-gray-300">
                   Media manager
+                </a>
+              )}
+              {canConfigureVariants && (
+                <a href="/admin/variant-configuration" className="rounded-xl bg-white border border-gray-200 px-4 py-2.5 text-sm font-semibold text-gray-600 hover:border-orange-300">
+                  Color &amp; Size presets
                 </a>
               )}
               {canEdit && (

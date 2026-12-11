@@ -39,6 +39,7 @@ use App\Http\Controllers\Admin\SkuConfigurationController;
 use App\Http\Controllers\Admin\SupplierController;
 use App\Http\Controllers\Admin\SystemHealthController;
 use App\Http\Controllers\Admin\TranslationSettingsController;
+use App\Http\Controllers\Admin\VariantConfigurationController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\OtpController;
 use App\Http\Controllers\Auth\PasswordResetController;
@@ -211,6 +212,12 @@ Route::prefix('admin')->name('admin.')->group(function () {
             Route::get('runs/{run}', [SkuConfigurationController::class, 'runDetails'])->whereNumber('run')->middleware('permission:sku_configuration.view')->name('runs.show');
         });
         Route::redirect('dropshipping/sku-configuration', '/admin/sku-configuration')->middleware('permission:sku_configuration.view');
+
+        // Global Color Variants (কালার অপশন) & Size Variants (সাইজ অপশন) preset configuration.
+        Route::prefix('variant-configuration')->name('variant-configuration.')->group(function () {
+            Route::get('/', [VariantConfigurationController::class, 'index'])->middleware('permission:variant_configuration.view')->name('index');
+            Route::put('/', [VariantConfigurationController::class, 'update'])->middleware('permission:variant_configuration.edit')->name('update');
+        });
 
         // Inventory
         Route::get('inventory', [AdminInventoryController::class, 'index'])->middleware('permission:inventory.view')->name('inventory.index');

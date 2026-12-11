@@ -131,6 +131,7 @@ export default function SkuConfiguration({
     canExecute = true,
     canViewCategories = true,
     canViewProducts = true,
+    canConfigureVariants = false,
 }) {
     const { errors = {} } = usePage().props;
     const [data, setData] = useState(() => normalizedConfig(config));
@@ -456,6 +457,11 @@ export default function SkuConfiguration({
                         <span className={`rounded-full px-3 py-1.5 text-xs font-semibold ${config.enabled ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-600'}`}>
                             Automatic generation {config.enabled ? 'enabled' : 'disabled'}
                         </span>
+                        {canConfigureVariants && (
+                            <Link href="/admin/variant-configuration" className="rounded-full border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 hover:border-orange-300">
+                                Color &amp; Size Presets →
+                            </Link>
+                        )}
                     </div>
                 </div>
 

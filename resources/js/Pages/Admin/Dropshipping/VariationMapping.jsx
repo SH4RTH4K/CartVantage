@@ -35,6 +35,8 @@ export default function VariationMapping({
   pagination = {},
   filters = {},
   counts = {},
+  canConfigureVariants = false,
+  canEditProducts = false,
 }) {
   const [search, setSearch] = useState(filters.q || '');
   const [supplierId, setSupplierId] = useState(filters.supplier_id ? String(filters.supplier_id) : '');
@@ -86,9 +88,16 @@ export default function VariationMapping({
       title="Variation Mapping"
       description="Review supplier variants, find unmapped records, and link them to their local product options."
     >
-      <div className="rounded-2xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800">
-        <strong className="mb-1 block">Why some variations are not mapped</strong>
-        <p>Supplier variations can be mapped only after their supplier product is imported or linked to a local product. Imported products are mapped automatically; use “Auto-map ready” for any linked records still waiting.</p>
+      <div className="rounded-2xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <strong className="mb-1 block">Why some variations are not mapped</strong>
+          <p>Supplier variations can be mapped only after their supplier product is imported or linked to a local product. Imported products are mapped automatically; use “Auto-map ready” for any linked records still waiting.</p>
+        </div>
+        {canConfigureVariants && (
+          <Link href="/admin/variant-configuration" className="rounded-xl bg-white border border-blue-200 px-3 py-2 text-xs font-semibold text-blue-800 hover:border-blue-400 shrink-0 self-start sm:self-center">
+            Color &amp; Size Presets →
+          </Link>
+        )}
       </div>
 
       {mirrored && (
@@ -193,7 +202,17 @@ export default function VariationMapping({
                       <td className="px-5 py-4 text-xs text-gray-600">
                         <p className="max-w-sm font-medium text-gray-700">{variant.product || '—'}</p>
                         <p className="mt-1 text-[11px] text-gray-400">{variant.supplier || 'Unknown supplier'}</p>
-                        <p className="text-[11px] text-gray-400">{variant.local_product_name ? `Local: ${variant.local_product_name}` : 'Local product not imported'}</p>
+                        <p className="text-[11px] text-gray-400">
+                          {variant.local_product_name ? (
+                            canEditProducts && variant.local_product_id ? (
+                              <a href={`/admin/products/${variant.local_product_id}/edit#variants`} className="text-orange-600 hover:underline">
+                                Local: {variant.local_product_name}
+                              </a>
+                            ) : (
+                              `Local: ${variant.local_product_name}`
+                            )
+                          ) : 'Local product not imported'}
+                        </p>
                       </td>
                       <td className="px-5 py-4 text-xs text-gray-600">
                         <p className="font-mono">{variant.variant_id}</p>

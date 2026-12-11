@@ -1159,23 +1159,77 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
               <ProductShareButton productName={product.name} productUrl={productShareUrl} price={money(priceData.price)} className="mt-3 w-fit" />
               <div className="template-1-product-description" dangerouslySetInnerHTML={{ __html: descriptionMarkup }} />
 
-              {(variantGroups || []).map(group => (
-                <div className="template-1-variant-row" key={group.name}>
-                  <label htmlFor={`template-1-${group.name}`}>{group.name}</label>
-                  <select
-                    id={`template-1-${group.name}`}
-                    value={selectedVariants[group.name] || ''}
-                    onChange={event => {
-                      const val = event.target.value;
-                      setSelectedVariants(prev => ({ ...prev, [group.name]: val }));
-                      const matchedOpt = (group.options || []).find(option => option.value === val);
-                      if (matchedOpt?.image_path) selectImage(matchedOpt.image_path);
-                    }}
-                  >
-                    {(group.options || []).map(option => <option key={option.id || option.value} value={option.value}>{option.value}</option>)}
-                  </select>
-                </div>
-              ))}
+              {(variantGroups || []).map(group => {
+                const isColorGroup = group.name.toLowerCase() === 'color' || (group.options || []).some(opt => opt.color_code);
+                const currentVal = selectedVariants[group.name] || '';
+                return (
+                  <div className="template-1-variant-row" key={group.name}>
+                    <label htmlFor={isColorGroup ? undefined : `template-1-${group.name}`}>
+                      {group.name}
+                      {currentVal ? <span className="block text-[11px] font-semibold normal-case text-[#c83e0b]">{currentVal}</span> : null}
+                    </label>
+                    {isColorGroup ? (
+                      <div className="flex flex-wrap gap-2 min-w-0" role="radiogroup" aria-label={group.name}>
+                        {(group.options || []).map(option => {
+                          const selected = currentVal === option.value;
+                          const outOfStock = tracksVariantStock && !product.allow_backorder && Number(option.stock || 0) <= 0;
+                          return (
+                            <button
+                              key={option.id || option.value}
+                              type="button"
+                              role="radio"
+                              aria-checked={selected}
+                              onClick={() => {
+                                setSelectedVariants(prev => ({ ...prev, [group.name]: option.value }));
+                                if (option.image_path) selectImage(option.image_path);
+                              }}
+                              className={`storefront-variant-option px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all flex items-center gap-1.5 cursor-pointer ${
+                                selected
+                                  ? 'storefront-variant-option--selected bg-[#c83e0b] border-[#c83e0b] text-white'
+                                  : outOfStock
+                                    ? 'bg-gray-50 border-gray-200 text-gray-400'
+                                    : 'bg-white border-gray-300 text-gray-700 hover:border-[#c83e0b]'
+                              }`}
+                            >
+                              {option.color_code && (
+                                <span
+                                  className="w-3.5 h-3.5 rounded-full border border-black/15 shrink-0"
+                                  style={{ backgroundColor: option.color_code }}
+                                />
+                              )}
+                              <span>{option.value}</span>
+                              {parseFloat(option.price_delta) > 0 && (
+                                <span className={selected ? 'text-white/90' : 'text-[#c83e0b]'}>+{money(option.price_delta)}</span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <select
+                        id={`template-1-${group.name}`}
+                        value={currentVal}
+                        onChange={event => {
+                          const val = event.target.value;
+                          setSelectedVariants(prev => ({ ...prev, [group.name]: val }));
+                          const matchedOpt = (group.options || []).find(option => option.value === val);
+                          if (matchedOpt?.image_path) selectImage(matchedOpt.image_path);
+                        }}
+                      >
+                        {(group.options || []).map(option => {
+                          const outOfStock = tracksVariantStock && !product.allow_backorder && Number(option.stock || 0) <= 0;
+                          const deltaText = parseFloat(option.price_delta) > 0 ? ` (+${money(option.price_delta)})` : '';
+                          return (
+                            <option key={option.id || option.value} value={option.value}>
+                              {`${option.value}${deltaText}${outOfStock ? ' — Out of stock' : ''}`}
+                            </option>
+                          );
+                        })}
+                      </select>
+                    )}
+                  </div>
+                );
+              })}
 
               <div className="template-1-buy-row">
                 <div className="template-1-qty">

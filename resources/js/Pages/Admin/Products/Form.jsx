@@ -43,6 +43,7 @@ function Field({ label, error, children, required, hint }) {
 function VariantOptionRow({
   option,
   placeholder,
+  error = '',
   accentRing = 'focus:ring-orange-300',
   accentBorder = 'border-orange-200',
   showColor = false,
@@ -55,91 +56,104 @@ function VariantOptionRow({
   onDelete,
 }) {
   return (
-    <div className="grid grid-cols-[auto_auto_1fr] sm:flex sm:flex-nowrap gap-2 sm:gap-2.5 items-center p-2.5 bg-white rounded-xl border border-gray-200 shadow-2xs">
-      {showColor && (
-        <div className="flex items-center shrink-0" title="Click to pick color">
-          <input
-            type="color"
-            value={option.color_code || '#000000'}
-            onChange={e => onColorChange(e.target.value)}
-            className="w-9 h-9 p-0 rounded-lg border border-gray-200 cursor-pointer overflow-hidden"
-          />
-        </div>
-      )}
-
-      <div className="relative shrink-0">
-        {option.image_preview ? (
-          <div className={`relative group w-9 h-9 rounded-lg overflow-hidden border ${accentBorder} bg-white`}>
-            <img src={option.image_preview} alt="" className="w-full h-full object-cover" />
-            <button
-              type="button"
-              onClick={onRemoveImage}
-              className="absolute inset-0 bg-red-600/80 text-white flex sm:opacity-0 sm:group-hover:opacity-100 items-center justify-center text-xs font-bold transition-opacity cursor-pointer"
-              title="Remove image"
-            >
-              <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
+    <div className="space-y-1">
+      <div className={`grid grid-cols-[auto_auto_1fr] sm:flex sm:flex-nowrap gap-2 sm:gap-2.5 items-center p-2.5 rounded-xl border shadow-2xs ${error ? 'border-red-300 bg-red-50/30' : 'border-gray-200 bg-white'}`}>
+        {showColor && (
+          <div className="flex items-center shrink-0" title="Click to pick color">
+            <input
+              type="color"
+              aria-label={`Color picker for ${option.value || 'color variant'}`}
+              value={option.color_code || '#000000'}
+              onChange={e => onColorChange(e.target.value)}
+              className="w-9 h-9 p-0 rounded-lg border border-gray-200 cursor-pointer overflow-hidden"
+            />
           </div>
-        ) : (
-          <label
-            className="w-9 h-9 rounded-lg border-2 border-dashed border-gray-200 hover:border-orange-400 bg-white flex flex-col items-center justify-center cursor-pointer transition-colors"
-            title="Upload variant image"
-          >
-            <svg className="w-3.5 h-3.5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-            </svg>
-            <span className="text-[7.5px] text-gray-400 font-bold uppercase">Img</span>
-            <input type="file" accept="image/*" className="hidden" onChange={e => onImageChange(e.target.files?.[0])} />
-          </label>
         )}
-      </div>
 
-      <div className={showColor ? 'col-span-1 sm:flex-1 min-w-0' : 'col-span-2 sm:flex-1 min-w-0'}>
-        <input
-          value={option.value}
-          onChange={e => onValueChange(e.target.value)}
-          placeholder={placeholder}
-          className={`w-full border border-gray-200 rounded-xl px-3 py-1.5 text-xs font-semibold focus:outline-none focus:ring-2 ${accentRing}`}
-        />
-      </div>
+        <div className="relative shrink-0">
+          {option.image_preview ? (
+            <div className={`relative group w-9 h-9 rounded-lg overflow-hidden border ${accentBorder} bg-white`}>
+              <img src={option.image_preview} alt="" className="w-full h-full object-cover" />
+              <button
+                type="button"
+                onClick={onRemoveImage}
+                aria-label={`Remove image for ${option.value || 'variant'}`}
+                className="absolute inset-0 bg-red-600/80 text-white flex sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 items-center justify-center text-xs font-bold transition-opacity cursor-pointer"
+                title="Remove image"
+              >
+                <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+          ) : (
+            <label
+              className="w-9 h-9 rounded-lg border-2 border-dashed border-gray-200 hover:border-orange-400 bg-white flex flex-col items-center justify-center cursor-pointer transition-colors"
+              title="Upload variant image"
+            >
+              <svg className="w-3.5 h-3.5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+              </svg>
+              <span className="text-[7.5px] text-gray-400 font-bold uppercase">Img</span>
+              <input type="file" accept="image/*" aria-label={`Upload image for ${option.value || placeholder}`} className="hidden" onChange={e => onImageChange(e.target.files?.[0])} />
+            </label>
+          )}
+        </div>
 
-      <div className="col-span-3 sm:col-span-1 flex items-center gap-2 sm:contents">
-        <div className="flex items-center gap-1 bg-gray-50 border border-gray-200 rounded-xl px-2 py-1.5 flex-1 sm:flex-none sm:w-28" title="Extra price">
-          <span className="text-[11px] font-bold text-orange-500">+৳</span>
+        <div className={showColor ? 'col-span-1 sm:flex-1 min-w-0' : 'col-span-2 sm:flex-1 min-w-0'}>
           <input
-            type="number"
-            value={option.price_delta}
-            onChange={e => onPriceChange(e.target.value)}
-            placeholder="0"
-            className="w-full text-xs font-semibold text-gray-800 bg-transparent border-0 p-0 focus:ring-0 focus:outline-none"
+            value={option.value}
+            onChange={e => onValueChange(e.target.value)}
+            placeholder={placeholder}
+            aria-label={placeholder}
+            className={`w-full border border-gray-200 rounded-xl px-3 py-1.5 text-xs font-semibold focus:outline-none focus:ring-2 ${accentRing}`}
           />
         </div>
 
-        <div className="flex items-center gap-1 bg-gray-50 border border-gray-200 rounded-xl px-2 py-1.5 flex-1 sm:flex-none sm:w-24" title="Variant stock">
-          <span className="text-[10px] text-gray-400 font-medium">Qty:</span>
-          <input
-            type="number"
-            min="0"
-            value={option.stock}
-            onChange={e => onStockChange(e.target.value)}
-            placeholder="0"
-            className="w-full text-xs font-semibold text-gray-800 bg-transparent border-0 p-0 focus:ring-0 focus:outline-none"
-          />
-        </div>
+        <div className="col-span-3 sm:col-span-1 flex items-center gap-2 sm:contents">
+          <div className="flex items-center gap-1 bg-gray-50 border border-gray-200 rounded-xl px-2 py-1.5 flex-1 sm:flex-none sm:w-28" title="Extra price">
+            <span className="text-[11px] font-bold text-orange-500">+৳</span>
+            <input
+              type="number"
+              aria-label={`Price delta for ${option.value || placeholder}`}
+              value={option.price_delta}
+              onChange={e => onPriceChange(e.target.value)}
+              placeholder="0"
+              className="w-full text-xs font-semibold text-gray-800 bg-transparent border-0 p-0 focus:ring-0 focus:outline-none"
+            />
+          </div>
 
-        <button
-          type="button"
-          onClick={onDelete}
-          className="h-8 w-8 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
-          title="Remove option"
-        >
-          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-          </svg>
-        </button>
+          <div className="flex items-center gap-1 bg-gray-50 border border-gray-200 rounded-xl px-2 py-1.5 flex-1 sm:flex-none sm:w-24" title="Variant stock">
+            <span className="text-[10px] text-gray-400 font-medium">Qty:</span>
+            <input
+              type="number"
+              min="0"
+              aria-label={`Stock quantity for ${option.value || placeholder}`}
+              value={option.stock}
+              onChange={e => onStockChange(e.target.value)}
+              placeholder="0"
+              className="w-full text-xs font-semibold text-gray-800 bg-transparent border-0 p-0 focus:ring-0 focus:outline-none"
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={onDelete}
+            aria-label={`Remove ${option.value || 'option'}`}
+            className="h-8 w-8 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+            title="Remove option"
+          >
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
       </div>
+      {error && (
+        <p role="alert" className="text-[11px] font-medium text-red-600 px-1">
+          {Array.isArray(error) ? error[0] : error}
+        </p>
+      )}
     </div>
   );
 }
@@ -251,11 +265,16 @@ export default function ProductForm({
   canViewSupplierProducts = false,
   canDelete = false,
   canConfigureSku = false,
+  canConfigureVariants = false,
+  variantPresets = null,
   skuConfig = { enabled: false, components: [], separator: '-', case: 'upper' },
   isDuplicate = false,
   pricing = { linked: false, mode: 'manual' },
   returnTo = '/admin/products',
 }) {
+  const colorPresets = Array.isArray(variantPresets?.colors) ? variantPresets.colors : COLOR_PRESETS;
+  const sizePresets = Array.isArray(variantPresets?.sizes) ? variantPresets.sizes : SIZE_PRESETS;
+  const customTemplates = Array.isArray(variantPresets?.custom_templates) ? variantPresets.custom_templates : [];
   const isEdit = !!product.id;
   const [galleryImages, setGalleryImages] = useState(product.images || []);
   const brokenImagesCount = galleryImages.filter(img => img.is_broken).length;
@@ -398,6 +417,9 @@ export default function ProductForm({
   });
 
   const appendVariantPayload = async (formData, prefix, row, defaultName, includeColor = false) => {
+    if (row.id) {
+      formData.append(`${prefix}[id]`, row.id);
+    }
     formData.append(`${prefix}[value]`, row.value || '');
     if (includeColor) {
       formData.append(`${prefix}[color_code]`, row.color_code || '');
@@ -481,7 +503,10 @@ export default function ProductForm({
         },
         onError: validationErrors => {
           setError(validationErrors);
-          const specific = validationErrors?.images || validationErrors?.['images.0'] || validationErrors?.variant_image || '';
+          const variantErr = Object.entries(validationErrors || {}).find(([field]) =>
+            /^(color_variants|size_variants|weight_variants|custom_variant_groups)/.test(field)
+          )?.[1];
+          const specific = validationErrors?.images || validationErrors?.['images.0'] || validationErrors?.variant_image || variantErr || '';
           if (specific) {
             setUploadNotice(specific);
             setServerError(specific);
@@ -639,14 +664,73 @@ export default function ProductForm({
     });
   };
 
+  const pickVariantImage = (file, applyFn) => {
+    if (!file) return;
+    if ((file.size || 0) > 10 * 1024 * 1024) {
+      setUploadNotice('Variant image exceeds the 10 MB upload limit. Use an image under 10 MB.');
+      return;
+    }
+    setUploadNotice('');
+    applyFn(file);
+  };
+
   // Variant Handlers
   const addColor = (presetName = '', presetHex = '#000000') => {
     if (presetName && colors.some(c => c.value.toLowerCase() === presetName.toLowerCase())) return;
     setColors(prev => [...prev, { value: presetName, color_code: presetHex, price_delta: 0, stock: 0, image_path: '', image_file: null, image_preview: '' }]);
   };
+  const addAllPresetColors = () => {
+    setColors(prev => {
+      const existing = new Set(prev.map(c => String(c.value || '').trim().toLowerCase()));
+      const additions = colorPresets
+        .filter(p => p?.name && !existing.has(String(p.name).trim().toLowerCase()))
+        .map(p => ({ value: p.name, color_code: p.hex || '#000000', price_delta: 0, stock: 0, image_path: '', image_file: null, image_preview: '' }));
+      return [...prev, ...additions];
+    });
+  };
   const addSize = (val = '') => {
     if (val && sizes.some(s => s.value.toLowerCase() === val.toLowerCase())) return;
     setSizes(prev => [...prev, { value: val, price_delta: 0, stock: 0, image_path: '', image_file: null, image_preview: '' }]);
+  };
+  const addAllPresetSizes = () => {
+    setSizes(prev => {
+      const existing = new Set(prev.map(s => String(s.value || '').trim().toLowerCase()));
+      const additions = sizePresets
+        .filter(sz => sz && !existing.has(String(sz).trim().toLowerCase()))
+        .map(sz => ({ value: sz, price_delta: 0, stock: 0, image_path: '', image_file: null, image_preview: '' }));
+      return [...prev, ...additions];
+    });
+  };
+  const addCustomTemplateGroup = template => {
+    const groupName = String(template?.name || '').trim();
+    if (!groupName) return;
+    setCustomGroups(prev => {
+      if (prev.some(g => String(g.name || '').trim().toLowerCase() === groupName.toLowerCase())) return prev;
+      const options = (template.options || []).length
+        ? template.options.map(opt => ({ value: opt, price_delta: 0, stock: 0, image_path: '', image_file: null, image_preview: '' }))
+        : [{ value: '', price_delta: 0, stock: 0, image_path: '', image_file: null, image_preview: '' }];
+      return [...prev, { name: groupName, options }];
+    });
+  };
+  const switchToSimpleProduct = () => {
+    if (colors.length === 0 && sizes.length === 0 && customGroups.length === 0) {
+      setProductType('simple');
+      return;
+    }
+    const clearAndSwitch = () => {
+      setColors([]);
+      setSizes([]);
+      setCustomGroups([]);
+      setProductType('simple');
+    };
+    if (typeof window !== 'undefined' && typeof window.showConfirm === 'function') {
+      window.showConfirm(
+        'Switching to Simple Product will clear Color, Size, and Custom Variant options when saved. Continue?',
+        clearAndSwitch
+      );
+    } else {
+      clearAndSwitch();
+    }
   };
   const updateList = (setter, index, patch) => setter(prev => prev.map((item, i) => (i === index ? { ...item, ...patch } : item)));
   const addCustomGroup = () => {
@@ -1015,18 +1099,26 @@ export default function ProductForm({
               </FormSection>
 
               {/* 2. Product Type & Pricing / Variant Management */}
-              <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 sm:p-5 space-y-5">
+              <div id="variants" className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 sm:p-5 space-y-5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-gray-100">
                   <div>
                     <h3 className="font-bold text-gray-900 text-base">Product Type & Pricing (প্রোডাক্ট ধরণ ও মূল্য)</h3>
                     <p className="text-xs text-gray-500 mt-0.5">
                       একক প্রোডাক্ট হলে <strong>Simple</strong>, আর সাইজ/কালার ভ্যারিয়েন্ট থাকলে <strong>Variable</strong> সিলেক্ট করুন।
+                      {canConfigureVariants && (
+                        <>
+                          {' '}
+                          <a href="/admin/variant-configuration" className="font-semibold text-orange-600 hover:underline">
+                            Configure Global Color &amp; Size Presets →
+                          </a>
+                        </>
+                      )}
                     </p>
                   </div>
                   <div className="flex items-center bg-gray-100 p-1 rounded-xl w-full sm:w-auto shrink-0">
                     <button
                       type="button"
-                      onClick={() => setProductType('simple')}
+                      onClick={switchToSimpleProduct}
                       className={`flex-1 sm:flex-none justify-center px-3 sm:px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
                         productType === 'simple' ? 'bg-white text-gray-900 shadow-sm border border-gray-200' : 'text-gray-500 hover:text-gray-900'
                       }`}
@@ -1140,48 +1232,87 @@ export default function ProductForm({
                             <span className="w-2.5 h-2.5 rounded-full bg-rose-500"></span>
                             Color Variants (কালার অপশন)
                           </h4>
-                          <p className="text-[11px] text-gray-500">কালার পিকার দিয়ে কালার সিলেক্ট করুন এবং প্রতিটি কালারের আলাদা ছবি, দাম ও স্টক যুক্ত করুন।</p>
+                          <p className="text-[11px] text-gray-500">
+                            কালার পিকার দিয়ে কালার সিলেক্ট করুন এবং প্রতিটি কালারের আলাদা ছবি, দাম ও স্টক যুক্ত করুন।
+                            {canConfigureVariants && (
+                              <>
+                                {' '}
+                                <a href="/admin/variant-configuration" className="font-semibold text-orange-600 hover:underline">
+                                  Manage Color Presets →
+                                </a>
+                              </>
+                            )}
+                          </p>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => addColor()}
-                          className="px-3 py-1.5 bg-white border border-gray-200 hover:border-orange-400 text-gray-700 text-xs font-semibold rounded-xl transition-all cursor-pointer shadow-sm self-start sm:self-auto"
-                        >
-                          + Add Color
-                        </button>
+                        <div className="flex items-center gap-2 self-start sm:self-auto">
+                          {colorPresets.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={addAllPresetColors}
+                              className="px-2.5 py-1.5 bg-white border border-gray-200 hover:border-orange-300 text-gray-600 text-xs font-semibold rounded-xl transition-all cursor-pointer"
+                            >
+                              + Add All ({colorPresets.length})
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => addColor()}
+                            className="px-3 py-1.5 bg-white border border-gray-200 hover:border-orange-400 text-gray-700 text-xs font-semibold rounded-xl transition-all cursor-pointer shadow-sm"
+                          >
+                            + Add Color
+                          </button>
+                        </div>
                       </div>
 
-                      <div className="flex items-center gap-1.5 flex-wrap pt-1">
+                      <div className="flex items-center gap-1.5 flex-wrap pt-1 max-h-28 overflow-y-auto pr-1">
                         <span className="text-[10.5px] text-gray-400 font-medium">Quick Add:</span>
-                        {COLOR_PRESETS.map(p => (
-                          <button
-                            key={p.name}
-                            type="button"
-                            onClick={() => addColor(p.name, p.hex)}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 bg-white border border-gray-200 hover:border-orange-400 rounded-lg text-[10.5px] font-semibold text-gray-700 transition-colors shadow-2xs cursor-pointer"
-                          >
-                            <span className="w-2.5 h-2.5 rounded-full border border-gray-300 shrink-0" style={{ backgroundColor: p.hex }}></span>
-                            {p.name}
-                          </button>
-                        ))}
+                        {colorPresets.map(p => {
+                          const alreadyAdded = colors.some(c => String(c.value || '').trim().toLowerCase() === String(p.name || '').trim().toLowerCase());
+                          return (
+                            <button
+                              key={p.name}
+                              type="button"
+                              disabled={alreadyAdded}
+                              onClick={() => addColor(p.name, p.hex)}
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 border rounded-lg text-[10.5px] font-semibold transition-colors shadow-2xs ${
+                                alreadyAdded
+                                  ? 'bg-emerald-50 border-emerald-200 text-emerald-700 cursor-default'
+                                  : 'bg-white border-gray-200 hover:border-orange-400 text-gray-700 cursor-pointer'
+                              }`}
+                            >
+                              <span className="w-2.5 h-2.5 rounded-full border border-gray-300 shrink-0" style={{ backgroundColor: p.hex }}></span>
+                              <span>{alreadyAdded ? `✓ ${p.name}` : p.name}</span>
+                            </button>
+                          );
+                        })}
                       </div>
 
                       <div className="space-y-2 pt-2">
-                        {colors.map((c, i) => (
-                          <VariantOptionRow
-                            key={i}
-                            option={c}
-                            placeholder="Color name (e.g. Royal Blue)"
-                            showColor
-                            onColorChange={val => updateList(setColors, i, { color_code: val })}
-                            onValueChange={val => updateList(setColors, i, { value: val })}
-                            onPriceChange={val => updateList(setColors, i, { price_delta: val })}
-                            onStockChange={val => updateList(setColors, i, { stock: val })}
-                            onImageChange={file => file && updateList(setColors, i, { image_file: file, image_preview: objectPreview(file) })}
-                            onRemoveImage={() => updateList(setColors, i, { image_path: '', image_file: null, image_preview: '' })}
-                            onDelete={() => setColors(prev => prev.filter((_, idx) => idx !== i))}
-                          />
-                        ))}
+                        {colors.map((c, i) => {
+                          const rowErr =
+                            errors?.[`color_variants.${i}.value`] ||
+                            errors?.[`color_variants.${i}.color_code`] ||
+                            errors?.[`color_variants.${i}.stock`] ||
+                            errors?.[`color_variants.${i}.price_delta`] ||
+                            errors?.[`color_variants.${i}.image_path`] ||
+                            '';
+                          return (
+                            <VariantOptionRow
+                              key={i}
+                              option={c}
+                              error={rowErr}
+                              placeholder="Color name (e.g. Royal Blue)"
+                              showColor
+                              onColorChange={val => updateList(setColors, i, { color_code: val })}
+                              onValueChange={val => updateList(setColors, i, { value: val })}
+                              onPriceChange={val => updateList(setColors, i, { price_delta: val })}
+                              onStockChange={val => updateList(setColors, i, { stock: val })}
+                              onImageChange={file => pickVariantImage(file, f => updateList(setColors, i, { image_file: f, image_preview: objectPreview(f) }))}
+                              onRemoveImage={() => updateList(setColors, i, { image_path: '', image_file: null, image_preview: '' })}
+                              onDelete={() => setColors(prev => prev.filter((_, idx) => idx !== i))}
+                            />
+                          );
+                        })}
                       </div>
                     </div>
 
@@ -1193,45 +1324,83 @@ export default function ProductForm({
                             <span className="w-2.5 h-2.5 rounded-full bg-blue-500"></span>
                             Size Variants (সাইজ অপশন)
                           </h4>
-                          <p className="text-[11px] text-gray-500">প্রোডাক্টের সাইজ (যেমন M, L, XL, 32, 42) যুক্ত করুন।</p>
+                          <p className="text-[11px] text-gray-500">
+                            প্রোডাক্টের সাইজ (যেমন M, L, XL, 32, 42) যুক্ত করুন।
+                            {canConfigureVariants && (
+                              <>
+                                {' '}
+                                <a href="/admin/variant-configuration" className="font-semibold text-orange-600 hover:underline">
+                                  Manage Size Presets →
+                                </a>
+                              </>
+                            )}
+                          </p>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => addSize()}
-                          className="px-3 py-1.5 bg-white border border-gray-200 hover:border-orange-400 text-gray-700 text-xs font-semibold rounded-xl transition-all cursor-pointer shadow-sm self-start sm:self-auto"
-                        >
-                          + Add Size
-                        </button>
+                        <div className="flex items-center gap-2 self-start sm:self-auto">
+                          {sizePresets.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={addAllPresetSizes}
+                              className="px-2.5 py-1.5 bg-white border border-gray-200 hover:border-blue-300 text-gray-600 text-xs font-semibold rounded-xl transition-all cursor-pointer"
+                            >
+                              + Add All ({sizePresets.length})
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => addSize()}
+                            className="px-3 py-1.5 bg-white border border-gray-200 hover:border-orange-400 text-gray-700 text-xs font-semibold rounded-xl transition-all cursor-pointer shadow-sm"
+                          >
+                            + Add Size
+                          </button>
+                        </div>
                       </div>
 
-                      <div className="flex items-center gap-1.5 flex-wrap pt-1">
+                      <div className="flex items-center gap-1.5 flex-wrap pt-1 max-h-28 overflow-y-auto pr-1">
                         <span className="text-[10.5px] text-gray-400 font-medium">Quick Add:</span>
-                        {SIZE_PRESETS.map(sz => (
-                          <button
-                            key={sz}
-                            type="button"
-                            onClick={() => addSize(sz)}
-                            className="px-2 py-0.5 bg-white border border-gray-200 hover:border-orange-400 rounded-lg text-[10.5px] font-semibold text-gray-700 transition-colors shadow-2xs cursor-pointer"
-                          >
-                            {sz}
-                          </button>
-                        ))}
+                        {sizePresets.map(sz => {
+                          const alreadyAdded = sizes.some(s => String(s.value || '').trim().toLowerCase() === String(sz || '').trim().toLowerCase());
+                          return (
+                            <button
+                              key={sz}
+                              type="button"
+                              disabled={alreadyAdded}
+                              onClick={() => addSize(sz)}
+                              className={`px-2 py-0.5 border rounded-lg text-[10.5px] font-semibold transition-colors shadow-2xs ${
+                                alreadyAdded
+                                  ? 'bg-emerald-50 border-emerald-200 text-emerald-700 cursor-default'
+                                  : 'bg-white border-gray-200 hover:border-orange-400 text-gray-700 cursor-pointer'
+                              }`}
+                            >
+                              {alreadyAdded ? `✓ ${sz}` : sz}
+                            </button>
+                          );
+                        })}
                       </div>
 
                       <div className="space-y-2 pt-2">
-                        {sizes.map((s, i) => (
-                          <VariantOptionRow
-                            key={i}
-                            option={s}
-                            placeholder="Size (e.g. M, XL, 42)"
-                            onValueChange={val => updateList(setSizes, i, { value: val })}
-                            onPriceChange={val => updateList(setSizes, i, { price_delta: val })}
-                            onStockChange={val => updateList(setSizes, i, { stock: val })}
-                            onImageChange={file => file && updateList(setSizes, i, { image_file: file, image_preview: objectPreview(file) })}
-                            onRemoveImage={() => updateList(setSizes, i, { image_path: '', image_file: null, image_preview: '' })}
-                            onDelete={() => setSizes(prev => prev.filter((_, idx) => idx !== i))}
-                          />
-                        ))}
+                        {sizes.map((s, i) => {
+                          const rowErr =
+                            errors?.[`size_variants.${i}.value`] ||
+                            errors?.[`size_variants.${i}.stock`] ||
+                            errors?.[`size_variants.${i}.price_delta`] ||
+                            errors?.[`size_variants.${i}.image_path`] ||
+                            '';
+                          return (
+                            <VariantOptionRow
+                              key={i}
+                              option={s}
+                              error={rowErr}
+                              placeholder="Size (e.g. M, XL, 42)"
+                              onValueChange={val => updateList(setSizes, i, { value: val })}
+                              onPriceChange={val => updateList(setSizes, i, { price_delta: val })}
+                              onStockChange={val => updateList(setSizes, i, { stock: val })}
+                              onImageChange={file => pickVariantImage(file, f => updateList(setSizes, i, { image_file: f, image_preview: objectPreview(f) }))}
+                              onRemoveImage={() => updateList(setSizes, i, { image_path: '', image_file: null, image_preview: '' })}
+                              onDelete={() => setSizes(prev => prev.filter((_, idx) => idx !== i))}
+                            />
+                          );
+                        })}
                       </div>
                     </div>
 
@@ -1276,28 +1445,60 @@ export default function ProductForm({
                           </div>
 
                           <div className="space-y-2">
-                            {group.options.map((opt, optIdx) => (
-                              <VariantOptionRow
-                                key={optIdx}
-                                option={opt}
-                                placeholder="Option Value (e.g. 128GB, Pack of 3)"
-                                accentRing="focus:ring-purple-300"
-                                accentBorder="border-purple-200"
-                                onValueChange={val => updateCustomOption(gIdx, optIdx, { value: val })}
-                                onPriceChange={val => updateCustomOption(gIdx, optIdx, { price_delta: val })}
-                                onStockChange={val => updateCustomOption(gIdx, optIdx, { stock: val })}
-                                onImageChange={file => file && updateCustomOption(gIdx, optIdx, { image_file: file, image_preview: objectPreview(file) })}
-                                onRemoveImage={() => updateCustomOption(gIdx, optIdx, { image_path: '', image_file: null, image_preview: '' })}
-                                onDelete={() =>
-                                  setCustomGroups(prev =>
-                                    prev.map((g, gi) => (gi === gIdx ? { ...g, options: g.options.filter((_, oi) => oi !== optIdx) } : g))
-                                  )
-                                }
-                              />
-                            ))}
+                            {group.options.map((opt, optIdx) => {
+                              const rowErr =
+                                errors?.[`custom_variant_groups.${gIdx}.options.${optIdx}.value`] ||
+                                errors?.[`custom_variant_groups.${gIdx}.options.${optIdx}.stock`] ||
+                                errors?.[`custom_variant_groups.${gIdx}.options.${optIdx}.price_delta`] ||
+                                '';
+                              return (
+                                <VariantOptionRow
+                                  key={optIdx}
+                                  option={opt}
+                                  error={rowErr}
+                                  placeholder="Option Value (e.g. 128GB, Pack of 3)"
+                                  accentRing="focus:ring-purple-300"
+                                  accentBorder="border-purple-200"
+                                  onValueChange={val => updateCustomOption(gIdx, optIdx, { value: val })}
+                                  onPriceChange={val => updateCustomOption(gIdx, optIdx, { price_delta: val })}
+                                  onStockChange={val => updateCustomOption(gIdx, optIdx, { stock: val })}
+                                  onImageChange={file => pickVariantImage(file, f => updateCustomOption(gIdx, optIdx, { image_file: f, image_preview: objectPreview(f) }))}
+                                  onRemoveImage={() => updateCustomOption(gIdx, optIdx, { image_path: '', image_file: null, image_preview: '' })}
+                                  onDelete={() =>
+                                    setCustomGroups(prev =>
+                                      prev.map((g, gi) => (gi === gIdx ? { ...g, options: g.options.filter((_, oi) => oi !== optIdx) } : g))
+                                    )
+                                  }
+                                />
+                              );
+                            })}
                           </div>
                         </div>
                       ))}
+
+                      {customTemplates.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-purple-100 bg-purple-50/30 p-3">
+                          <span className="text-[11px] font-semibold text-purple-800 mr-1">Insert template:</span>
+                          {customTemplates.map(tpl => {
+                            const exists = customGroups.some(g => String(g.name || '').trim().toLowerCase() === String(tpl.name || '').trim().toLowerCase());
+                            return (
+                              <button
+                                key={tpl.name}
+                                type="button"
+                                disabled={exists}
+                                onClick={() => addCustomTemplateGroup(tpl)}
+                                className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                                  exists
+                                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700 cursor-default'
+                                    : 'border-purple-200 bg-white text-purple-800 hover:border-purple-400 cursor-pointer'
+                                }`}
+                              >
+                                {exists ? `✓ ${tpl.name}` : `+ ${tpl.name}`}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
 
                       <button
                         type="button"

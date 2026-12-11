@@ -23,6 +23,7 @@ use App\Services\ProductPricingService;
 use App\Services\SitemapService;
 use App\Services\SkuConfigurationService;
 use App\Services\StorefrontPageCache;
+use App\Services\VariantConfigurationService;
 use App\Support\PublicUploader;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -79,6 +80,7 @@ class ProductController extends Controller
             'canViewInventory' => $request->user()->hasPermission('inventory.view'),
             'canViewSeo' => $request->user()->hasPermission('seo_completion.view'),
             'canViewMedia' => $request->user()->hasPermission('media.view'),
+            'canConfigureVariants' => $request->user()->hasPermission('variant_configuration.view'),
         ]);
     }
 
@@ -190,6 +192,8 @@ class ProductController extends Controller
             'canViewSupplierProducts' => config('dropshipping.enabled', false) && $request->user()->hasPermission('supplier_products.view'),
             'canDelete' => false,
             'canConfigureSku' => $request->user()->hasPermission('sku_configuration.view'),
+            'canConfigureVariants' => $request->user()->hasPermission('variant_configuration.view'),
+            'variantPresets' => app(VariantConfigurationService::class)->presets(),
             'skuConfig' => $this->skuConfigSummary(),
             'isDuplicate' => $isDuplicate,
             'returnTo' => ProductCatalogService::returnUrl($request->input('return_to')),
@@ -265,8 +269,11 @@ class ProductController extends Controller
             'canViewSuppliers' => $request->user()->hasPermission('suppliers.view'),
             'canViewImportedProducts' => config('dropshipping.enabled', false) && $request->user()->hasPermission('imported_products.view'),
             'canViewSupplierProducts' => config('dropshipping.enabled', false) && $request->user()->hasPermission('supplier_products.view'),
+            'canViewVariationMapping' => config('dropshipping.enabled', false) && $request->user()->hasPermission('variation_mapping.view'),
             'canDelete' => $request->user()->hasPermission('products.delete'),
             'canConfigureSku' => $request->user()->hasPermission('sku_configuration.view'),
+            'canConfigureVariants' => $request->user()->hasPermission('variant_configuration.view'),
+            'variantPresets' => app(VariantConfigurationService::class)->presets(),
             'skuConfig' => $this->skuConfigSummary(),
             'isDuplicate' => false,
             'pricing' => app(ProductPricingService::class)->context($product),
@@ -737,7 +744,7 @@ class ProductController extends Controller
 
         $variants = $product->variants->map($mapOption)->values();
         $customGroups = $product->variants
-            ->whereNotIn('type', ['Size', 'Color', 'Weight'])
+            ->whereNotIn('type', ['Size', 'Color'])
             ->groupBy('type')
             ->map(fn ($items, $type) => [
                 'name' => $type,
@@ -1070,18 +1077,17 @@ class ProductController extends Controller
 
     private function syncVariants(Product $product, Request $request): void
     {
-        $previousImagePaths = $product->variants()
-            ->whereNotNull('image_path')
-            ->where('image_path', '!=', '')
+        $existing = $product->variants()->orderBy('id')->get();
+        $existingById = $existing->keyBy('id');
+        $previousImagePaths = $existing
             ->pluck('image_path')
+            ->filter(fn ($path) => is_string($path) && trim($path) !== '')
             ->unique()
             ->values()
             ->all();
 
-        // Always replace from the structured variant editor (empty = clear all options).
-        $product->variants()->delete();
-
         if ($request->input('product_type') === 'simple') {
+            $product->variants()->delete();
             if ($previousImagePaths !== []) {
                 DB::afterCommit(static fn () => app(MediaLifecycleService::class)->releaseMany($previousImagePaths));
             }
@@ -1090,10 +1096,14 @@ class ProductController extends Controller
         }
 
         $pos = 0;
+        $retainedIds = [];
 
         foreach (['Color' => 'color_variants', 'Size' => 'size_variants', 'Weight' => 'weight_variants'] as $type => $field) {
             foreach (collect($request->input($field, [])) as $i => $row) {
-                $this->storeVariantRow($product, $type, (array) $row, strtolower($type).'_'.$i, $pos, $type === 'Color');
+                $variant = $this->storeVariantRow($product, $type, (array) $row, strtolower($type).'_'.$i, $pos, $type === 'Color', $existing, $existingById, $retainedIds);
+                if ($variant) {
+                    $retainedIds[] = (int) $variant->id;
+                }
             }
         }
 
@@ -1104,8 +1114,17 @@ class ProductController extends Controller
             }
 
             foreach (collect($group['options'] ?? []) as $optIndex => $opt) {
-                $this->storeVariantRow($product, $groupName, (array) $opt, "custom_{$gIndex}_{$optIndex}", $pos);
+                $variant = $this->storeVariantRow($product, $groupName, (array) $opt, "custom_{$gIndex}_{$optIndex}", $pos, false, $existing, $existingById, $retainedIds);
+                if ($variant) {
+                    $retainedIds[] = (int) $variant->id;
+                }
             }
+        }
+
+        if ($retainedIds === []) {
+            $product->variants()->delete();
+        } else {
+            $product->variants()->whereNotIn('id', $retainedIds)->delete();
         }
 
         $currentImagePaths = $product->variants()
@@ -1121,11 +1140,25 @@ class ProductController extends Controller
         }
     }
 
-    private function storeVariantRow(Product $product, string $type, array $row, string $fallbackPrefix, int &$position, bool $includeColor = false): void
-    {
+    /**
+     * @param  \Illuminate\Support\Collection<int, ProductVariant>  $existing
+     * @param  \Illuminate\Support\Collection<int, ProductVariant>  $existingById
+     * @param  list<int>  $retainedIds
+     */
+    private function storeVariantRow(
+        Product $product,
+        string $type,
+        array $row,
+        string $fallbackPrefix,
+        int &$position,
+        bool $includeColor,
+        $existing,
+        $existingById,
+        array $retainedIds
+    ): ?ProductVariant {
         $val = trim((string) ($row['value'] ?? ''));
         if ($val === '') {
-            return;
+            return null;
         }
 
         $imagePath = ! empty($row['image_path']) ? trim((string) $row['image_path']) : null;
@@ -1137,8 +1170,7 @@ class ProductController extends Controller
             }
         }
 
-        ProductVariant::create([
-            'product_id' => $product->id,
+        $attributes = [
             'type' => $type,
             'value' => $val,
             'color_code' => $includeColor && ! empty($row['color_code']) ? trim((string) $row['color_code']) : null,
@@ -1146,6 +1178,34 @@ class ProductController extends Controller
             'stock' => max(0, (int) ($row['stock'] ?? 0)),
             'image_path' => $imagePath,
             'position' => $position++,
+        ];
+
+        $matched = null;
+        $requestedId = (int) ($row['id'] ?? 0);
+        if ($requestedId > 0 && ! in_array($requestedId, $retainedIds, true)) {
+            $candidate = $existingById->get($requestedId);
+            if ($candidate && mb_strtolower((string) $candidate->type) === mb_strtolower($type)) {
+                $matched = $candidate;
+            }
+        }
+
+        if (! $matched) {
+            $matched = $existing->first(function (ProductVariant $candidate) use ($type, $val, $retainedIds): bool {
+                return ! in_array((int) $candidate->id, $retainedIds, true)
+                    && mb_strtolower(trim((string) $candidate->type)) === mb_strtolower($type)
+                    && mb_strtolower(trim((string) $candidate->value)) === mb_strtolower($val);
+            });
+        }
+
+        if ($matched) {
+            $matched->update($attributes);
+
+            return $matched;
+        }
+
+        return ProductVariant::create([
+            'product_id' => $product->id,
+            ...$attributes,
         ]);
     }
 

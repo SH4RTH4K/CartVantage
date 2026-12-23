@@ -149,6 +149,12 @@ class DatabaseBackupService
         $id = $existingId ?: $this->startRecord($filename, $createdBy);
         $tarPath = $this->backupPath(substr($filename, 0, -3));
         $archivePath = $tarPath.'.gz';
+        $staging = (object) ['path' => $tarPath, 'clean' => true];
+        register_shutdown_function(static function () use ($staging): void {
+            if ($staging->clean && is_file($staging->path)) {
+                @unlink($staging->path);
+            }
+        });
 
         try {
             $this->ensureBackupDirectory();
@@ -157,6 +163,7 @@ class DatabaseBackupService
             $archive->compress(\Phar::GZ);
             unset($archive);
             @unlink($tarPath);
+            $staging->clean = false;
 
             $size = filesize($archivePath);
             if ($size === false) {
@@ -189,6 +196,12 @@ class DatabaseBackupService
         $tarPath = $this->backupPath(substr($filename, 0, -3));
         $archivePath = $tarPath.'.gz';
         $databasePath = $this->backupPath($database->filename);
+        $staging = (object) ['path' => $tarPath, 'clean' => true];
+        register_shutdown_function(static function () use ($staging): void {
+            if ($staging->clean && is_file($staging->path)) {
+                @unlink($staging->path);
+            }
+        });
 
         try {
             $archive = new PharData($tarPath);
@@ -198,6 +211,7 @@ class DatabaseBackupService
             unset($archive);
 
             @unlink($tarPath);
+            $staging->clean = false;
             @unlink($databasePath);
 
             $size = filesize($archivePath);
@@ -594,6 +608,109 @@ class DatabaseBackupService
         return $disk->path('backups/'.$filename);
     }
 
+    /**
+     * Scan `storage/app/private/backups` for archive or interrupted staging `.tar`
+     * files that have no corresponding active or completed `system_backups` row.
+     *
+     * @return list<array{filename:string, size_bytes:int, is_incomplete_tar:bool, modified_at:string, age_hours:int}>
+     */
+    public function unregisteredFiles(): array
+    {
+        $directory = dirname($this->backupPath('placeholder'));
+        if (! is_dir($directory)) {
+            return [];
+        }
+
+        $tracked = DB::table('system_backups')
+            ->whereIn('status', ['queued', 'creating', 'completed'])
+            ->pluck('filename')
+            ->flip()
+            ->all();
+
+        $files = [];
+        foreach (new \FilesystemIterator($directory, \FilesystemIterator::SKIP_DOTS) as $item) {
+            if (! $item->isFile() || $item->isLink()) {
+                continue;
+            }
+            $name = $item->getFilename();
+            if (in_array($name, ['.gitignore', '.htaccess', '.gitkeep'], true) || isset($tracked[$name])) {
+                continue;
+            }
+            if (preg_match('/^[A-Za-z0-9._-]+\.(tar|tar\.gz|sql\.gz|zip)$/i', $name) !== 1) {
+                continue;
+            }
+
+            $mtime = (int) $item->getMTime();
+            $files[] = [
+                'filename' => $name,
+                'size_bytes' => max(0, (int) $item->getSize()),
+                'is_incomplete_tar' => str_ends_with(strtolower($name), '.tar'),
+                'modified_at' => date('Y-m-d H:i:s', $mtime),
+                'age_hours' => max(0, (int) floor((time() - $mtime) / 3600)),
+            ];
+        }
+
+        usort($files, static fn (array $a, array $b): int => $b['size_bytes'] <=> $a['size_bytes']);
+
+        return $files;
+    }
+
+    public function deleteUnregisteredFile(string $filename): int
+    {
+        if (basename($filename) !== $filename || preg_match('/^[A-Za-z0-9._-]+\.(tar|tar\.gz|sql\.gz|zip)$/i', $filename) !== 1) {
+            throw new RuntimeException('Invalid backup filename.');
+        }
+
+        $isTrackedActive = DB::table('system_backups')
+            ->where('filename', $filename)
+            ->whereIn('status', ['queued', 'creating', 'completed'])
+            ->exists();
+
+        if ($isTrackedActive) {
+            throw new RuntimeException('Cannot remove an active tracked backup via unregistered cleanup.');
+        }
+
+        $directory = realpath(dirname($this->backupPath('placeholder')));
+        if ($directory === false) {
+            return 0;
+        }
+
+        $path = $directory.DIRECTORY_SEPARATOR.$filename;
+        if (! is_file($path) || is_link($path)) {
+            return 0;
+        }
+
+        $size = max(0, (int) (@filesize($path) ?: 0));
+        if (@unlink($path)) {
+            \Illuminate\Support\Facades\Cache::forget('system-health.project-storage');
+
+            return $size;
+        }
+
+        return 0;
+    }
+
+    /** @return array{deleted:int, freed_bytes:int} */
+    public function purgeUnregisteredFiles(): array
+    {
+        $deleted = 0;
+        $freedBytes = 0;
+
+        foreach ($this->unregisteredFiles() as $file) {
+            // Skip fresh staging .tar files under 2 hours old in case a background worker is running.
+            if ($file['is_incomplete_tar'] && $file['age_hours'] < 2) {
+                continue;
+            }
+            $freed = $this->deleteUnregisteredFile($file['filename']);
+            if ($freed > 0) {
+                $deleted++;
+                $freedBytes += $freed;
+            }
+        }
+
+        return ['deleted' => $deleted, 'freed_bytes' => $freedBytes];
+    }
+
     private function prune(): void
     {
         $days = max(1, (int) config('system-health.retention_days', 14));
@@ -602,6 +719,19 @@ class DatabaseBackupService
         foreach ($old as $backup) {
             Storage::disk($backup->disk)->delete('backups/'.$backup->filename);
             DB::table('system_backups')->where('id', $backup->id)->delete();
+        }
+
+        // Remove interrupted `.tar` staging files >24h old and expired unregistered files.
+        $cutoffSeconds = $days * 86400;
+        foreach ($this->unregisteredFiles() as $file) {
+            $ageSeconds = $file['age_hours'] * 3600;
+            if (($file['is_incomplete_tar'] && $file['age_hours'] >= 24) || $ageSeconds >= $cutoffSeconds) {
+                try {
+                    $this->deleteUnregisteredFile($file['filename']);
+                } catch (\Throwable) {
+                    // Skip files locked by host process.
+                }
+            }
         }
     }
 }

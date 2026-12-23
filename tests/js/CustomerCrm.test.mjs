@@ -643,3 +643,59 @@ test('ReviewsIndex enforces granular RBAC gating for read-only, execute-only, an
     assert.ok(!bulkOptions.includes('approve') && !bulkOptions.includes('reject') && bulkOptions.includes('delete'));
   } finally { await deleteOnly.close(); }
 });
+
+test('ReviewsIndex hides empty select-all, skips details on short bodies, supports product quick filters, and sets form id/name', async () => {
+  const emptyApp = await mount('ReviewsIndex', {
+    filters: { status: 'pending', q: '', rating: '', purchase: '', date_filter: '', product_id: '', sort: 'newest', per_page: 20 },
+    counts: { pending: 0, approved: 0, rejected: 0, all: 0 },
+    reviews: { data: [], links: [], total: 0 },
+    canExecute: true,
+    canDelete: true,
+  });
+  try {
+    assert.equal(emptyApp.renderer.root.findAllByProps({ type: 'checkbox' }).length, 0, 'Empty state must not show select-all checkbox');
+    assert.equal(emptyApp.renderer.root.findAllByType('h1').length, 0, 'Inner page header uses h2 rather than duplicate h1');
+    const searchInput = emptyApp.renderer.root.findByProps({ 'aria-label': 'Search reviews' });
+    assert.equal(searchInput.props.id, 'reviews-filter-q');
+    assert.equal(searchInput.props.name, 'q');
+    const ratingSelect = emptyApp.renderer.root.findByProps({ 'aria-label': 'Review rating' });
+    assert.equal(ratingSelect.props.id, 'reviews-filter-rating');
+    assert.equal(ratingSelect.props.name, 'rating');
+    assert.ok(ratingSelect.findAllByType('option').some(o => o.children.join('') === '1 star'));
+
+    const approvedTab = emptyApp.renderer.root.findByProps({ 'aria-label': 'Review segments' }).findAllByType('button').find(b => b.children.join('').includes('Approved'));
+    await emptyApp.click(approvedTab);
+    assert.deepEqual(emptyApp.calls[0].data, { status: 'approved' });
+  } finally { await emptyApp.close(); }
+
+  const shortApp = await mount('ReviewsIndex', {
+    filters: { status: 'pending' },
+    counts: { pending: 1, approved: 0, rejected: 0, all: 1 },
+    canExecute: true,
+    canDelete: true,
+    canViewProducts: true,
+    reviews: {
+      data: [{
+        id: 33,
+        rating: 5,
+        status: 'pending',
+        author_name: 'Short Reviewer',
+        body: 'Fast delivery and crisp fabric.',
+        is_verified_purchase: true,
+        created_at_formatted: '24 Dec 2026',
+        product: { id: 77, name: 'Test Polo', sku: 'POL-77', url_key: 'test-polo-pol-77' },
+      }],
+      links: [],
+      total: 1,
+    },
+  });
+  try {
+    assert.equal(shortApp.renderer.root.findAllByType('details').length, 0, 'Short reviews should not render duplicate details toggle');
+    const storeLink = shortApp.renderer.root.findAllByType('a').find(a => (a.props.href || '').includes('/product/test-polo-pol-77'));
+    assert.ok(storeLink);
+    const filterProductBtn = shortApp.renderer.root.findAllByType('button').find(b => b.children.join('').includes('Filter this product'));
+    assert.ok(filterProductBtn);
+    await shortApp.click(filterProductBtn);
+    assert.deepEqual(shortApp.calls[0].data, { status: 'pending', product_id: '77' });
+  } finally { await shortApp.close(); }
+});

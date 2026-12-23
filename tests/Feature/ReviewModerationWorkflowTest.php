@@ -226,4 +226,84 @@ class ReviewModerationWorkflowTest extends TestCase
                 ->where('canViewProducts', false)
                 ->where('canViewCustomers', true));
     }
+
+    public function test_public_product_page_strips_reviewer_pii_and_exposes_verified_flag(): void
+    {
+        $category = Category::firstOrCreate(['slug' => 'reviews'], ['name' => 'Reviews']);
+        $publishedProduct = Product::create([
+            'category_id' => $category->id,
+            'name' => 'Privacy Checked Tee',
+            'slug' => 'privacy-checked-tee',
+            'sku' => 'PRIV-100',
+            'regular_price' => 450,
+            'is_published' => true,
+        ]);
+        $reviewer = User::factory()->create([
+            'name' => 'Protected Shopper',
+            'email' => 'secret-buyer@example.test',
+            'phone' => '01799887766',
+            'address' => 'House 99 Secret Lane',
+        ]);
+        $review = $this->review($publishedProduct, [
+            'user_id' => $reviewer->id,
+            'author_name' => 'Protected Shopper',
+            'author_email' => 'secret-author@example.test',
+            'rating' => 5,
+            'title' => 'Clean stitch',
+            'body' => 'Great cotton fit.',
+            'status' => ProductReview::STATUS_PENDING,
+            'is_verified_purchase' => true,
+        ]);
+        $review->approve();
+
+        auth()->logout();
+        $response = $this->get(route('product.show', $publishedProduct))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('reviews.data', 1)
+                ->where('reviews.data.0.author_name', 'Protected Shopper')
+                ->where('reviews.data.0.is_verified_purchase', true)
+                ->where('reviews.data.0.rating', 5)
+                ->missing('reviews.data.0.author_email')
+                ->missing('reviews.data.0.user')
+                ->missing('reviews.data.0.user_id'));
+
+        $html = $response->getContent();
+        $this->assertStringNotContainsString('secret-buyer@example.test', $html);
+        $this->assertStringNotContainsString('secret-author@example.test', $html);
+        $this->assertStringNotContainsString('01799887766', $html);
+        $this->assertStringNotContainsString('House 99 Secret Lane', $html);
+    }
+
+    public function test_admin_review_url_key_and_product_edit_review_capability(): void
+    {
+        $category = Category::firstOrCreate(['slug' => 'reviews'], ['name' => 'Reviews']);
+        $published = Product::create(['category_id' => $category->id, 'name' => 'Live Item', 'slug' => 'live-item', 'sku' => 'PUB-1', 'regular_price' => 300, 'is_published' => true]);
+        $draft = Product::create(['category_id' => $category->id, 'name' => 'Draft Item', 'slug' => 'draft-item', 'sku' => 'DRF-1', 'regular_price' => 300, 'is_published' => false]);
+
+        $this->review($published);
+        $this->review($draft);
+
+        $this->get('/admin/reviews?status=pending&q=PUB-1')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('reviews.data.0.product.url_key', $published->url_key));
+
+        $this->get('/admin/reviews?status=pending&q=DRF-1')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('reviews.data.0.product.url_key', null));
+
+        $editorWithReviews = User::factory()->create(['role' => 'support', 'permissions' => ['products.edit', 'reviews.view']]);
+        $this->actingAs($editorWithReviews)
+            ->get('/admin/products/'.$published->id.'/edit')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->where('canViewReviews', true));
+
+        $editorWithoutReviews = User::factory()->create(['role' => 'support', 'permissions' => ['products.edit']]);
+        $this->actingAs($editorWithoutReviews)
+            ->get('/admin/products/'.$published->id.'/edit')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->where('canViewReviews', false));
+    }
 }

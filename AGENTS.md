@@ -33,7 +33,7 @@ php artisan route:list        # Inspect registered routes
 ## 3. Repository Architecture & Boundaries
 
 - `routes/web.php`: Storefront, customer auth/account, SEO feeds/sitemaps, admin panel (`/admin/*`), legacy `/system-health` aliases, and CSRF-exempt `/webhooks/courier-status`.
-- `routes/console.php` & `bootstrap/app.php`: Scheduled jobs (backups at `02:00`, sitemap rebuild `03:00`, DB cache prune `03:15`, optimized image cleanup `04:00`/`04:30`, and dropshipping catalog/price-stock sync crons when `DROPSHIPPING_ENABLED=true`).
+- `routes/console.php` & `bootstrap/app.php`: Scheduled jobs (backups at `02:00`, sitemap rebuild `03:00`, DB cache prune `03:15`, file cache prune `03:20`, optimized image prewarm `03:45` / cleanup `04:00` / trash purge `04:30`, and dropshipping catalog/price-stock sync crons when `DROPSHIPPING_ENABLED=true`).
 - `app/Support/AdminPermissions.php`: **Single source of truth** for RBAC modules, actions (`view`, `add`, `edit`, `delete`, `execute`), and controller-method-to-permission mappings.
 - `app/Http/Middleware/`:
   - `EnsureAdmin` + `EnsurePermission`: Fail-closed authorization on all `/admin/*` routes. **Every new admin controller method MUST be mapped in `AdminPermissions::OPERATIONS` or `AdminPermissions::RESOURCES`**, or the permission coverage tests (`AdminFunctionPermissionsTest`) will fail.
@@ -48,7 +48,7 @@ php artisan route:list        # Inspect registered routes
   - **Fraud & Couriers:** `FakeOrderGuardService` (8-step fraud check across Checkout, QuickOrder, and LandingPage), `BdCourierService`, `CourierManagerService` (`SteadfastService`, `PathaoService`, `RedxService`).
   - **Dropshipping (`app/Services/Dropshipping/`):** `SupplierRegistry`, `ConfigurableRestClient`, `MohasagorClient`, `SupplierCatalogMirrorService`, `ProductImportService`, `PriceStockSyncService`, `PricingEngine`, `CategoryMapper`, `SupplierVariantAutoMapper`, `SupplierImageUrlValidator` (SSRF protection), `SyncRunService`.
   - **SEO & Tracking:** `StorefrontSeoService`, `SeoCompletionService`, `SeoNameTranslationService`, `SitemapService`, `MetaConversionsApiService`, `StorefrontImageService`.
-  - **Ops:** `DatabaseBackupService`, `DatabaseCacheService`, `ApplicationUpdateService`, `OptimizedImageCleanupService`.
+  - **Ops:** `DatabaseBackupService`, `DatabaseCacheService`, `FileCacheService`, `StorageDiagnosticsService`, `SupplierImageCleanupService`, `ApplicationUpdateService`, `OptimizedImageCleanupService`.
 - `resources/js/`:
   - `Layouts/StorefrontLayout.jsx` (supports `template-1` and `template-2`) & `Layouts/AdminLayout.jsx`.
   - `Pages/Storefront/*` & `Pages/Admin/*`.

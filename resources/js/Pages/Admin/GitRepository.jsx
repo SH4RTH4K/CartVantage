@@ -99,6 +99,8 @@ export default function GitRepository({
 
   const privateRepository = form.data.repository_type === 'private';
   const currentStatus = status?.status || (settings.enabled ? 'Not checked' : 'Disabled');
+  const recoveryBranches = gitStorage?.recovery_branches || [];
+  const canPullLatest = canExecute && settings.enabled && currentStatus === 'Update Available';
   const flashStatus = props.flash?.status;
   const flashError = props.flash?.error;
   const filteredHistory = historyQuery.trim()
@@ -115,7 +117,10 @@ export default function GitRepository({
             <div className="max-w-2xl">
               <p className="text-xs font-bold uppercase tracking-[0.24em] text-orange-300">System / Deployment</p>
               <h1 className="mt-2 text-3xl font-black tracking-tight sm:text-4xl">Git Repository</h1>
-              <p className="mt-3 text-sm leading-6 text-slate-300">Connect this cPanel installation to GitHub, review incoming commits, and deploy only after the server state is safe.</p>
+              <p className="mt-3 text-sm leading-6 text-slate-300">Connect this cPanel installation to GitHub, review incoming commits, and deploy source updates cleanly without creating disk-consuming backups.</p>
+              <span className="mt-3 inline-flex items-center rounded-full border border-emerald-400/30 bg-emerald-500/20 px-3 py-1 text-xs font-semibold text-emerald-100">
+                Source-only deploy (no pre-deploy backup created)
+              </span>
             </div>
             <div className="flex flex-wrap gap-3">
               {gitStorage?.exists && (
@@ -222,22 +227,44 @@ export default function GitRepository({
 
         <section className="rounded-3xl border border-slate-100 bg-white p-5 shadow-sm sm:p-6">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
-            <div><p className="text-xs font-bold uppercase tracking-widest text-orange-500">Safe workflow</p><h2 className="mt-1 text-xl font-bold text-slate-900">Review before deployment</h2><p className="mt-1 text-sm text-slate-500">Fetch first, inspect the commit list, then deploy only a fast-forward update.</p></div>
-            {status?.local && <div className="text-left sm:text-right text-xs text-slate-500"><p>Local <code className="font-semibold text-slate-800">{shortCommit(status.local)}</code></p><p>Remote <code className="font-semibold text-slate-800">{shortCommit(status.remote)}</code></p></div>}
+            <div><p className="text-xs font-bold uppercase tracking-widest text-orange-500">Safe workflow</p><h2 className="mt-1 text-xl font-bold text-slate-900">Review before deployment</h2><p className="mt-1 text-sm text-slate-500">Fetch first, inspect the commit list, then fast-forward source files and prune stale caches (no backup archive is created).</p></div>
+            <div className="flex flex-wrap items-center gap-3">
+              {status?.local && <div className="text-left sm:text-right text-xs text-slate-500"><p>Local <code className="font-semibold text-slate-800">{shortCommit(status.local)}</code></p><p>Remote <code className="font-semibold text-slate-800">{shortCommit(status.remote)}</code></p></div>}
+              {canExecute && gitStorage?.exists && (
+                <div className="flex flex-wrap gap-2">
+                  <ActionButton
+                    tone="light"
+                    disabled={busy || Boolean(gitStorage?.low_space_warning)}
+                    onClick={() => confirmAndRun('post', '/admin/system/git-repository/optimize', {}, 'Compact Git object packs (`git gc --prune=now`) cleanly using verified free disk headroom?')}
+                  >
+                    Optimize .git pack
+                  </ActionButton>
+                  {recoveryBranches.length > 0 && (
+                    <ActionButton
+                      tone="danger"
+                      disabled={busy}
+                      onClick={() => confirmAndRun('post', '/admin/system/git-repository/prune-recovery', {}, `Delete ${recoveryBranches.length} deployment-recovery branch(es) from .git?`)}
+                    >
+                      Prune recovery branches ({recoveryBranches.length})
+                    </ActionButton>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="mt-5 grid gap-3 md:grid-cols-3">
             {[
               ['01', 'Check for updates', 'Fetch GitHub and review commits without changing application files.', canExecute ? 'Check GitHub' : null, 'post', '/admin/system/git-repository/check', 'blue'],
               ['02', 'Review server state', status?.status === 'Local Changes Detected' ? 'Tracked changes are blocking deployment.' : 'Only tracked changes block the safe deployment path; uploads and runtime files are kept.', null, null, null, null],
-              ['03', 'Deploy reviewed update', 'Fast-forward the branch, run selected checks, and record the deployment.', canExecute && status?.status === 'Update Available' ? 'Deploy update' : null, 'post', '/admin/system/git-repository/deploy', 'orange'],
+              ['03', 'Deploy reviewed update', 'Fast-forward source code, run migrations/cache prune, and log deployment (no backup created).', canExecute && status?.status === 'Update Available' ? 'Deploy update' : null, 'post', '/admin/system/git-repository/deploy', 'orange'],
             ].map(([number, title, description, label, method, path, tone]) => (
               <div key={number} className={`rounded-2xl border p-4 ${number === '02' && status?.status === 'Local Changes Detected' ? 'border-amber-200 bg-amber-50' : 'border-slate-100 bg-slate-50/70'}`}>
                 <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-slate-900 text-xs font-bold text-white">{number}</span>
                 <h3 className="mt-3 font-bold text-slate-900">{title}</h3>
                 <p className="mt-1 min-h-10 text-sm leading-5 text-slate-500">{description}</p>
                 {label && <ActionButton tone={tone} disabled={busy || !settings.enabled} onClick={() => confirmAndRun(method, path)}>{label}</ActionButton>}
-                {!label && number === '02' && canExecute && status?.status === 'Local Changes Detected' && <ActionButton tone="danger" disabled={busy} onClick={() => confirmAndRun('post', '/admin/system/git-repository/discard-and-deploy', { confirmation: 'DISCARD LOCAL CHANGES' }, 'This discards tracked server changes and deploys the GitHub update. Untracked uploads are kept. Continue?')}>Discard tracked & deploy</ActionButton>}
+                {!label && number === '02' && canExecute && status?.status === 'Local Changes Detected' && <ActionButton tone="danger" disabled={busy} onClick={() => confirmAndRun('post', '/admin/system/git-repository/discard-and-deploy', { confirmation: 'DISCARD LOCAL CHANGES' }, 'This discards tracked server changes and deploys the GitHub update without creating a backup archive. Untracked uploads are kept. Continue?')}>Discard tracked &amp; deploy</ActionButton>}
               </div>
             ))}
           </div>
@@ -300,7 +327,7 @@ export default function GitRepository({
                 placeholder="Search commit or message..."
                 className="rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-orange-300"
               />
-              {canExecute && settings.enabled && <ActionButton tone="light" disabled={busy} onClick={() => confirmAndRun('post', '/admin/system/git-repository/pull', {}, 'Pull the latest fast-forward update now?')}>Pull latest</ActionButton>}
+              {canExecute && settings.enabled && <ActionButton tone="light" disabled={!canPullLatest || busy} onClick={() => confirmAndRun('post', '/admin/system/git-repository/pull', {}, 'Pull the latest fast-forward update now (source-only, no backup)?')}>Pull latest</ActionButton>}
             </div>
           </div>
 
@@ -323,15 +350,15 @@ export default function GitRepository({
                     <span>Migration: {item.migration_status || '—'} · Health: {item.health_status || '—'}</span>
                   </div>
                   {canExecute && item.status === 'success' && !item.rollback_of && (
-                    <ActionButton tone="light" disabled={busy} onClick={() => confirmAndRun('post', `/admin/system/git-repository/rollback/${item.id}`, {}, 'Rollback source to the previous recorded commit? Database migrations will not be reversed.')}>Rollback</ActionButton>
+                    <ActionButton tone="light" disabled={busy} onClick={() => confirmAndRun('post', `/admin/system/git-repository/rollback/${item.id}`, {}, 'Roll back source to the previous recorded commit and clear caches (no database backup or migration rollback)?')}>Rollback</ActionButton>
                   )}
                 </div>
               </div>
             ))}
           </div>
 
-          <div className="mt-4 hidden lg:block overflow-x-auto"><table className="w-full text-left text-sm"><thead className="border-b border-slate-100 text-[10px] uppercase tracking-widest text-slate-400"><tr><th className="px-3 py-3 whitespace-nowrap">Date</th><th className="px-3 py-3">Change</th><th className="px-3 py-3 whitespace-nowrap">Commit</th><th className="px-3 py-3 whitespace-nowrap">Checks</th><th className="px-3 py-3 whitespace-nowrap">Status</th><th className="px-3 py-3 text-right whitespace-nowrap">Action</th></tr></thead><tbody className="divide-y divide-slate-100">{filteredHistory.length === 0 ? <tr><td colSpan="6" className="px-3 py-10 text-center text-sm text-slate-400">No deployments recorded yet.</td></tr> : filteredHistory.map(item => <tr key={item.id}><td className="px-3 py-3 text-slate-500 text-xs whitespace-nowrap">{dateValue(item.completed_at || item.started_at)}</td><td className="max-w-[260px] px-3 py-3 font-medium text-slate-700 break-words">{item.commit_subject || `${item.commits_applied || 0} commit(s)`}</td><td className="px-3 py-3 whitespace-nowrap"><code className="text-xs text-slate-500">{shortCommit(item.deployed_commit || item.target_commit)}</code></td><td className="px-3 py-3 text-xs text-slate-500 whitespace-nowrap">Migration: {item.migration_status || '—'}<br />Health: {item.health_status || '—'}</td><td className="px-3 py-3 whitespace-nowrap"><StatusPill value={item.status === 'success' ? 'Completed' : item.status} /></td><td className="px-3 py-3 text-right whitespace-nowrap">{canExecute && item.status === 'success' && !item.rollback_of && <ActionButton tone="light" disabled={busy} onClick={() => confirmAndRun('post', `/admin/system/git-repository/rollback/${item.id}`, {}, 'Rollback source to the previous recorded commit? Database migrations will not be reversed.')}>Rollback</ActionButton>}</td></tr>)}</tbody></table></div>
-          <p className="mt-4 text-xs leading-5 text-slate-400">Rollback moves the server branch to the previous recorded commit without creating a GitHub-diverging commit. It does not reverse database migrations; review migrations manually after any rollback.</p>
+          <div className="mt-4 hidden lg:block overflow-x-auto"><table className="w-full text-left text-sm"><thead className="border-b border-slate-100 text-[10px] uppercase tracking-widest text-slate-400"><tr><th className="px-3 py-3 whitespace-nowrap">Date</th><th className="px-3 py-3">Change</th><th className="px-3 py-3 whitespace-nowrap">Commit</th><th className="px-3 py-3 whitespace-nowrap">Checks</th><th className="px-3 py-3 whitespace-nowrap">Status</th><th className="px-3 py-3 text-right whitespace-nowrap">Action</th></tr></thead><tbody className="divide-y divide-slate-100">{filteredHistory.length === 0 ? <tr><td colSpan="6" className="px-3 py-10 text-center text-sm text-slate-400">No deployments recorded yet.</td></tr> : filteredHistory.map(item => <tr key={item.id}><td className="px-3 py-3 text-slate-500 text-xs whitespace-nowrap">{dateValue(item.completed_at || item.started_at)}</td><td className="max-w-[260px] px-3 py-3 font-medium text-slate-700 break-words">{item.commit_subject || `${item.commits_applied || 0} commit(s)`}</td><td className="px-3 py-3 whitespace-nowrap"><code className="text-xs text-slate-500">{shortCommit(item.deployed_commit || item.target_commit)}</code></td><td className="px-3 py-3 text-xs text-slate-500 whitespace-nowrap">Migration: {item.migration_status || '—'}<br />Health: {item.health_status || '—'}</td><td className="px-3 py-3 whitespace-nowrap"><StatusPill value={item.status === 'success' ? 'Completed' : item.status} /></td><td className="px-3 py-3 text-right whitespace-nowrap">{canExecute && item.status === 'success' && !item.rollback_of && <ActionButton tone="light" disabled={busy} onClick={() => confirmAndRun('post', `/admin/system/git-repository/rollback/${item.id}`, {}, 'Roll back source to the previous recorded commit and clear caches (no database backup or migration rollback)?')}>Rollback</ActionButton>}</td></tr>)}</tbody></table></div>
+          <p className="mt-4 text-xs leading-5 text-slate-400">Rollback moves the server branch to the previous recorded commit and clears caches without creating a GitHub-diverging commit or restoring/creating database backups. Review migrations manually after any rollback.</p>
         </section>
       </div>
     </AdminLayout>

@@ -63,6 +63,7 @@ export default function SystemHealth({
   backups = [],
   unregisteredBackups = [],
   backupRetentionDays = 14,
+  backupScheduleEnabled = true,
   capabilities = {},
 }) {
   const [busy, setBusy] = useState(false);
@@ -328,7 +329,7 @@ export default function SystemHealth({
             </div>
             {fileCache.available && (
               <div className={`mt-4 rounded-xl p-3 text-xs ${Number(fileCache.expired_files || 0) > 0 ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-700'}`}>
-                {fileCache.message} Expired files are pruned daily at 03:20 (`storefront:prune-file-cache`).
+                {fileCache.message} Expired files are pruned daily at 03:20 (<code>storefront:prune-file-cache</code>).
               </div>
             )}
           </div>
@@ -603,11 +604,34 @@ export default function SystemHealth({
             ) : (
               <p className="mt-2 text-xs font-semibold text-slate-400">Read-only access: cache clear &amp; maintenance actions disabled.</p>
             )}
-            <div className="mt-5 rounded-xl bg-slate-50 p-4 text-sm text-slate-600">
-              <p><strong>Automatic backup:</strong> daily at 02:00</p>
+            <div className="mt-5 rounded-xl bg-slate-50 p-4 text-sm text-slate-600 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p>
+                  <strong>Automatic daily backup (02:00):</strong>{' '}
+                  <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${backupScheduleEnabled ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-700'}`}>
+                    {backupScheduleEnabled ? 'Enabled' : 'Paused'}
+                  </span>
+                </p>
+                {canExecute && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => confirmPost(
+                      backupScheduleEnabled
+                        ? 'Pause automatic daily 02:00 database backups to conserve disk quota?'
+                        : 'Enable automatic daily 02:00 database backups?',
+                      '/admin/system-health/backup-schedule',
+                      { enabled: !backupScheduleEnabled }
+                    )}
+                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                  >
+                    {backupScheduleEnabled ? 'Pause daily backups' : 'Enable daily backups'}
+                  </button>
+                )}
+              </div>
               <p className="mt-1"><strong>Scheduler:</strong> run <code className="rounded bg-white px-1.5 py-0.5 text-xs">php artisan schedule:run</code> every minute.</p>
               <p className="mt-1"><strong>Backup worker:</strong> this page automatically processes queued backups while it is open. A server queue worker is still recommended for unattended backups.</p>
-              <p className="mt-3 text-xs text-slate-500">Database and full restores create a safety backup first.</p>
+              <p className="mt-3 text-xs text-slate-500">Git source deployments skip backups by default. Database and full restores create a safety backup first.</p>
             </div>
           </section>
         </div>
@@ -619,7 +643,7 @@ export default function SystemHealth({
               <div>
                 <h3 className="font-bold text-amber-950">Unregistered / interrupted backup files on disk</h3>
                 <p className="text-xs text-amber-800 mt-0.5">
-                  Found {unregisteredBackups.length} archive or interrupted `.tar` staging file(s) in <code>storage/app/private/backups</code> not tracked in Backup History.
+                  Found {unregisteredBackups.length} archive or interrupted <code>.tar</code> staging file(s) in <code>storage/app/private/backups</code> not tracked in Backup History.
                 </p>
               </div>
               {canDeleteBackup && (

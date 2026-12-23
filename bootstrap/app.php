@@ -25,7 +25,10 @@ return Application::configure(basePath: dirname(__DIR__))
         },
     )
     ->withSchedule(function (Schedule $schedule): void {
-        $schedule->command('store:backup')->dailyAt('02:00')->withoutOverlapping();
+        $schedule->command('store:backup')
+            ->dailyAt('02:00')
+            ->withoutOverlapping()
+            ->when(fn (): bool => app(\App\Services\DatabaseBackupService::class)->scheduledBackupEnabled());
     })
     ->withMiddleware(function (Middleware $middleware): void {
         // This cookie is written by storefront JavaScript so the consent choice is

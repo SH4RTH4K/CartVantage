@@ -22,6 +22,22 @@ class DatabaseBackupService
         'asset/front-end/img',
     ];
 
+    /** Determine whether automatic daily 02:00 backups are enabled via UI setting or env config. */
+    public function scheduledBackupEnabled(): bool
+    {
+        try {
+            $rawSetting = function_exists('setting') ? setting('system_auto_backup_enabled', null) : null;
+        } catch (\Throwable) {
+            $rawSetting = null;
+        }
+
+        if ($rawSetting !== null && trim((string) $rawSetting) !== '') {
+            return (string) $rawSetting === '1';
+        }
+
+        return (bool) config('system-health.backup_schedule_enabled', true);
+    }
+
     public function queue(string $type, ?string $createdBy = 'scheduler'): int
     {
         $filename = match ($type) {

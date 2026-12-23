@@ -539,6 +539,7 @@ Route::prefix('admin')->name('admin.')->group(function () {
             Route::post('system-health/logs/truncate', [SystemHealthController::class, 'truncateLogs'])->name('system-health.logs.truncate');
             Route::post('system-health/artifacts/clean', [SystemHealthController::class, 'cleanResponsiveArtifacts'])->name('system-health.artifacts.clean');
             Route::post('system-health/quota-settings', [SystemHealthController::class, 'saveQuotaSettings'])->name('system-health.quota-settings');
+            Route::post('system-health/backup-schedule', [SystemHealthController::class, 'toggleBackupSchedule'])->name('system-health.backup-schedule');
             Route::post('system-health/migrations/run', [SystemHealthController::class, 'runMigrations'])->name('system-health.migrations.run');
 
             Route::get('system/git-repository', [ApplicationUpdateController::class, 'index'])->name('git-repository.index');
@@ -549,6 +550,8 @@ Route::prefix('admin')->name('admin.')->group(function () {
             Route::post('system/git-repository/deploy', [ApplicationUpdateController::class, 'deploy'])->name('git-repository.deploy');
             Route::post('system/git-repository/discard-and-deploy', [ApplicationUpdateController::class, 'discardAndDeploy'])->name('git-repository.discard-and-deploy');
             Route::post('system/git-repository/reset-to-remote', [ApplicationUpdateController::class, 'resetToRemote'])->name('git-repository.reset-to-remote');
+            Route::post('system/git-repository/optimize', [ApplicationUpdateController::class, 'optimizeRepository'])->name('git-repository.optimize');
+            Route::post('system/git-repository/prune-recovery', [ApplicationUpdateController::class, 'pruneRecoveryBranches'])->name('git-repository.prune-recovery');
             Route::post('system/git-repository/rollback/{deployment}', [ApplicationUpdateController::class, 'rollback'])->name('git-repository.rollback');
         });
     });

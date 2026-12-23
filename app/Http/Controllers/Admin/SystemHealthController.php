@@ -48,6 +48,7 @@ class SystemHealthController extends Controller
                 'db_quota_mb' => $dbQuotaBytes !== null ? (int) round($dbQuotaBytes / 1048576) : '',
             ],
             'backupRetentionDays' => max(1, (int) config('system-health.retention_days', 14)),
+            'backupScheduleEnabled' => $backups->scheduledBackupEnabled(),
             'capabilities' => [
                 'can_execute' => (bool) $user?->hasPermission('system_health.execute'),
                 'can_add_backup' => (bool) $user?->hasPermission('backups.add'),
@@ -227,14 +228,33 @@ class SystemHealthController extends Controller
             Artisan::call('optimize:clear', ['--no-ansi' => true]);
             Artisan::call('view:cache', ['--no-ansi' => true]);
             app(StorefrontPageCache::class)->invalidate();
+            $filePruned = app(FileCacheService::class)->pruneExpired();
             Cache::forget('system-health.project-storage');
 
-            return back()->with('status', 'Application and storefront caches cleared and compiled views rebuilt.');
+            $suffix = ($filePruned['deleted'] ?? 0) > 0
+                ? ' Removed '.number_format($filePruned['deleted']).' expired file-cache entry(s) ('.$filePruned['freed_formatted'].').'
+                : '';
+
+            return back()->with('status', 'Application and storefront caches cleared and compiled views rebuilt.'.$suffix);
         } catch (\Throwable $exception) {
             report($exception);
 
             return back()->with('error', 'Cache refresh failed: '.$exception->getMessage());
         }
+    }
+
+    public function toggleBackupSchedule(Request $request, DatabaseBackupService $backups)
+    {
+        $data = $request->validate([
+            'enabled' => ['required', 'boolean'],
+        ]);
+
+        $enabled = (bool) $data['enabled'];
+        Setting::put('system_auto_backup_enabled', $enabled ? '1' : '0');
+
+        return back()->with('status', $enabled
+            ? 'Automatic daily 02:00 backups enabled.'
+            : 'Automatic daily 02:00 backups paused to conserve disk quota.');
     }
 
     public function pruneExpiredCache(DatabaseCacheService $databaseCache)

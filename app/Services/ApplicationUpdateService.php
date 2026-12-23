@@ -288,7 +288,11 @@ class ApplicationUpdateService
                 if ($settings->clear_cache) {
                     $this->artisan('optimize:clear');
                     app(StorefrontPageCache::class)->invalidate();
-                    $deployment->safe_log .= "\nApplication and storefront caches cleared.";
+                    $pruned = app(FileCacheService::class)->pruneExpired();
+                    $pruneNote = ($pruned['deleted'] ?? 0) > 0
+                        ? " Pruned {$pruned['deleted']} expired file-cache entry(s) ({$pruned['freed_formatted']})."
+                        : '';
+                    $deployment->safe_log .= "\nApplication and storefront caches cleared (source-only deploy without backup).{$pruneNote}";
                 }
 
                 if ($settings->health_check) {
@@ -341,6 +345,7 @@ class ApplicationUpdateService
             $this->gitOrFail(['reset', '--hard', $deployment->previous_commit], 'Source rollback failed. The branch could not be returned to its previous commit.');
             app(StorefrontPageCache::class)->invalidate();
             try {
+                app(FileCacheService::class)->pruneExpired();
                 $this->artisan('optimize:clear');
             } catch (\Throwable) {
                 // Keep rollback non-fatal if CLI binary is unavailable in this SAPI.
@@ -359,8 +364,88 @@ class ApplicationUpdateService
                 'rollback_of' => $deployment->id,
                 'migration_status' => 'not_run',
                 'health_status' => 'skipped',
-                'safe_log' => 'Source rollback completed. Database migrations were not reversed.',
+                'safe_log' => 'Source rollback completed (no database backup created or restored). Caches cleared; review database migrations manually.',
             ]);
+        } finally {
+            $this->unlock($handle);
+        }
+    }
+
+    /** @return list<array{name:string, commit:string}> */
+    public function recoveryBranches(): array
+    {
+        if (! is_dir(base_path('.git'))) {
+            return [];
+        }
+
+        $result = $this->git(['for-each-ref', '--format=%(refname:short)%09%(objectname:short)', 'refs/heads/deployment-recovery'], false);
+        if ($result['code'] !== 0 || $result['output'] === '') {
+            return [];
+        }
+
+        $branches = [];
+        foreach (array_filter(preg_split('/\R/', trim($result['output']))) as $line) {
+            $parts = explode("\t", $line, 2);
+            $branches[] = ['name' => $parts[0], 'commit' => $parts[1] ?? ''];
+        }
+
+        return $branches;
+    }
+
+    /**
+     * Compact Git object packs when sufficient free disk headroom is verified.
+     *
+     * @return array{before_formatted:string, after_formatted:string}
+     */
+    public function optimizeRepository(ApplicationUpdateSetting $settings): array
+    {
+        $handle = $this->lock();
+
+        try {
+            $this->validateConfiguration($settings);
+            $this->assertRepository();
+
+            $diagnostics = app(StorageDiagnosticsService::class);
+            $before = $diagnostics->gitStats();
+            $disk = $diagnostics->diskHealth();
+            $requiredHeadroom = max((int) ($before['bytes'] ?? 0), 26214400);
+
+            if (! empty($disk['quota_exceeded']) || (is_numeric($disk['free_bytes'] ?? null) && (int) $disk['free_bytes'] < $requiredHeadroom)) {
+                throw new \RuntimeException('Insufficient free disk headroom to safely repack .git objects. Free more storage first.');
+            }
+
+            $this->gitOrFail(['gc', '--prune=now'], 'Unable to optimize Git repository objects.');
+            \Illuminate\Support\Facades\Cache::forget('system-health.project-storage');
+            $after = $diagnostics->gitStats();
+
+            return [
+                'before_formatted' => $before['formatted'],
+                'after_formatted' => $after['formatted'],
+            ];
+        } finally {
+            $this->unlock($handle);
+        }
+    }
+
+    public function pruneRecoveryBranches(): int
+    {
+        $handle = $this->lock();
+
+        try {
+            $this->assertRepository();
+            $branches = $this->recoveryBranches();
+            $deleted = 0;
+
+            foreach ($branches as $branch) {
+                if (! str_starts_with($branch['name'], 'deployment-recovery/')) {
+                    continue;
+                }
+                if ($this->git(['branch', '-D', $branch['name']], false)['code'] === 0) {
+                    $deleted++;
+                }
+            }
+
+            return $deleted;
         } finally {
             $this->unlock($handle);
         }

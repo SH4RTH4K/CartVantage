@@ -77,6 +77,7 @@ class ApplicationUpdateController extends Controller
                 'low_space_warning' => (bool) ($disk['low_space_warning'] ?? false),
                 'free_formatted' => $disk['free_formatted'] ?? null,
                 'quota_percent' => $disk['quota_percent'] ?? null,
+                'recovery_branches' => $updates->recoveryBranches(),
             ],
             'capabilities' => [
                 'can_edit' => (bool) $user?->hasPermission('git_repository.edit'),
@@ -177,9 +178,34 @@ class ApplicationUpdateController extends Controller
             $result = $updates->pullLatest($settings);
             $this->rememberStatus($settings, $result);
 
-            return back()->with('status', 'The latest reviewed code was pulled successfully.');
+            return back()->with('status', 'The latest reviewed code was pulled cleanly (no backup created).');
         } catch (\Throwable $exception) {
             return back()->with('error', 'Pull failed: '.$exception->getMessage());
+        }
+    }
+
+    public function optimizeRepository(ApplicationUpdateService $updates)
+    {
+        try {
+            $settings = $updates->settings();
+            $result = $updates->optimizeRepository($settings);
+
+            return back()->with('status', 'Repository packed cleanly: '.$result['before_formatted'].' -> '.$result['after_formatted'].'.');
+        } catch (\Throwable $exception) {
+            return back()->with('error', 'Repository optimization failed: '.$exception->getMessage());
+        }
+    }
+
+    public function pruneRecoveryBranches(ApplicationUpdateService $updates)
+    {
+        try {
+            $deleted = $updates->pruneRecoveryBranches();
+
+            return back()->with('status', $deleted > 0
+                ? 'Removed '.$deleted.' stale deployment-recovery branch(es).'
+                : 'No deployment-recovery branches exist.');
+        } catch (\Throwable $exception) {
+            return back()->with('error', 'Recovery branch cleanup failed: '.$exception->getMessage());
         }
     }
 

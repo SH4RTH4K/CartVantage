@@ -1,5 +1,5 @@
 import AdminLayout from '@/Layouts/AdminLayout';
-import { Head, router, useForm, usePage } from '@inertiajs/react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 
 const buttonClass = 'inline-flex items-center justify-center rounded-xl px-3.5 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50';
@@ -42,9 +42,22 @@ function ErrorText({ children }) {
   return children ? <p className="mt-1 text-xs font-medium text-rose-600">{children}</p> : null;
 }
 
-export default function GitRepository({ settings = {}, status = null, error = null, history = [] }) {
+export default function GitRepository({
+  settings = {},
+  status = null,
+  error = null,
+  history = [],
+  gitStorage = {},
+  capabilities = {},
+}) {
   const { props } = usePage();
   const [busy, setBusy] = useState(false);
+  const [historyQuery, setHistoryQuery] = useState('');
+
+  const canEdit = capabilities?.can_edit ?? true;
+  const canExecute = capabilities?.can_execute ?? true;
+  const canViewSystemHealth = capabilities?.can_view_system_health ?? true;
+
   const form = useForm({
     enabled: Boolean(settings.enabled),
     repository_type: settings.repository_type || 'public',
@@ -58,14 +71,28 @@ export default function GitRepository({ settings = {}, status = null, error = nu
     health_check: settings.health_check !== false,
   });
 
-  const run = (method, path, data = {}, message = null) => {
-    if (message && !window.confirm(message)) return;
-    setBusy(true);
-    router[method](path, data, { preserveScroll: true, onFinish: () => setBusy(false) });
+  const confirmAndRun = (method, path, data = {}, message = null) => {
+    if (!canExecute) return;
+    const execute = () => {
+      setBusy(true);
+      router[method](path, data, { preserveScroll: true, onFinish: () => setBusy(false) });
+    };
+    if (!message) {
+      execute();
+      return;
+    }
+    if (typeof window !== 'undefined' && typeof window.showConfirm === 'function') {
+      window.showConfirm(message, execute);
+      return;
+    }
+    if (typeof window === 'undefined' || window.confirm(message)) {
+      execute();
+    }
   };
 
   const submitSettings = (event) => {
     event.preventDefault();
+    if (!canEdit) return;
     setBusy(true);
     form.post('/admin/system/git-repository', { preserveScroll: true, onFinish: () => setBusy(false) });
   };
@@ -74,6 +101,9 @@ export default function GitRepository({ settings = {}, status = null, error = nu
   const currentStatus = status?.status || (settings.enabled ? 'Not checked' : 'Disabled');
   const flashStatus = props.flash?.status;
   const flashError = props.flash?.error;
+  const filteredHistory = historyQuery.trim()
+    ? history.filter(item => `${item.commit_subject || ''} ${item.deployed_commit || ''} ${item.target_commit || ''} ${item.status || ''}`.toLowerCase().includes(historyQuery.trim().toLowerCase()))
+    : history;
 
   return (
     <AdminLayout title="Git Repository">
@@ -87,16 +117,42 @@ export default function GitRepository({ settings = {}, status = null, error = nu
               <h1 className="mt-2 text-3xl font-black tracking-tight sm:text-4xl">Git Repository</h1>
               <p className="mt-3 text-sm leading-6 text-slate-300">Connect this cPanel installation to GitHub, review incoming commits, and deploy only after the server state is safe.</p>
             </div>
-            <div className="rounded-2xl border border-white/15 bg-white/10 px-4 py-3 backdrop-blur">
-              <p className="text-[10px] font-bold uppercase tracking-widest text-slate-300">Current state</p>
-              <div className="mt-2"><StatusPill value={currentStatus} /></div>
+            <div className="flex flex-wrap gap-3">
+              {gitStorage?.exists && (
+                <div className="rounded-2xl border border-white/15 bg-white/10 px-4 py-3 backdrop-blur">
+                  <p className="text-[10px] font-bold uppercase tracking-widest text-slate-300">.git footprint</p>
+                  <p className="mt-1 text-lg font-bold">{gitStorage.formatted || '0 B'}</p>
+                  <p className="text-[11px] text-slate-300">Pack: {gitStorage.pack_formatted || '0 B'}</p>
+                </div>
+              )}
+              <div className="rounded-2xl border border-white/15 bg-white/10 px-4 py-3 backdrop-blur">
+                <p className="text-[10px] font-bold uppercase tracking-widest text-slate-300">Current state</p>
+                <div className="mt-2"><StatusPill value={currentStatus} /></div>
+              </div>
             </div>
           </div>
         </section>
 
+        {(gitStorage?.low_space_warning || gitStorage?.quota_percent >= 90) && (
+          <div role="status" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <span>
+              <strong>Low free disk headroom:</strong> {gitStorage.free_formatted || 'Quota near limit'}{gitStorage.quota_percent ? ` (${gitStorage.quota_percent}% used)` : ''}. Verify free space before pulling large bundles or pack updates.
+            </span>
+            {canViewSystemHealth && (
+              <Link href="/admin/system-health" className="shrink-0 font-semibold underline">Manage Disk & Cache →</Link>
+            )}
+          </div>
+        )}
+
         {(flashStatus || flashError || error) && (
           <div className={`rounded-2xl border p-4 text-sm ${flashError || error ? 'border-rose-200 bg-rose-50 text-rose-800' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>
             {flashError || error || flashStatus}
+          </div>
+        )}
+
+        {!canEdit && !canExecute && (
+          <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs font-semibold text-slate-600">
+            Read-only access: repository configuration and deployment triggers require Git edit/execute permissions.
           </div>
         )}
 
@@ -113,39 +169,39 @@ export default function GitRepository({ settings = {}, status = null, error = nu
           <form onSubmit={submitSettings} className="space-y-5">
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
               <label className="text-xs font-bold text-slate-600">Integration
-                <select value={form.data.enabled ? '1' : '0'} onChange={event => form.setData('enabled', event.target.value === '1')} className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal text-slate-800 outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100">
+                <select disabled={!canEdit} value={form.data.enabled ? '1' : '0'} onChange={event => form.setData('enabled', event.target.value === '1')} className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal text-slate-800 outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100 disabled:bg-slate-50">
                   <option value="0">Off</option><option value="1">On</option>
                 </select>
               </label>
               <label className="text-xs font-bold text-slate-600">Repository type
-                <select value={form.data.repository_type} onChange={event => form.setData('repository_type', event.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal text-slate-800 outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100">
+                <select disabled={!canEdit} value={form.data.repository_type} onChange={event => form.setData('repository_type', event.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal text-slate-800 outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100 disabled:bg-slate-50">
                   <option value="public">Public</option><option value="private">Private</option>
                 </select>
               </label>
               <label className="text-xs font-bold text-slate-600">Branch
-                <input value={form.data.branch} onChange={event => form.setData('branch', event.target.value)} required className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal text-slate-800 outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100" />
+                <input disabled={!canEdit} value={form.data.branch} onChange={event => form.setData('branch', event.target.value)} required className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal text-slate-800 outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100 disabled:bg-slate-50" />
                 <ErrorText>{form.errors.branch}</ErrorText>
               </label>
               <label className="text-xs font-bold text-slate-600">Remote name
-                <input value={form.data.remote_name} onChange={event => form.setData('remote_name', event.target.value)} required className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal text-slate-800 outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100" />
+                <input disabled={!canEdit} value={form.data.remote_name} onChange={event => form.setData('remote_name', event.target.value)} required className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal text-slate-800 outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100 disabled:bg-slate-50" />
               </label>
             </div>
 
             <label className="block text-xs font-bold text-slate-600">GitHub repository URL
-              <input value={form.data.repository_url} onChange={event => form.setData('repository_url', event.target.value)} required placeholder="https://github.com/company/project.git" className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal text-slate-800 outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100" />
+              <input disabled={!canEdit} value={form.data.repository_url} onChange={event => form.setData('repository_url', event.target.value)} required placeholder="https://github.com/company/project.git" className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal text-slate-800 outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100 disabled:bg-slate-50" />
               <span className="mt-1 block text-xs font-normal text-slate-400">Use the repository URL configured in the deployed checkout. This page never pushes changes to GitHub.</span>
               <ErrorText>{form.errors.repository_url}</ErrorText>
             </label>
 
             <div className="grid gap-4 md:grid-cols-2">
               <label className="text-xs font-bold text-slate-600">Authentication
-                <select value={form.data.authentication} onChange={event => form.setData('authentication', event.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal text-slate-800 outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100">
+                <select disabled={!canEdit} value={form.data.authentication} onChange={event => form.setData('authentication', event.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal text-slate-800 outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100 disabled:bg-slate-50">
                   <option value="none">None (public repository)</option><option value="ssh">SSH deploy key</option><option value="pat">Personal access token</option>
                 </select>
                 <ErrorText>{form.errors.authentication}</ErrorText>
               </label>
               <label className="text-xs font-bold text-slate-600">{privateRepository ? 'Private credential' : 'Replace credential'}
-                <input type="password" value={form.data.secret} onChange={event => form.setData('secret', event.target.value)} autoComplete="new-password" placeholder={settings.has_secret ? 'Leave blank to keep the saved credential' : 'Only required for private repositories'} className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal text-slate-800 outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100" />
+                <input disabled={!canEdit} type="password" value={form.data.secret} onChange={event => form.setData('secret', event.target.value)} autoComplete="new-password" placeholder={settings.has_secret ? 'Leave blank to keep the saved credential' : 'Only required for private repositories'} className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal text-slate-800 outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100 disabled:bg-slate-50" />
                 <span className="mt-1 block text-xs font-normal text-slate-400">Encrypted at rest and never displayed after saving.</span>
                 <ErrorText>{form.errors.secret}</ErrorText>
               </label>
@@ -153,13 +209,13 @@ export default function GitRepository({ settings = {}, status = null, error = nu
 
             <div className="flex flex-wrap gap-3 border-t border-slate-100 pt-4 text-sm text-slate-700">
               {[['run_migrations', 'Run migrations after deployment'], ['clear_cache', 'Clear and rebuild application cache'], ['health_check', 'Run a database health check']].map(([key, label]) => (
-                <label key={key} className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2"><input type="checkbox" checked={Boolean(form.data[key])} onChange={event => form.setData(key, event.target.checked)} />{label}</label>
+                <label key={key} className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2"><input disabled={!canEdit} type="checkbox" checked={Boolean(form.data[key])} onChange={event => form.setData(key, event.target.checked)} />{label}</label>
               ))}
             </div>
 
             <div className="flex flex-wrap gap-2">
-              <button type="submit" disabled={busy || form.processing} className={`${buttonClass} bg-orange-500 text-white hover:bg-orange-600`}>{form.processing ? 'Saving…' : 'Save settings'}</button>
-              {form.data.enabled && <ActionButton tone="light" disabled={busy} onClick={() => run('post', '/admin/system/git-repository/test')}>Test connection</ActionButton>}
+              {canEdit && <button type="submit" disabled={busy || form.processing} className={`${buttonClass} bg-orange-500 text-white hover:bg-orange-600`}>{form.processing ? 'Saving…' : 'Save settings'}</button>}
+              {canExecute && form.data.enabled && <ActionButton tone="light" disabled={busy} onClick={() => confirmAndRun('post', '/admin/system/git-repository/test')}>Test connection</ActionButton>}
             </div>
           </form>
         </section>
@@ -167,42 +223,114 @@ export default function GitRepository({ settings = {}, status = null, error = nu
         <section className="rounded-3xl border border-slate-100 bg-white p-5 shadow-sm sm:p-6">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
             <div><p className="text-xs font-bold uppercase tracking-widest text-orange-500">Safe workflow</p><h2 className="mt-1 text-xl font-bold text-slate-900">Review before deployment</h2><p className="mt-1 text-sm text-slate-500">Fetch first, inspect the commit list, then deploy only a fast-forward update.</p></div>
-            {status?.local && <div className="text-right text-xs text-slate-500"><p>Local <code className="font-semibold text-slate-800">{shortCommit(status.local)}</code></p><p>Remote <code className="font-semibold text-slate-800">{shortCommit(status.remote)}</code></p></div>}
+            {status?.local && <div className="text-left sm:text-right text-xs text-slate-500"><p>Local <code className="font-semibold text-slate-800">{shortCommit(status.local)}</code></p><p>Remote <code className="font-semibold text-slate-800">{shortCommit(status.remote)}</code></p></div>}
           </div>
 
           <div className="mt-5 grid gap-3 md:grid-cols-3">
             {[
-              ['01', 'Check for updates', 'Fetch GitHub and review commits without changing application files.', 'Check GitHub', 'post', '/admin/system/git-repository/check', 'blue'],
-              ['02', 'Review server state', status?.status === 'Local Changes Detected' ? 'Tracked changes are blocking deployment.' : 'Only tracked changes block the safe deployment path; uploads and runtime files are kept.', null, null],
-              ['03', 'Deploy reviewed update', 'Fast-forward the branch, run selected checks, and record the deployment.', status?.status === 'Update Available' ? 'Deploy update' : null, 'post', '/admin/system/git-repository/deploy', 'orange'],
+              ['01', 'Check for updates', 'Fetch GitHub and review commits without changing application files.', canExecute ? 'Check GitHub' : null, 'post', '/admin/system/git-repository/check', 'blue'],
+              ['02', 'Review server state', status?.status === 'Local Changes Detected' ? 'Tracked changes are blocking deployment.' : 'Only tracked changes block the safe deployment path; uploads and runtime files are kept.', null, null, null, null],
+              ['03', 'Deploy reviewed update', 'Fast-forward the branch, run selected checks, and record the deployment.', canExecute && status?.status === 'Update Available' ? 'Deploy update' : null, 'post', '/admin/system/git-repository/deploy', 'orange'],
             ].map(([number, title, description, label, method, path, tone]) => (
               <div key={number} className={`rounded-2xl border p-4 ${number === '02' && status?.status === 'Local Changes Detected' ? 'border-amber-200 bg-amber-50' : 'border-slate-100 bg-slate-50/70'}`}>
                 <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-slate-900 text-xs font-bold text-white">{number}</span>
                 <h3 className="mt-3 font-bold text-slate-900">{title}</h3>
                 <p className="mt-1 min-h-10 text-sm leading-5 text-slate-500">{description}</p>
-                {label && <ActionButton tone={tone} disabled={busy || !settings.enabled} onClick={() => run(method, path)}>{label}</ActionButton>}
-                {!label && number === '02' && status?.status === 'Local Changes Detected' && <ActionButton tone="danger" disabled={busy} onClick={() => run('post', '/admin/system/git-repository/discard-and-deploy', { confirmation: 'DISCARD LOCAL CHANGES' }, 'This discards tracked server changes and deploys the GitHub update. Untracked uploads are kept. Continue?')}>Discard tracked & deploy</ActionButton>}
+                {label && <ActionButton tone={tone} disabled={busy || !settings.enabled} onClick={() => confirmAndRun(method, path)}>{label}</ActionButton>}
+                {!label && number === '02' && canExecute && status?.status === 'Local Changes Detected' && <ActionButton tone="danger" disabled={busy} onClick={() => confirmAndRun('post', '/admin/system/git-repository/discard-and-deploy', { confirmation: 'DISCARD LOCAL CHANGES' }, 'This discards tracked server changes and deploys the GitHub update. Untracked uploads are kept. Continue?')}>Discard tracked & deploy</ActionButton>}
               </div>
             ))}
           </div>
 
-          {status?.commits?.length > 0 && <div className="mt-5 overflow-x-auto rounded-2xl border border-slate-100"><table className="w-full min-w-[680px] text-left text-sm"><thead className="bg-slate-50 text-[10px] uppercase tracking-widest text-slate-400"><tr><th className="px-4 py-3">Commit</th><th className="px-4 py-3">Subject</th><th className="px-4 py-3">Author</th><th className="px-4 py-3">Date</th></tr></thead><tbody className="divide-y divide-slate-100">{status.commits.map(commit => <tr key={commit.hash}><td className="px-4 py-3"><code className="rounded bg-slate-100 px-2 py-1 text-xs">{commit.short}</code></td><td className="px-4 py-3 font-medium text-slate-700">{commit.subject}</td><td className="px-4 py-3 text-slate-500">{commit.author}</td><td className="px-4 py-3 text-slate-500">{dateValue(commit.date)}</td></tr>)}</tbody></table></div>}
+          {status?.commits?.length > 0 && (
+            <div className="mt-5 rounded-2xl border border-slate-100 overflow-hidden">
+              <div className="lg:hidden divide-y divide-slate-100">
+                {status.commits.map(commit => (
+                  <div key={`mc-${commit.hash}`} className="p-3.5 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <code className="rounded bg-slate-100 px-2 py-0.5 text-xs">{commit.short}</code>
+                      <span className="text-[11px] text-slate-400">{dateValue(commit.date)}</span>
+                    </div>
+                    <p className="text-sm font-medium text-slate-800 break-words">{commit.subject}</p>
+                    <p className="text-xs text-slate-500">{commit.author}</p>
+                  </div>
+                ))}
+              </div>
+              <div className="hidden lg:block overflow-x-auto">
+                <table className="w-full text-left text-sm"><thead className="bg-slate-50 text-[10px] uppercase tracking-widest text-slate-400"><tr><th className="px-4 py-3">Commit</th><th className="px-4 py-3">Subject</th><th className="px-4 py-3">Author</th><th className="px-4 py-3">Date</th></tr></thead><tbody className="divide-y divide-slate-100">{status.commits.map(commit => <tr key={commit.hash}><td className="px-4 py-3 whitespace-nowrap"><code className="rounded bg-slate-100 px-2 py-1 text-xs">{commit.short}</code></td><td className="px-4 py-3 font-medium text-slate-700">{commit.subject}</td><td className="px-4 py-3 text-slate-500 whitespace-nowrap">{commit.author}</td><td className="px-4 py-3 text-slate-500 whitespace-nowrap">{dateValue(commit.date)}</td></tr>)}</tbody></table>
+              </div>
+            </div>
+          )}
 
-          {status?.local_commits?.length > 0 && <div className="mt-5 overflow-x-auto rounded-2xl border border-rose-200">
+          {status?.local_commits?.length > 0 && <div className="mt-5 overflow-hidden rounded-2xl border border-rose-200">
             <div className="flex flex-col justify-between gap-3 bg-rose-50 p-4 sm:flex-row sm:items-center">
               <div><h3 className="font-bold text-rose-900">Server-only commits</h3><p className="mt-1 text-xs text-rose-800">These commits are not on GitHub. Recovery saves them on a local backup branch before synchronizing this branch.</p></div>
-              {status.status === 'Diverged Branch' && <ActionButton tone="danger" disabled={busy || !settings.enabled} onClick={() => run('post', '/admin/system/git-repository/reset-to-remote', { confirmation: 'RESET TO GITHUB' }, 'This moves the server branch to GitHub and keeps the current server-only history on a local recovery branch. Continue?')}>Recover branch history</ActionButton>}
-              {status.status === 'Local Changes Detected' && <ActionButton tone="danger" disabled={busy || !settings.enabled} onClick={() => run('post', '/admin/system/git-repository/reset-to-remote', { confirmation: 'RESET TO GITHUB AND DISCARD LOCAL CHANGES' }, 'This discards tracked server edits and moves the server branch to GitHub. Server-only commits are saved on a local recovery branch; untracked files are kept. Continue?')}>Discard edits & recover</ActionButton>}
+              {canExecute && status.status === 'Diverged Branch' && <ActionButton tone="danger" disabled={busy || !settings.enabled} onClick={() => confirmAndRun('post', '/admin/system/git-repository/reset-to-remote', { confirmation: 'RESET TO GITHUB' }, 'This moves the server branch to GitHub and keeps the current server-only history on a local recovery branch. Continue?')}>Recover branch history</ActionButton>}
+              {canExecute && status.status === 'Local Changes Detected' && <ActionButton tone="danger" disabled={busy || !settings.enabled} onClick={() => confirmAndRun('post', '/admin/system/git-repository/reset-to-remote', { confirmation: 'RESET TO GITHUB AND DISCARD LOCAL CHANGES' }, 'This discards tracked server edits and moves the server branch to GitHub. Server-only commits are saved on a local recovery branch; untracked files are kept. Continue?')}>Discard edits & recover</ActionButton>}
             </div>
-            <table className="w-full min-w-[680px] text-left text-sm"><thead className="bg-white text-[10px] uppercase tracking-widest text-slate-400"><tr><th className="px-4 py-3">Commit</th><th className="px-4 py-3">Subject</th><th className="px-4 py-3">Author</th><th className="px-4 py-3">Date</th></tr></thead><tbody className="divide-y divide-slate-100">{status.local_commits.map(commit => <tr key={commit.hash}><td className="px-4 py-3"><code className="rounded bg-slate-100 px-2 py-1 text-xs">{commit.short}</code></td><td className="px-4 py-3 font-medium text-slate-700">{commit.subject}</td><td className="px-4 py-3 text-slate-500">{commit.author}</td><td className="px-4 py-3 text-slate-500">{dateValue(commit.date)}</td></tr>)}</tbody></table>
+            <div className="lg:hidden divide-y divide-slate-100 bg-white">
+              {status.local_commits.map(commit => (
+                <div key={`ml-${commit.hash}`} className="p-3.5 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <code className="rounded bg-slate-100 px-2 py-0.5 text-xs">{commit.short}</code>
+                    <span className="text-[11px] text-slate-400">{dateValue(commit.date)}</span>
+                  </div>
+                  <p className="text-sm font-medium text-slate-800 break-words">{commit.subject}</p>
+                  <p className="text-xs text-slate-500">{commit.author}</p>
+                </div>
+              ))}
+            </div>
+            <div className="hidden lg:block overflow-x-auto bg-white">
+              <table className="w-full text-left text-sm"><thead className="text-[10px] uppercase tracking-widest text-slate-400"><tr><th className="px-4 py-3">Commit</th><th className="px-4 py-3">Subject</th><th className="px-4 py-3">Author</th><th className="px-4 py-3">Date</th></tr></thead><tbody className="divide-y divide-slate-100">{status.local_commits.map(commit => <tr key={commit.hash}><td className="px-4 py-3 whitespace-nowrap"><code className="rounded bg-slate-100 px-2 py-1 text-xs">{commit.short}</code></td><td className="px-4 py-3 font-medium text-slate-700">{commit.subject}</td><td className="px-4 py-3 text-slate-500 whitespace-nowrap">{commit.author}</td><td className="px-4 py-3 text-slate-500 whitespace-nowrap">{dateValue(commit.date)}</td></tr>)}</tbody></table>
+            </div>
           </div>}
 
-          {status?.local_changes?.length > 0 && <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4"><h3 className="font-bold text-amber-900">Tracked server changes</h3><ul className="mt-2 space-y-1 font-mono text-xs text-amber-800">{status.local_changes.map(change => <li key={change}>{change}</li>)}</ul><p className="mt-3 text-xs text-amber-800">Untracked files are preserved. The discard action resets tracked files only.</p></div>}
+          {status?.local_changes?.length > 0 && <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4"><h3 className="font-bold text-amber-900">Tracked server changes</h3><ul className="mt-2 space-y-1 font-mono text-xs text-amber-800 break-all">{status.local_changes.map(change => <li key={change}>{change}</li>)}</ul><p className="mt-3 text-xs text-amber-800">Untracked files are preserved. The discard action resets tracked files only.</p></div>}
         </section>
 
         <section className="rounded-3xl border border-slate-100 bg-white p-5 shadow-sm sm:p-6">
-          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center"><div><p className="text-xs font-bold uppercase tracking-widest text-orange-500">Audit trail</p><h2 className="mt-1 text-xl font-bold text-slate-900">Deployment history</h2></div>{settings.enabled && <ActionButton tone="light" disabled={busy} onClick={() => run('post', '/admin/system/git-repository/pull', {}, 'Pull the latest fast-forward update now?')}>Pull latest</ActionButton>}</div>
-          <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[780px] text-left text-sm"><thead className="border-b border-slate-100 text-[10px] uppercase tracking-widest text-slate-400"><tr><th className="px-3 py-3">Date</th><th className="px-3 py-3">Change</th><th className="px-3 py-3">Commit</th><th className="px-3 py-3">Checks</th><th className="px-3 py-3">Status</th><th className="px-3 py-3 text-right">Action</th></tr></thead><tbody className="divide-y divide-slate-100">{history.length === 0 ? <tr><td colSpan="6" className="px-3 py-10 text-center text-sm text-slate-400">No deployments recorded yet.</td></tr> : history.map(item => <tr key={item.id}><td className="px-3 py-3 text-slate-500">{dateValue(item.completed_at || item.started_at)}</td><td className="max-w-[260px] px-3 py-3 font-medium text-slate-700">{item.commit_subject || `${item.commits_applied || 0} commit(s)`}</td><td className="px-3 py-3"><code className="text-xs text-slate-500">{shortCommit(item.deployed_commit || item.target_commit)}</code></td><td className="px-3 py-3 text-xs text-slate-500">Migration: {item.migration_status || '—'}<br />Health: {item.health_status || '—'}</td><td className="px-3 py-3"><StatusPill value={item.status === 'success' ? 'Completed' : item.status} /></td><td className="px-3 py-3 text-right">{item.status === 'success' && !item.rollback_of && <ActionButton tone="light" disabled={busy} onClick={() => run('post', `/admin/system/git-repository/rollback/${item.id}`, {}, 'Rollback source to the previous recorded commit? Database migrations will not be reversed.')}>Rollback</ActionButton>}</td></tr>)}</tbody></table></div>
+          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+            <div><p className="text-xs font-bold uppercase tracking-widest text-orange-500">Audit trail</p><h2 className="mt-1 text-xl font-bold text-slate-900">Deployment history</h2></div>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="search"
+                aria-label="Filter deployment history"
+                value={historyQuery}
+                onChange={e => setHistoryQuery(e.target.value)}
+                placeholder="Search commit or message..."
+                className="rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-orange-300"
+              />
+              {canExecute && settings.enabled && <ActionButton tone="light" disabled={busy} onClick={() => confirmAndRun('post', '/admin/system/git-repository/pull', {}, 'Pull the latest fast-forward update now?')}>Pull latest</ActionButton>}
+            </div>
+          </div>
+
+          {/* Mobile & tablet cards (<1024px) */}
+          <div className="mt-4 lg:hidden divide-y divide-slate-100 rounded-2xl border border-slate-100">
+            {filteredHistory.length === 0 ? (
+              <p className="px-4 py-8 text-center text-sm text-slate-400">No deployments match the current filter.</p>
+            ) : filteredHistory.map(item => (
+              <div key={`mh-${item.id}`} className="p-4 space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs text-slate-400">{dateValue(item.completed_at || item.started_at)}</p>
+                    <p className="mt-1 font-medium text-sm text-slate-800 break-words">{item.commit_subject || `${item.commits_applied || 0} commit(s)`}</p>
+                  </div>
+                  <StatusPill value={item.status === 'success' ? 'Completed' : item.status} />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <code className="rounded bg-slate-100 px-2 py-0.5">{shortCommit(item.deployed_commit || item.target_commit)}</code>
+                    <span>Migration: {item.migration_status || '—'} · Health: {item.health_status || '—'}</span>
+                  </div>
+                  {canExecute && item.status === 'success' && !item.rollback_of && (
+                    <ActionButton tone="light" disabled={busy} onClick={() => confirmAndRun('post', `/admin/system/git-repository/rollback/${item.id}`, {}, 'Rollback source to the previous recorded commit? Database migrations will not be reversed.')}>Rollback</ActionButton>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-4 hidden lg:block overflow-x-auto"><table className="w-full text-left text-sm"><thead className="border-b border-slate-100 text-[10px] uppercase tracking-widest text-slate-400"><tr><th className="px-3 py-3 whitespace-nowrap">Date</th><th className="px-3 py-3">Change</th><th className="px-3 py-3 whitespace-nowrap">Commit</th><th className="px-3 py-3 whitespace-nowrap">Checks</th><th className="px-3 py-3 whitespace-nowrap">Status</th><th className="px-3 py-3 text-right whitespace-nowrap">Action</th></tr></thead><tbody className="divide-y divide-slate-100">{filteredHistory.length === 0 ? <tr><td colSpan="6" className="px-3 py-10 text-center text-sm text-slate-400">No deployments recorded yet.</td></tr> : filteredHistory.map(item => <tr key={item.id}><td className="px-3 py-3 text-slate-500 text-xs whitespace-nowrap">{dateValue(item.completed_at || item.started_at)}</td><td className="max-w-[260px] px-3 py-3 font-medium text-slate-700 break-words">{item.commit_subject || `${item.commits_applied || 0} commit(s)`}</td><td className="px-3 py-3 whitespace-nowrap"><code className="text-xs text-slate-500">{shortCommit(item.deployed_commit || item.target_commit)}</code></td><td className="px-3 py-3 text-xs text-slate-500 whitespace-nowrap">Migration: {item.migration_status || '—'}<br />Health: {item.health_status || '—'}</td><td className="px-3 py-3 whitespace-nowrap"><StatusPill value={item.status === 'success' ? 'Completed' : item.status} /></td><td className="px-3 py-3 text-right whitespace-nowrap">{canExecute && item.status === 'success' && !item.rollback_of && <ActionButton tone="light" disabled={busy} onClick={() => confirmAndRun('post', `/admin/system/git-repository/rollback/${item.id}`, {}, 'Rollback source to the previous recorded commit? Database migrations will not be reversed.')}>Rollback</ActionButton>}</td></tr>)}</tbody></table></div>
           <p className="mt-4 text-xs leading-5 text-slate-400">Rollback moves the server branch to the previous recorded commit without creating a GitHub-diverging commit. It does not reverse database migrations; review migrations manually after any rollback.</p>
         </section>
       </div>

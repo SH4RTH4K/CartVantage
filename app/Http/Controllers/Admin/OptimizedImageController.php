@@ -4,13 +4,14 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Services\OptimizedImageCleanupService;
+use App\Services\StorageDiagnosticsService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Inertia\Inertia;
 
 class OptimizedImageController extends Controller
 {
-    public function index(Request $request, OptimizedImageCleanupService $cleanup)
+    public function index(Request $request, OptimizedImageCleanupService $cleanup, StorageDiagnosticsService $diagnostics)
     {
         $perPage = (int) $request->input('per_page', 50);
         $perPage = in_array($perPage, [25, 50, 100, 250, 500], true) ? $perPage : 50;
@@ -32,11 +33,18 @@ class OptimizedImageController extends Controller
         $page = min($page, $lastPage);
         $offset = ($page - 1) * $perPage;
         $user = $request->user();
+        $disk = $diagnostics->cachedDiskHealth();
 
         return Inertia::render('Admin/OptimizedImages/Index', [
             ...$scan,
             'files' => array_values($filteredFiles->slice($offset, $perPage)->all()),
             'cache_summary' => $summary,
+            'disk_warning' => [
+                'low_space_warning' => (bool) ($disk['low_space_warning'] ?? false),
+                'free_formatted' => $disk['free_formatted'] ?? null,
+                'quota_percent' => $disk['quota_percent'] ?? null,
+                'quota_exceeded' => (bool) ($disk['quota_exceeded'] ?? false),
+            ],
             'filters' => [
                 'q' => $q,
                 'min_kb' => $minKb ?: '',
@@ -47,6 +55,7 @@ class OptimizedImageController extends Controller
                 'can_skip_trash' => (bool) ($user?->hasPermission('optimized_images.delete') && $user?->hasPermission('recovery_trash.delete')),
                 'can_execute' => (bool) $user?->hasPermission('optimized_images.execute'),
                 'can_view_trash' => (bool) $user?->hasPermission('recovery_trash.view'),
+                'can_view_system_health' => (bool) $user?->hasPermission('system_health.view'),
             ],
             'trash_retention_days' => (int) config('optimized-images.trash_retention_days', 30),
             'pagination' => [

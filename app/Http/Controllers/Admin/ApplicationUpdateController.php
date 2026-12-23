@@ -5,13 +5,14 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\ApplicationDeployment;
 use App\Services\ApplicationUpdateService;
+use App\Services\StorageDiagnosticsService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
 use Inertia\Inertia;
 
 class ApplicationUpdateController extends Controller
 {
-    public function index(ApplicationUpdateService $updates)
+    public function index(Request $request, ApplicationUpdateService $updates, StorageDiagnosticsService $diagnostics)
     {
         $settings = $updates->settings();
         $status = null;
@@ -36,6 +37,9 @@ class ApplicationUpdateController extends Controller
             $commit = $deployment->deployed_commit ?: $deployment->target_commit;
             $deployment->setAttribute('commit_subject', $subjects[$commit] ?? null);
         });
+
+        $user = $request->user();
+        $disk = $diagnostics->cachedDiskHealth();
 
         return Inertia::render('Admin/GitRepository', [
             'settings' => [
@@ -68,6 +72,17 @@ class ApplicationUpdateController extends Controller
                 'started_at' => $deployment->started_at?->toISOString(),
                 'completed_at' => $deployment->completed_at?->toISOString(),
             ])->values(),
+            'gitStorage' => [
+                ...$diagnostics->gitStats(),
+                'low_space_warning' => (bool) ($disk['low_space_warning'] ?? false),
+                'free_formatted' => $disk['free_formatted'] ?? null,
+                'quota_percent' => $disk['quota_percent'] ?? null,
+            ],
+            'capabilities' => [
+                'can_edit' => (bool) $user?->hasPermission('git_repository.edit'),
+                'can_execute' => (bool) $user?->hasPermission('git_repository.execute'),
+                'can_view_system_health' => (bool) $user?->hasPermission('system_health.view'),
+            ],
         ]);
     }
 

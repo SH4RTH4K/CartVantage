@@ -4,6 +4,8 @@ return [
     'backup_disk' => env('SYSTEM_HEALTH_BACKUP_DISK', 'local'),
     'retention_days' => (int) env('SYSTEM_HEALTH_BACKUP_RETENTION_DAYS', 14),
     'minimum_free_bytes' => (int) env('SYSTEM_HEALTH_MINIMUM_FREE_BYTES', 536870912),
+    'disk_quota_bytes' => env('APP_DISK_QUOTA_BYTES') ? (int) env('APP_DISK_QUOTA_BYTES') : null,
+    'db_quota_bytes' => env('DB_DISK_QUOTA_BYTES') ? (int) env('DB_DISK_QUOTA_BYTES') : null,
     'max_restore_bytes' => (int) env('SYSTEM_HEALTH_MAX_RESTORE_BYTES', 524288000),
     // These tables contain rebuildable runtime state, not store records. Keeping
     // them out of backups prevents a large cache from turning a small backup

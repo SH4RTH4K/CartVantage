@@ -11,8 +11,9 @@ export default function OptimizedImagesIndex({
   trash_retention_days = 30,
   pagination = {},
   cache_summary = {},
+  disk_warning = {},
   filters = {},
-  capabilities = { can_delete: true, can_skip_trash: true, can_execute: true, can_view_trash: true },
+  capabilities = { can_delete: true, can_skip_trash: true, can_execute: true, can_view_trash: true, can_view_system_health: true },
 }) {
   const [selected, setSelected] = useState([]);
   const [busy, setBusy] = useState(false);
@@ -32,6 +33,7 @@ export default function OptimizedImagesIndex({
   const canSkipTrash = Boolean(canDelete && (capabilities?.can_skip_trash ?? false));
   const canExecute = capabilities?.can_execute ?? true;
   const canViewTrash = capabilities?.can_view_trash ?? true;
+  const canViewSystemHealth = capabilities?.can_view_system_health ?? true;
 
   const toggle = filename => setSelected(current => current.includes(filename)
     ? current.filter(item => item !== filename)
@@ -119,6 +121,11 @@ export default function OptimizedImagesIndex({
                 Recovery Trash
               </Link>
             )}
+            {canViewSystemHealth && (
+              <Link href="/admin/system-health" className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+                System Health
+              </Link>
+            )}
             <label className="text-xs font-semibold text-slate-500 sr-only" htmlFor="optimized-images-limit">Show per page</label>
             <select id="optimized-images-limit" value={perPage} onChange={event => goToPage(1, Number(event.target.value))} disabled={busy} className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-700 disabled:opacity-50">
               {[25, 50, 100, 250, 500].map(limit => <option key={limit} value={limit}>{limit} per page</option>)}
@@ -126,6 +133,17 @@ export default function OptimizedImagesIndex({
             <button type="button" onClick={() => goToPage(currentPage)} disabled={busy} className="rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-700 disabled:opacity-50">Rescan</button>
           </div>
         </div>
+
+        {(disk_warning?.low_space_warning || disk_warning?.quota_exceeded) && (
+          <div role="status" className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <span>
+              <strong>Storage quota warning:</strong> Free space is tight ({disk_warning.free_formatted || 'low'}). Avoid running <em>Warm Missing Variants</em> until you purge orphaned files, backups, or cache.
+            </span>
+            {canViewSystemHealth && (
+              <Link href="/admin/system-health" className="shrink-0 font-semibold underline">Open System Health →</Link>
+            )}
+          </div>
+        )}
 
         <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
           <Stat label="Orphaned files" value={orphaned_count.toLocaleString()} />
@@ -183,8 +201,8 @@ export default function OptimizedImagesIndex({
             )}
           </div>
 
-          {/* Mobile & small tablet card view */}
-          <div className="md:hidden divide-y divide-slate-100">
+          {/* Mobile & tablet card view (<1024px) */}
+          <div className="lg:hidden divide-y divide-slate-100">
             {canDelete && orphanedFiles.length > 0 && (
               <div className="flex items-center justify-between bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-600">
                 <label className="inline-flex items-center gap-2">
@@ -249,43 +267,46 @@ export default function OptimizedImagesIndex({
             )}
           </div>
 
-          <div className="hidden md:block overflow-x-auto">
-            <table className="w-full min-w-[900px] text-left text-sm">
+          <div className="hidden lg:block overflow-x-auto">
+            <table className="w-full text-left text-sm">
               <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                 <tr>
-                  <th className="w-14 px-5 py-3">SL</th>
-                  <th className="w-10 px-5 py-3">{canDelete && <input type="checkbox" aria-label="Select all orphaned files" checked={orphanedFiles.length > 0 && selected.length === orphanedFiles.length} onChange={toggleAll} />}</th>
-                  <th className="px-5 py-3">File</th>
-                  <th className="px-5 py-3">Status</th>
-                  <th className="px-5 py-3">Size</th>
-                  <th className="px-5 py-3">Age</th>
-                  <th className="px-5 py-3">Modified</th>
-                  <th className="px-5 py-3 text-right">Action</th>
+                  <th className="w-12 px-4 py-3">SL</th>
+                  <th className="w-10 px-4 py-3">{canDelete && <input type="checkbox" aria-label="Select all orphaned files" checked={orphanedFiles.length > 0 && selected.length === orphanedFiles.length} onChange={toggleAll} />}</th>
+                  <th className="px-4 py-3">File</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3 whitespace-nowrap">Size</th>
+                  <th className="px-4 py-3 whitespace-nowrap">Age</th>
+                  <th className="px-4 py-3 whitespace-nowrap hidden xl:table-cell">Modified</th>
+                  <th className="px-4 py-3 text-right whitespace-nowrap">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {orphanedFiles.map((file, index) => (
                   <tr key={file.filename} className="hover:bg-slate-50/70">
-                    <td className="px-5 py-3 text-xs font-semibold text-slate-400">{((currentPage - 1) * perPage) + index + 1}</td>
-                    <td className="px-5 py-3">{canDelete && <input type="checkbox" checked={selected.includes(file.filename)} onChange={() => toggle(file.filename)} aria-label={`Select ${file.filename}`} />}</td>
-                    <td className="px-5 py-3">
-                      <button type="button" onClick={() => setPreview(file)} className="group flex items-center gap-3 text-left" aria-label={`Preview ${file.filename}`}>
-                        <img src={`/uploads/optimized/${file.filename}`} alt="" loading="lazy" decoding="async" className="h-12 w-12 rounded-lg border border-slate-200 bg-slate-50 object-contain p-0.5 transition group-hover:border-orange-300" />
-                        <span><p className="font-mono text-xs text-slate-700 group-hover:text-orange-600">{file.filename}</p><p className="mt-1 text-[11px] text-slate-400">{file.path}</p></span>
+                    <td className="px-4 py-3 text-xs font-semibold text-slate-400">{((currentPage - 1) * perPage) + index + 1}</td>
+                    <td className="px-4 py-3">{canDelete && <input type="checkbox" checked={selected.includes(file.filename)} onChange={() => toggle(file.filename)} aria-label={`Select ${file.filename}`} />}</td>
+                    <td className="px-4 py-3 min-w-0 max-w-[230px] xl:max-w-[320px]">
+                      <button type="button" onClick={() => setPreview(file)} className="group flex w-full min-w-0 items-center gap-3 text-left" aria-label={`Preview ${file.filename}`}>
+                        <img src={`/uploads/optimized/${file.filename}`} alt="" loading="lazy" decoding="async" className="h-11 w-11 shrink-0 rounded-lg border border-slate-200 bg-slate-50 object-contain p-0.5 transition group-hover:border-orange-300" />
+                        <span className="min-w-0 flex-1">
+                          <p title={file.filename} className="truncate font-mono text-xs text-slate-700 group-hover:text-orange-600">{file.filename}</p>
+                          <p title={file.path} className="mt-0.5 truncate text-[11px] text-slate-400">{file.path}</p>
+                        </span>
                       </button>
                     </td>
-                    <td className="px-5 py-3"><span className="inline-flex rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold capitalize text-amber-700">{file.status || 'orphaned'}</span></td>
-                    <td className="px-5 py-3 text-slate-600">{file.formatted}</td>
-                    <td className="px-5 py-3 text-slate-600">{file.age_days} day{file.age_days === 1 ? '' : 's'}</td>
-                    <td className="px-5 py-3 text-xs text-slate-500">{file.modified_at}</td>
-                    <td className="px-5 py-3 text-right">
+                    <td className="px-4 py-3 whitespace-nowrap"><span className="inline-flex rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold capitalize text-amber-700">{file.status || 'orphaned'}</span></td>
+                    <td className="px-4 py-3 text-slate-600 whitespace-nowrap">{file.formatted}</td>
+                    <td className="px-4 py-3 text-slate-600 whitespace-nowrap">{file.age_days} day{file.age_days === 1 ? '' : 's'}</td>
+                    <td className="px-4 py-3 text-xs text-slate-500 whitespace-nowrap hidden xl:table-cell">{file.modified_at}</td>
+                    <td className="px-4 py-3 text-right whitespace-nowrap">
                       {canDelete && (
                         <div className="inline-flex items-center justify-end gap-1.5">
                           <button
                             type="button"
                             onClick={() => openDeleteModal([file.filename], false)}
                             disabled={busy}
-                            className="rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-50"
+                            className="rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-50 whitespace-nowrap"
                           >
                             Move to trash
                           </button>
@@ -294,7 +315,7 @@ export default function OptimizedImagesIndex({
                               type="button"
                               onClick={() => openDeleteModal([file.filename], true)}
                               disabled={busy}
-                              className="rounded-lg bg-red-50 px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
+                              className="rounded-lg bg-red-50 px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50 whitespace-nowrap"
                             >
                               Skip trash
                             </button>

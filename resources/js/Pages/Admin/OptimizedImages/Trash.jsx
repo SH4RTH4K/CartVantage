@@ -33,14 +33,28 @@ export default function OptimizedImagesTrash({
     router.post(path, data, { preserveScroll: true, onFinish: () => setBusy(false) });
   };
 
+  const confirmWith = (message, action) => {
+    if (typeof window !== 'undefined' && typeof window.showConfirm === 'function') {
+      window.showConfirm(message, action);
+      return;
+    }
+    if (typeof window === 'undefined' || window.confirm(message)) {
+      action();
+    }
+  };
+
   const restore = file => {
-    if (!canRestore || !window.confirm(`Restore ${file.filename} to the optimized image directory?`)) return;
-    post('/admin/system/recovery-trash/restore', { batch: file.batch, filename: file.filename });
+    if (!canRestore) return;
+    confirmWith(`Restore ${file.filename} to the optimized image directory?`, () => {
+      post('/admin/system/recovery-trash/restore', { batch: file.batch, filename: file.filename });
+    });
   };
 
   const purge = () => {
-    if (!canPurge || !window.confirm(`Permanently remove all recovery batches older than ${trash_retention_days} days? This cannot be undone.`)) return;
-    post('/admin/system/recovery-trash/purge');
+    if (!canPurge) return;
+    confirmWith(`Permanently remove all recovery batches older than ${trash_retention_days} days? This cannot be undone.`, () => {
+      post('/admin/system/recovery-trash/purge');
+    });
   };
 
   const executePurgeAll = async () => {
@@ -115,6 +129,9 @@ export default function OptimizedImagesTrash({
           <div className="flex flex-wrap items-center gap-2">
             <Link href="/admin/system/optimized-images" className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
               Optimized Images
+            </Link>
+            <Link href="/admin/system-health" className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+              System Health
             </Link>
             {canPurge && (
               <>

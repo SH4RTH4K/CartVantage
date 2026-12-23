@@ -283,6 +283,7 @@ Route::prefix('admin')->name('admin.')->group(function () {
                 Route::get('products', [DropshippingController::class, 'supplierProducts'])->name('products');
                 Route::get('imported', [DropshippingController::class, 'importedProducts'])->name('imported');
                 Route::get('media', [DropshippingController::class, 'mediaCleanup'])->name('media');
+                Route::post('media/cleanup-orphans', [DropshippingController::class, 'cleanupOrphanedSupplierMedia'])->name('media.cleanup-orphans');
                 Route::get('storage', [DropshippingController::class, 'storageUsage'])->name('storage');
                 Route::get('migrations', [DropshippingController::class, 'databaseMigration'])->name('migrations');
                 Route::get('categories', [DropshippingController::class, 'categoryMapping'])->name('categories');
@@ -525,12 +526,19 @@ Route::prefix('admin')->name('admin.')->group(function () {
             Route::post('system-health/restore', [SystemHealthController::class, 'restoreDatabase'])->name('system-health.restore');
             Route::post('system-health/media-restore', [SystemHealthController::class, 'restoreMedia'])->name('system-health.media-restore');
             Route::post('system-health/full-restore', [SystemHealthController::class, 'restoreFull'])->name('system-health.full-restore');
-            Route::get('system-health/backups/{backup}/download', [SystemHealthController::class, 'download'])->name('system-health.backups.download');
-            Route::delete('system-health/backups/{backup}', [SystemHealthController::class, 'destroy'])->name('system-health.backups.destroy');
-            Route::post('system-health/backups/{backup}/delete', [SystemHealthController::class, 'destroy'])->name('system-health.backups.delete');
+            Route::post('system-health/backups/unregistered/delete', [SystemHealthController::class, 'deleteUnregisteredBackup'])->name('system-health.backups.unregistered.delete');
+            Route::post('system-health/backups/unregistered/purge', [SystemHealthController::class, 'purgeUnregisteredBackups'])->name('system-health.backups.unregistered.purge');
+            Route::get('system-health/backups/{backup}/download', [SystemHealthController::class, 'download'])->whereNumber('backup')->name('system-health.backups.download');
+            Route::delete('system-health/backups/{backup}', [SystemHealthController::class, 'destroy'])->whereNumber('backup')->name('system-health.backups.destroy');
+            Route::post('system-health/backups/{backup}/delete', [SystemHealthController::class, 'destroy'])->whereNumber('backup')->name('system-health.backups.delete');
             Route::post('system-health/clear-cache', [SystemHealthController::class, 'clearCache'])->name('system-health.clear-cache');
             Route::post('system-health/cache/prune-expired', [SystemHealthController::class, 'pruneExpiredCache'])->name('system-health.cache.prune-expired');
             Route::post('system-health/cache/clear', [SystemHealthController::class, 'clearDatabaseCache'])->name('system-health.cache.clear');
+            Route::post('system-health/file-cache/prune-expired', [SystemHealthController::class, 'pruneFileCache'])->name('system-health.file-cache.prune-expired');
+            Route::post('system-health/file-cache/clear', [SystemHealthController::class, 'clearFileCache'])->name('system-health.file-cache.clear');
+            Route::post('system-health/logs/truncate', [SystemHealthController::class, 'truncateLogs'])->name('system-health.logs.truncate');
+            Route::post('system-health/artifacts/clean', [SystemHealthController::class, 'cleanResponsiveArtifacts'])->name('system-health.artifacts.clean');
+            Route::post('system-health/quota-settings', [SystemHealthController::class, 'saveQuotaSettings'])->name('system-health.quota-settings');
             Route::post('system-health/migrations/run', [SystemHealthController::class, 'runMigrations'])->name('system-health.migrations.run');
 
             Route::get('system/git-repository', [ApplicationUpdateController::class, 'index'])->name('git-repository.index');

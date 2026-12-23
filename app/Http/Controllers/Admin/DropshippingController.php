@@ -26,12 +26,14 @@ use App\Services\Dropshipping\PricingEngine;
 use App\Services\Dropshipping\ProductImportResult;
 use App\Services\Dropshipping\ProductImportService;
 use App\Services\Dropshipping\SupplierAssociationService;
+use App\Services\Dropshipping\SupplierImageCleanupService;
 use App\Services\Dropshipping\SupplierOwnershipException;
 use App\Services\Dropshipping\SupplierProductImageResolver;
 use App\Services\Dropshipping\SupplierRegistry;
 use App\Services\Dropshipping\SupplierVariantAutoMapper;
 use App\Services\Dropshipping\Support\SyncRunState;
 use App\Services\Dropshipping\SyncRunService;
+use App\Services\StorageDiagnosticsService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -502,7 +504,7 @@ class DropshippingController extends Controller
         ]);
     }
 
-    public function mediaCleanup()
+    public function mediaCleanup(Request $request, SupplierImageCleanupService $cleanup)
     {
         $linkedProductIds = DropshipProductLink::query()
             ->whereNotNull('product_id')
@@ -518,7 +520,8 @@ class DropshippingController extends Controller
             ->where('path', 'not like', 'http://%')
             ->where('path', 'not like', 'https://%')
             ->where('path', 'not like', 'uploads/suppliers/%');
-        $suppliersStats = $this->directoryDiskStats('public/uploads/suppliers');
+        $orphanScan = $cleanup->scanOrphans(100);
+        $user = $request->user();
 
         return Inertia::render('Admin/Dropshipping/MediaCleanup', [
             'audit' => [
@@ -531,17 +534,39 @@ class DropshippingController extends Controller
                     ->whereDoesntHave('product.supplierLinks')
                     ->count(),
                 'mirror_enabled' => (bool) config('dropshipping.mirror_images', true),
-                'supplier_masters_files' => $suppliersStats['files'],
-                'supplier_masters_formatted' => $suppliersStats['formatted'],
+                'supplier_masters_files' => $orphanScan['total_files'],
+                'supplier_masters_formatted' => $orphanScan['total_formatted'],
+            ],
+            'orphan_scan' => $orphanScan,
+            'capabilities' => [
+                'can_execute' => (bool) $user?->hasPermission('media_cleanup.execute'),
+                'can_view_storage' => (bool) $user?->hasPermission('storage_usage.view'),
+                'can_view_system_health' => (bool) $user?->hasPermission('system_health.view'),
+                'can_view_optimized_images' => (bool) $user?->hasPermission('optimized_images.view'),
             ],
         ]);
     }
 
-    public function storageUsage()
+    public function cleanupOrphanedSupplierMedia(Request $request, SupplierImageCleanupService $cleanup)
     {
-        $supplierMasters = $this->directoryDiskStats('public/uploads/suppliers');
-        $optimizedCache = $this->directoryDiskStats('public/uploads/optimized');
-        $totalSourceUploads = $this->directoryDiskStats('public/uploads', ['optimized', 'suppliers']);
+        $data = $request->validate([
+            'filenames' => ['nullable', 'array', 'max:500'],
+            'filenames.*' => ['required', 'string', 'regex:/^[A-Za-z0-9._-]+\.(webp|jpg|jpeg|png|gif)$/i'],
+        ]);
+
+        $result = $cleanup->deleteOrphans($data['filenames'] ?? null, 500);
+
+        return back()->with('status', $result['deleted'] > 0
+            ? 'Removed '.$result['deleted'].' unreferenced supplier image(s) (freed '.$result['deleted_formatted'].'). Remaining unreferenced: '.$result['remaining_orphans'].'.'
+            : 'No unreferenced supplier images were removed.');
+    }
+
+    public function storageUsage(Request $request, StorageDiagnosticsService $diagnostics)
+    {
+        $supplierMasters = $this->directoryDiskStats($diagnostics, 'public/uploads/suppliers');
+        $optimizedCache = $this->directoryDiskStats($diagnostics, 'public/uploads/optimized');
+        $totalSourceUploads = $this->directoryDiskStats($diagnostics, 'public/uploads', ['optimized', 'suppliers']);
+        $user = $request->user();
 
         return Inertia::render('Admin/Dropshipping/StorageUsage', [
             'suppliers' => DropshipSupplier::query()->withIntegration()->withCount(['products', 'categories'])->get(['id', 'name', 'key']),
@@ -557,44 +582,30 @@ class DropshippingController extends Controller
                 'merchant_uploads_files' => $totalSourceUploads['files'],
                 'merchant_uploads_formatted' => $totalSourceUploads['formatted'],
             ],
+            'database_storage' => $diagnostics->databaseTables(12, 'dropship_'),
+            'database_overview' => $diagnostics->databaseTables(8),
+            'capabilities' => [
+                'can_view_media_cleanup' => (bool) $user?->hasPermission('media_cleanup.view'),
+                'can_view_system_health' => (bool) $user?->hasPermission('system_health.view'),
+                'can_view_optimized_images' => (bool) $user?->hasPermission('optimized_images.view'),
+            ],
         ]);
     }
 
     /** @return array{bytes:int, files:int, formatted:string} */
-    private function directoryDiskStats(string $relative, array $excludeDirs = []): array
+    private function directoryDiskStats(StorageDiagnosticsService $diagnostics, string $relative, array $excludeDirs = []): array
     {
         $path = base_path($relative);
-        $bytes = 0;
-        $files = 0;
-        $excluded = array_flip($excludeDirs);
-
-        if (is_dir($path)) {
-            $iterator = new \RecursiveIteratorIterator(
-                new \RecursiveCallbackFilterIterator(
-                    new \RecursiveDirectoryIterator($path, \FilesystemIterator::SKIP_DOTS),
-                    fn ($current): bool => ! ($current->isDir() && isset($excluded[$current->getFilename()])),
-                ),
-            );
-            foreach ($iterator as $item) {
-                if ($item->isFile() && ! $item->isLink()) {
-                    $files++;
-                    $bytes += max(0, (int) $item->getSize());
-                }
-            }
+        if (! is_dir($path)) {
+            return ['bytes' => 0, 'files' => 0, 'formatted' => '0 B'];
         }
 
-        $value = (float) $bytes;
-        $units = ['B', 'KB', 'MB', 'GB', 'TB'];
-        $idx = 0;
-        while ($value >= 1024 && $idx < count($units) - 1) {
-            $value /= 1024;
-            $idx++;
-        }
+        [$bytes, $files] = $diagnostics->scanDirectory($path, $excludeDirs);
 
         return [
             'bytes' => $bytes,
             'files' => $files,
-            'formatted' => number_format($value, $idx === 0 ? 0 : 1).' '.$units[$idx],
+            'formatted' => $diagnostics->formatBytes((float) $bytes),
         ];
     }
 

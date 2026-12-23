@@ -146,6 +146,7 @@ class ReviewController extends Controller
                     'id' => $review->product->id,
                     'name' => $review->product->name,
                     'sku' => $review->product->sku,
+                    'url_key' => $review->product->is_published ? $review->product->url_key : null,
                     'image_url' => $review->product->imageUrl(),
                 ] : null,
             ]),
@@ -178,9 +179,11 @@ class ReviewController extends Controller
 
     public function destroy(ProductReview $review)
     {
-        $product = $review->product;
-        $review->delete();
-        $product?->recalculateRatingFromReviews();
+        DB::transaction(function () use ($review): void {
+            $product = $review->product;
+            $review->delete();
+            $product?->recalculateRatingFromReviews();
+        });
 
         return back()->with('status', 'Review deleted.');
     }

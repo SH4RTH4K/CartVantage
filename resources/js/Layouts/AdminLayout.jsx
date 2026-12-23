@@ -449,9 +449,19 @@ export default function AdminLayout({ children, title }) {
 
   const quickSearchRef = React.useRef(null);
   const quickInputRef = React.useRef(null);
+  const sidebarNavRef = React.useRef(null);
   const quickTimerRef = React.useRef(null);
   const quickAbortRef = React.useRef(null);
   const quickSeqRef = React.useRef(0);
+
+  useEffect(() => {
+    const nav = sidebarNavRef.current;
+    if (!nav || typeof nav.querySelector !== 'function') return;
+    const activeLink = nav.querySelector('[aria-current="page"]');
+    if (activeLink && typeof activeLink.scrollIntoView === 'function') {
+      activeLink.scrollIntoView({ block: 'nearest' });
+    }
+  }, [url]);
 
   const canQuickSearch = hasPerm('orders.view')
     || hasPerm('products.view')
@@ -810,7 +820,7 @@ export default function AdminLayout({ children, title }) {
         </div>
 
         {/* Nav */}
-        <nav className="flex-1 overflow-y-auto py-3 px-2.5 space-y-0 min-h-0">
+        <nav ref={sidebarNavRef} className="flex-1 overflow-y-auto py-3 px-2.5 space-y-0 min-h-0">
           {renderedGroups.length === 0 ? (
             <div className="px-3 py-6 text-center space-y-2">
               <p className="text-xs text-gray-400">No menu items match "{menuQuery}"</p>

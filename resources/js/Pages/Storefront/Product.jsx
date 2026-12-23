@@ -1330,7 +1330,12 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
               <div className="template-1-review-list space-y-6">
                 {(reviews?.data || []).length === 0 ? <p>No reviews yet. Be the first to review this product.</p> : reviews.data.map(review => (
                   <article key={review.id}>
-                    <div className="template-1-product-rating">{'★'.repeat(review.rating)}<span>{'★'.repeat(5 - review.rating)}</span> <small>{review.author_name}</small></div>
+                    <div className="template-1-product-rating">
+                      {'★'.repeat(review.rating)}<span>{'★'.repeat(5 - review.rating)}</span> <small>{review.author_name}</small>
+                      {review.is_verified_purchase && (
+                        <span className="ml-2 inline-block rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700">Verified purchase</span>
+                      )}
+                    </div>
                     {review.title && <strong>{review.title}</strong>}
                     <p>{review.body}</p>
                   </article>
@@ -1354,11 +1359,11 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
                   {!auth?.user ? (
                     <p className="text-sm text-gray-600"><Link href="/login" className="font-bold underline">Sign in</Link> to submit a review.</p>
                   ) : !canReview ? (
-                    <p className="text-sm text-gray-600">Available after purchasing this product.</p>
+                    <p className="text-sm text-gray-600">You have already submitted a review for this product. Thank you!</p>
                   ) : (
                     <form onSubmit={submitReview} className="space-y-3">
                       <select value={reviewForm.data.rating} onChange={e => reviewForm.setData('rating', Number(e.target.value))} className="border border-gray-300 rounded px-3 py-2 text-sm">
-                        {[5, 4, 3, 2, 1].map(star => <option key={star} value={star}>{star} Stars</option>)}
+                        {[5, 4, 3, 2, 1].map(star => <option key={star} value={star}>{star === 1 ? '1 Star' : `${star} Stars`}</option>)}
                       </select>
                       <input type="text" placeholder="Title (optional)" value={reviewForm.data.title} onChange={e => reviewForm.setData('title', e.target.value)} className="w-full border border-gray-300 rounded px-3 py-2 text-sm" />
                       <textarea rows="3" required placeholder="Share your experience..." value={reviewForm.data.body} onChange={e => reviewForm.setData('body', e.target.value)} className="w-full border border-gray-300 rounded px-3 py-2 text-sm" />
@@ -1820,7 +1825,14 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
                         </div>
                         {review.title && <h3 className="font-bold text-gray-900 mb-1">{review.title}</h3>}
                         <p className="text-gray-600 text-sm whitespace-pre-line leading-relaxed">{review.body}</p>
-                        <p className="mt-3 text-xs font-bold text-gray-900">{review.author_name}</p>
+                        <div className="mt-3 flex flex-wrap items-center gap-2">
+                          <p className="text-xs font-bold text-gray-900">{review.author_name}</p>
+                          {review.is_verified_purchase && (
+                            <span className="inline-flex rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700 border border-blue-100">
+                              Verified purchase
+                            </span>
+                          )}
+                        </div>
                       </article>
                     ))
                   )}
@@ -1899,7 +1911,7 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
                             className="w-full border-gray-200 rounded-lg text-sm focus:ring-[#f15a24] focus:border-[#f15a24] bg-white font-medium"
                           >
                             {[5, 4, 3, 2, 1].map(num => (
-                              <option key={num} value={num}>{num} Stars</option>
+                              <option key={num} value={num}>{num === 1 ? '1 Star' : `${num} Stars`}</option>
                             ))}
                           </select>
                           {reviewForm.errors.rating && (

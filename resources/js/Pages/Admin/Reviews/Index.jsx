@@ -91,10 +91,28 @@ export default function ReviewsIndex({
   const navigate = (url, data = {}) => {
     setSelected([]);
     setBulkAction('');
-    router.get(url, data, { preserveState: true, preserveScroll: true, onStart: () => setLoading(true), onFinish: () => setLoading(false) });
+    const cleaned = Object.fromEntries(
+      Object.entries(data).filter(([key, value]) => {
+        if (value === '' || value === null || value === undefined) return false;
+        if (key === 'sort' && value === 'newest') return false;
+        if (key === 'per_page' && String(value) === '20') return false;
+        return true;
+      })
+    );
+    router.get(url, cleaned, { preserveState: true, preserveScroll: true, onStart: () => setLoading(true), onFinish: () => setLoading(false) });
   };
 
   const visit = overrides => navigate('/admin/reviews', { ...filters, ...draft, ...overrides });
+
+  const mutateReview = (method, url) => {
+    if (loading) return;
+    const options = { preserveScroll: true, onStart: () => setLoading(true), onFinish: () => setLoading(false) };
+    if (method === 'delete') {
+      router.delete(url, options);
+      return;
+    }
+    router.post(url, {}, options);
+  };
 
   const bulk = () => {
     if (!bulkAction || !selected.length || loading) return;
@@ -118,6 +136,8 @@ export default function ReviewsIndex({
 
   const hasActiveFilters = Boolean(filters.q || filters.rating || filters.purchase || filters.date_filter || filters.product_id);
   const dateLabel = REVIEW_DATE_OPTIONS.find(([key]) => key === filters.date_filter)?.[1] || filters.date_filter;
+  const activeTabLabel = REVIEW_TABS.find(([key]) => key === (filters.status || 'pending'))?.[1] || 'Pending Review';
+  const formatRatingLabel = rating => (Number(rating) === 1 ? '1 star' : `${rating} stars`);
 
   return (
     <>
@@ -128,7 +148,7 @@ export default function ReviewsIndex({
 
           <header>
             <p className="text-[10px] uppercase tracking-widest text-orange-600 font-semibold mb-1">Customer feedback</p>
-            <h1 className="text-2xl font-bold text-slate-900">Review moderation</h1>
+            <h2 className="text-2xl font-bold text-slate-900">Review moderation</h2>
             <p className="text-sm text-gray-500 mt-1">Read customer feedback and choose which reviews appear on the storefront.</p>
           </header>
 
@@ -152,49 +172,57 @@ export default function ReviewsIndex({
 
           <section className="rounded-2xl border border-gray-100 bg-white shadow-sm overflow-hidden" aria-busy={loading}>
             <div className="p-4 sm:p-5 border-b border-gray-100">
-              <form onSubmit={event => { event.preventDefault(); visit(); }} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              <form onSubmit={event => { event.preventDefault(); visit(); }} className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-12 gap-3">
                 <input
+                  id="reviews-filter-q"
+                  name="q"
                   type="search"
                   maxLength={200}
                   aria-label="Search reviews"
                   value={draft.q}
                   onChange={event => setDraft(current => ({ ...current, q: event.target.value }))}
-                  className={crmInput}
+                  className={`${crmInput} sm:col-span-2 xl:col-span-4`}
                   placeholder="Search reviewer, product, SKU, or text…"
                 />
                 <select
+                  id="reviews-filter-rating"
+                  name="rating"
                   aria-label="Review rating"
                   value={draft.rating}
                   onChange={event => setDraft(current => ({ ...current, rating: event.target.value }))}
-                  className={crmInput}
+                  className={`${crmInput} xl:col-span-2`}
                 >
                   <option value="">All ratings</option>
                   <option value="low">Low ratings (1–2 stars)</option>
                   {[5, 4, 3, 2, 1].map(rating => (
-                    <option key={rating} value={String(rating)}>{rating} stars</option>
+                    <option key={rating} value={String(rating)}>{formatRatingLabel(rating)}</option>
                   ))}
                 </select>
                 <select
+                  id="reviews-filter-purchase"
+                  name="purchase"
                   aria-label="Purchase verification"
                   value={draft.purchase}
                   onChange={event => setDraft(current => ({ ...current, purchase: event.target.value }))}
-                  className={crmInput}
+                  className={`${crmInput} xl:col-span-2`}
                 >
                   <option value="">All purchases</option>
                   <option value="verified">Verified purchase</option>
                   <option value="unverified">Unverified purchase</option>
                 </select>
                 <select
+                  id="reviews-filter-date"
+                  name="date_filter"
                   aria-label="Review date"
                   value={draft.date_filter || ''}
                   onChange={event => setDraft(current => ({ ...current, date_filter: event.target.value }))}
-                  className={crmInput}
+                  className={`${crmInput} xl:col-span-2`}
                 >
                   {REVIEW_DATE_OPTIONS.map(([key, label]) => (
                     <option key={key || 'all'} value={key}>{label}</option>
                   ))}
                 </select>
-                <button disabled={loading} className="rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">
+                <button disabled={loading} className="sm:col-span-2 xl:col-span-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">
                   Apply filters
                 </button>
               </form>
@@ -208,7 +236,7 @@ export default function ReviewsIndex({
                   )}
                   {filters.rating && (
                     <button type="button" onClick={() => visit({ rating: '' })} className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-xs text-amber-800 hover:bg-amber-100">
-                      Rating: {filters.rating === 'low' ? '1–2 stars' : `${filters.rating} stars`} ×
+                      Rating: {filters.rating === 'low' ? '1–2 stars' : formatRatingLabel(filters.rating)} ×
                     </button>
                   )}
                   {filters.purchase && (
@@ -230,7 +258,7 @@ export default function ReviewsIndex({
               )}
 
               <div className="flex flex-wrap items-center justify-between gap-3 mt-4">
-                <p className="text-xs text-gray-400">{reviews.total || 0} reviews in this view. Counts use applied filters.</p>
+                <p className="text-xs text-gray-400">{reviews.total || 0} reviews in {activeTabLabel}. Tab &amp; summary metrics reflect applied filters.</p>
                 <div className="flex items-center gap-3">
                   {hasActiveFilters && (
                     <button type="button" onClick={() => visit({ q: '', rating: '', purchase: '', date_filter: '', product_id: '' })} className="text-xs text-orange-600 font-semibold">
@@ -238,6 +266,8 @@ export default function ReviewsIndex({
                     </button>
                   )}
                   <select
+                    id="reviews-sort"
+                    name="sort"
                     aria-label="Sort reviews"
                     value={filters.sort || 'newest'}
                     onChange={event => visit({ sort: event.target.value })}
@@ -248,9 +278,11 @@ export default function ReviewsIndex({
                     <option value="lowest">Lowest rating first</option>
                     <option value="highest">Highest rating first</option>
                   </select>
-                  <label className="text-xs text-gray-500">
+                  <label htmlFor="reviews-per-page" className="text-xs text-gray-500">
                     Rows{' '}
                     <select
+                      id="reviews-per-page"
+                      name="per_page"
                       aria-label="Reviews per page"
                       value={filters.per_page || 20}
                       onChange={event => visit({ per_page: event.target.value })}
@@ -269,6 +301,8 @@ export default function ReviewsIndex({
               <div className="flex flex-wrap items-center gap-3 bg-orange-50 px-4 py-3 border-b border-orange-100">
                 <span className="text-xs font-semibold text-orange-800">{selected.length} selected on this page</span>
                 <select
+                  id="reviews-bulk-action"
+                  name="bulk_action"
                   aria-label="Review bulk action"
                   value={bulkAction}
                   onChange={event => setBulkAction(event.target.value)}
@@ -297,10 +331,12 @@ export default function ReviewsIndex({
               </div>
             )}
 
-            {canBulk && (
+            {canBulk && reviews.data.length > 0 && (
               <div className="px-4 py-3 border-b border-gray-100">
-                <label className="flex items-center gap-2 text-xs text-gray-500">
+                <label htmlFor="reviews-select-all" className="flex items-center gap-2 text-xs text-gray-500">
                   <input
+                    id="reviews-select-all"
+                    name="select_all"
                     type="checkbox"
                     aria-label="Select reviews on this page"
                     disabled={loading}
@@ -315,11 +351,17 @@ export default function ReviewsIndex({
             <div className="divide-y divide-gray-100">
               {!reviews.data.length ? (
                 <p className="py-14 text-center text-gray-400 text-sm">No reviews match this view.</p>
-              ) : reviews.data.map(review => (
+              ) : reviews.data.map(review => {
+                const bodyText = String(review.body || '');
+                const hasLongBody = bodyText.length > 180 || bodyText.split('\n').length > 3;
+
+                return (
                 <article key={review.id} className={`p-4 sm:p-5 ${selected.includes(review.id) ? 'bg-orange-50/30' : ''}`}>
                   <div className="flex items-start gap-3">
                     {canBulk && (
                       <input
+                        id={`review-select-${review.id}`}
+                        name="ids[]"
                         type="checkbox"
                         aria-label={`Select review ${review.id}`}
                         disabled={loading}
@@ -349,6 +391,30 @@ export default function ReviewsIndex({
                                 <span className="ml-2 text-[11px] font-normal text-gray-400">({review.product.sku})</span>
                               )}
                             </p>
+                            {(review.product?.id && (String(filters.product_id || '') !== String(review.product.id) || review.product.url_key)) && (
+                              <div className="flex flex-wrap items-center gap-3 mt-1 text-[11px] font-medium">
+                                {String(filters.product_id || '') !== String(review.product.id) && (
+                                  <button
+                                    type="button"
+                                    disabled={loading}
+                                    onClick={() => visit({ product_id: String(review.product.id) })}
+                                    className="text-orange-600 hover:underline disabled:opacity-50"
+                                  >
+                                    Filter this product
+                                  </button>
+                                )}
+                                {review.product.url_key && (
+                                  <a
+                                    href={`/product/${review.product.url_key}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-slate-500 hover:text-orange-600"
+                                  >
+                                    View on store ↗
+                                  </a>
+                                )}
+                              </div>
+                            )}
                             <p className="text-xs text-gray-500 mt-1">
                               {canViewCustomers && review.user_id ? (
                                 <a href={`/admin/customers/profiles/account-${review.user_id}`} className="font-medium text-slate-700 hover:text-orange-600">
@@ -378,11 +444,13 @@ export default function ReviewsIndex({
                       </div>
 
                       {review.title && <h3 className="text-sm font-semibold text-gray-800 mt-4">{review.title}</h3>}
-                      <p className="text-sm text-gray-600 mt-2 whitespace-pre-wrap break-words line-clamp-3">{review.body}</p>
-                      <details className="mt-2">
-                        <summary className="cursor-pointer text-xs font-semibold text-orange-600">Read full review</summary>
-                        <p className="text-sm text-gray-600 mt-3 whitespace-pre-wrap break-words">{review.body}</p>
-                      </details>
+                      <p className={`text-sm text-gray-600 mt-2 whitespace-pre-wrap break-words ${hasLongBody ? 'line-clamp-3' : ''}`}>{bodyText}</p>
+                      {hasLongBody && (
+                        <details className="mt-2">
+                          <summary className="cursor-pointer text-xs font-semibold text-orange-600">Read full review</summary>
+                          <p className="text-sm text-gray-600 mt-3 whitespace-pre-wrap break-words">{bodyText}</p>
+                        </details>
+                      )}
 
                       {(canExecute || canDelete) && (
                         <div className="flex flex-wrap gap-2 mt-4">
@@ -390,8 +458,8 @@ export default function ReviewsIndex({
                             <button
                               type="button"
                               disabled={loading}
-                              onClick={() => router.post(`/admin/reviews/${review.id}/approve`, {}, { preserveScroll: true })}
-                              className="rounded-lg bg-emerald-50 hover:bg-emerald-100 px-3 py-2 text-xs font-semibold text-emerald-700"
+                              onClick={() => mutateReview('post', `/admin/reviews/${review.id}/approve`)}
+                              className="rounded-lg bg-emerald-50 hover:bg-emerald-100 px-3 py-2 text-xs font-semibold text-emerald-700 disabled:opacity-50"
                             >
                               Approve
                             </button>
@@ -400,8 +468,8 @@ export default function ReviewsIndex({
                             <button
                               type="button"
                               disabled={loading}
-                              onClick={() => router.post(`/admin/reviews/${review.id}/reject`, {}, { preserveScroll: true })}
-                              className="rounded-lg bg-amber-50 hover:bg-amber-100 px-3 py-2 text-xs font-semibold text-amber-800"
+                              onClick={() => mutateReview('post', `/admin/reviews/${review.id}/reject`)}
+                              className="rounded-lg bg-amber-50 hover:bg-amber-100 px-3 py-2 text-xs font-semibold text-amber-800 disabled:opacity-50"
                             >
                               Reject
                             </button>
@@ -410,8 +478,8 @@ export default function ReviewsIndex({
                             <button
                               type="button"
                               disabled={loading}
-                              onClick={() => window.showConfirm('Delete this review and remove its rating from the product?', () => router.delete(`/admin/reviews/${review.id}`, { preserveScroll: true }))}
-                              className="rounded-lg bg-gray-50 hover:bg-red-50 hover:text-red-600 px-3 py-2 text-xs font-semibold text-gray-500"
+                              onClick={() => window.showConfirm('Delete this review and remove its rating from the product?', () => mutateReview('delete', `/admin/reviews/${review.id}`))}
+                              className="rounded-lg bg-gray-50 hover:bg-red-50 hover:text-red-600 px-3 py-2 text-xs font-semibold text-gray-500 disabled:opacity-50"
                             >
                               Delete
                             </button>
@@ -421,7 +489,8 @@ export default function ReviewsIndex({
                     </div>
                   </div>
                 </article>
-              ))}
+                );
+              })}
             </div>
 
             <CrmPagination pagination={reviews} label="Review pagination" onVisit={url => navigate(url)} />

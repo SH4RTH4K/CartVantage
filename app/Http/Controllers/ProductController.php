@@ -66,9 +66,18 @@ class ProductController extends Controller
         $features = Feature::where('is_active', true)->orderBy('position')->take(4)->get();
 
         $reviews = $product->approvedReviews()
-            ->with('user')
+            ->with('user:id,name')
             ->paginate(8, ['*'], 'reviews_page')
-            ->withQueryString();
+            ->withQueryString()
+            ->through(fn (ProductReview $review): array => [
+                'id' => $review->id,
+                'rating' => $review->rating,
+                'title' => $review->title,
+                'body' => $review->body,
+                'author_name' => $review->author_name ?: ($review->user?->name ?: 'Customer'),
+                'is_verified_purchase' => (bool) $review->is_verified_purchase,
+                'created_at' => $review->created_at?->toIso8601String(),
+            ]);
 
         $canReview = true;
         if ($user = auth()->user()) {

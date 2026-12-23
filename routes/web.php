@@ -435,12 +435,12 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::post('flash-sale/{product:id}', [AdminFlashSaleController::class, 'add'])->name('flash-sale.add');
         Route::delete('flash-sale/{product:id}', [AdminFlashSaleController::class, 'remove'])->name('flash-sale.remove');
 
-        // Reviews
-        Route::get('reviews', [AdminReviewController::class, 'index'])->middleware('permission:reviews.manage')->name('reviews.index');
-        Route::post('reviews/bulk', [AdminReviewController::class, 'bulk'])->middleware('permission:reviews.manage')->name('reviews.bulk');
-        Route::post('reviews/{review}/approve', [AdminReviewController::class, 'approve'])->middleware('permission:reviews.manage')->name('reviews.approve');
-        Route::post('reviews/{review}/reject', [AdminReviewController::class, 'reject'])->middleware('permission:reviews.manage')->name('reviews.reject');
-        Route::delete('reviews/{review}', [AdminReviewController::class, 'destroy'])->middleware('permission:reviews.manage')->name('reviews.destroy');
+        // Reviews (granular authorization also enforced via EnsureAdmin -> AdminPermissions::forRoute)
+        Route::get('reviews', [AdminReviewController::class, 'index'])->middleware('permission:reviews.view')->name('reviews.index');
+        Route::post('reviews/bulk', [AdminReviewController::class, 'bulk'])->middleware('permission:reviews.execute')->name('reviews.bulk');
+        Route::post('reviews/{review}/approve', [AdminReviewController::class, 'approve'])->middleware('permission:reviews.execute')->name('reviews.approve');
+        Route::post('reviews/{review}/reject', [AdminReviewController::class, 'reject'])->middleware('permission:reviews.execute')->name('reviews.reject');
+        Route::delete('reviews/{review}', [AdminReviewController::class, 'destroy'])->middleware('permission:reviews.delete')->name('reviews.destroy');
 
         // Contact messages + form fields
         Route::get('messages', [AdminContactMessageController::class, 'index'])->name('contact-messages.index');

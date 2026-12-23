@@ -266,6 +266,7 @@ export default function ProductForm({
   canDelete = false,
   canConfigureSku = false,
   canConfigureVariants = false,
+  canViewReviews = false,
   variantPresets = null,
   skuConfig = { enabled: false, components: [], separator: '-', case: 'upper' },
   isDuplicate = false,
@@ -800,15 +801,27 @@ export default function ProductForm({
               </svg>
               Products
             </a>
-            {isEdit && product.is_published && product.url_key && (
-              <a
-                href={`/product/${product.url_key}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-xs font-semibold text-orange-600 hover:text-orange-700"
-              >
-                View on storefront ↗
-              </a>
+            {isEdit && (canViewReviews || (product.is_published && product.url_key)) && (
+              <div className="flex flex-wrap items-center gap-4">
+                {canViewReviews && product.id && (
+                  <a
+                    href={`/admin/reviews?product_id=${product.id}&status=all`}
+                    className="text-xs font-semibold text-slate-600 hover:text-orange-600"
+                  >
+                    Customer reviews ({Number(product.reviews_count || 0)}) →
+                  </a>
+                )}
+                {product.is_published && product.url_key && (
+                  <a
+                    href={`/product/${product.url_key}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-xs font-semibold text-orange-600 hover:text-orange-700"
+                  >
+                    View on storefront ↗
+                  </a>
+                )}
+              </div>
             )}
           </div>
 

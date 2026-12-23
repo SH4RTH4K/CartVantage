@@ -592,6 +592,7 @@ function buildSettingsFormState(settings, resolvedTypographyDefaults) {
     contact_phone: settings.contact_phone || '', contact_email: settings.contact_email || '', contact_address: settings.contact_address || '',
     contact_hours: settings.contact_hours || '', contact_title: settings.contact_title || '', contact_intro: settings.contact_intro || '',
     facebook_url: settings.facebook_url || '', instagram_url: settings.instagram_url || '', twitter_url: settings.twitter_url || '', youtube_url: settings.youtube_url || '', search_placeholder: settings.search_placeholder || '',
+    sync_brand_fields: false,
     logo_file: null, favicon_file: null, seo_image_file: null, remove_logo: false, remove_favicon: false, remove_seo_image: false,
 
     // Chat
@@ -741,6 +742,8 @@ function buildSettingsFormState(settings, resolvedTypographyDefaults) {
 export default function Settings({
   settings = {},
   initialTab = null,
+  appName = 'CartVantage',
+  brandAudit = null,
   templateStatus = {},
   templateCoverage = [],
   typographyDefaults: propTypographyDefaults = null,
@@ -856,6 +859,15 @@ export default function Settings({
   const handleTestMail = () => {
     if (!canExecuteMail || !testEmail) return;
     router.post('/admin/settings/test-mail', { test_email: testEmail }, { preserveScroll: true, onSuccess: () => setTestEmail('') });
+  };
+
+  const syncBrandSettings = (mode) => {
+    if (!canEdit || processing) return;
+    setProcessing(true);
+    router.post('/admin/settings/brand/sync', { mode }, {
+      preserveScroll: true,
+      onFinish: () => setProcessing(false),
+    });
   };
 
   const tabs = [
@@ -994,12 +1006,94 @@ export default function Settings({
             )}
             {activeTab === 'brand' && (
               <form onSubmit={e => submitSection(e, 'brand')} className="space-y-5">
-                <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 space-y-5">
+                {brandAudit && (
+                  <div className={`rounded-2xl border p-4 sm:p-5 space-y-3 ${brandAudit.is_aligned ? 'border-emerald-200 bg-emerald-50/60' : 'border-amber-200 bg-amber-50/70'}`}>
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-gray-600">Application &amp; Brand Alignment</p>
+                        <h3 className="text-sm font-bold text-gray-900 mt-0.5">
+                          {brandAudit.is_aligned
+                            ? `Aligned with ${brandAudit.app_name}`
+                            : 'Mismatched or legacy brand names detected'}
+                        </h3>
+                      </div>
+                      {canViewSeoCompletion && (
+                        <a href="/admin/settings/seo-completion" className="text-xs font-semibold text-orange-700 hover:underline shrink-0">
+                          Review Catalog SEO Names →
+                        </a>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                      <div className="rounded-xl border border-black/5 bg-white/80 p-3">
+                        <span className="text-[10.5px] font-semibold uppercase tracking-wide text-gray-400">Application Name (.env)</span>
+                        <p className="mt-1 font-bold text-gray-900 truncate">{brandAudit.app_name || appName}</p>
+                      </div>
+                      <div className="rounded-xl border border-black/5 bg-white/80 p-3">
+                        <span className="text-[10.5px] font-semibold uppercase tracking-wide text-gray-400">Active Site Name (Header)</span>
+                        <p className="mt-1 font-bold text-gray-900 truncate">{brandAudit.site_name}</p>
+                      </div>
+                      <div className="rounded-xl border border-black/5 bg-white/80 p-3">
+                        <span className="text-[10.5px] font-semibold uppercase tracking-wide text-gray-400">Default Tab / SEO Title</span>
+                        <p className="mt-1 font-semibold text-gray-700 truncate">{settings.default_meta_title || brandAudit.site_name}</p>
+                      </div>
+                    </div>
+                    {(brandAudit.conflicts?.length > 0 || brandAudit.legacy_contacts?.length > 0) && (
+                      <div className="rounded-xl border border-amber-200 bg-white p-3 text-xs text-amber-950 space-y-1">
+                        <p className="font-semibold">Fields showing another brand name:</p>
+                        <ul className="list-disc pl-4 space-y-0.5 text-amber-900">
+                          {(brandAudit.conflicts || []).map(item => (
+                            <li key={item.key} className="break-words">
+                              <strong>{item.label}:</strong> “{item.value}”
+                            </li>
+                          ))}
+                          {(brandAudit.legacy_contacts || []).map(item => (
+                            <li key={item.key} className="break-words">
+                              <strong>{item.key}:</strong> “{item.value}” (legacy domain/handle)
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {canEdit && !brandAudit.is_aligned && (
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        <button
+                          type="button"
+                          disabled={processing}
+                          onClick={() => syncBrandSettings('app_name')}
+                          className="rounded-xl bg-orange-500 hover:bg-orange-600 disabled:opacity-60 px-3.5 py-2 text-xs font-semibold text-white cursor-pointer"
+                        >
+                          Apply &amp; Sync “{brandAudit.app_name || appName}” Everywhere
+                        </button>
+                        {!brandAudit.site_matches_app && (
+                          <button
+                            type="button"
+                            disabled={processing}
+                            onClick={() => syncBrandSettings('site_name')}
+                            className="rounded-xl border border-amber-300 bg-white hover:bg-amber-50 disabled:opacity-60 px-3.5 py-2 text-xs font-semibold text-amber-900 cursor-pointer"
+                          >
+                            Keep “{brandAudit.site_name}” &amp; Sync Mismatched Fields
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 sm:p-6 space-y-5">
                   <h3 className="font-bold text-gray-900 pb-3 border-b border-gray-50">Brand & Identity</h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <Field label="Site Name" error={errors.site_name}><input value={data.site_name} onChange={e => setData('site_name', e.target.value)} className={inputClass} required /></Field>
                     <Field label="Search Placeholder" error={errors.search_placeholder}><input value={data.search_placeholder} onChange={e => setData('search_placeholder', e.target.value)} className={inputClass} /></Field>
                   </div>
+                  <label className="flex items-start gap-2.5 text-xs text-gray-600 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={!!data.sync_brand_fields}
+                      onChange={e => setData('sync_brand_fields', e.target.checked)}
+                      className={`${checkboxClass} mt-0.5`}
+                    />
+                    <span>Also replace old/competing brand names inside SEO title, search placeholder, top promo banner &amp; email sender name when saving.</span>
+                  </label>
                   <Field label="Tagline" error={errors.tagline}><input value={data.tagline} onChange={e => setData('tagline', e.target.value)} className={inputClass} /></Field>
                   <div className="rounded-xl border border-orange-100 bg-orange-50/50 p-4 space-y-3">
                     <div>
@@ -1033,7 +1127,7 @@ export default function Settings({
                       <input type="checkbox" checked={data.footer_copyright_enabled} onChange={e => setData('footer_copyright_enabled', e.target.checked)} className={checkboxClass} />
                       <span className="text-sm font-semibold text-gray-800">Show copyright line in footer</span>
                     </label>
-                    <Field label="Custom copyright text (optional)" error={errors.footer_copyright_text}><input value={data.footer_copyright_text} onChange={e => setData('footer_copyright_text', e.target.value)} className={inputClass} placeholder="© 2026 TAQI LIFE. All rights reserved." /></Field>
+                    <Field label="Custom copyright text (optional)" error={errors.footer_copyright_text}><input value={data.footer_copyright_text} onChange={e => setData('footer_copyright_text', e.target.value)} className={inputClass} placeholder={`© ${new Date().getFullYear()} ${data.site_name || appName}. All rights reserved.`} /></Field>
                     <Field label="Copyright link (optional)" error={errors.footer_copyright_url}><input type="url" value={data.footer_copyright_url} onChange={e => setData('footer_copyright_url', e.target.value)} className={inputClass} placeholder="https://example.com" /></Field>
                     <p className="text-xs text-gray-400">Leave this empty to automatically show the current year and site name.</p>
                     <div className="border-t border-gray-200 pt-4" />
@@ -1049,7 +1143,7 @@ export default function Settings({
                     <Field label="Developer website URL (optional)" error={errors.footer_developer_url}><input type="url" value={data.footer_developer_url} onChange={e => setData('footer_developer_url', e.target.value)} className={inputClass} placeholder="https://example.com" /></Field>
                   </div>
                   
-                  <div className="grid grid-cols-2 gap-6 pt-4 border-t border-gray-50">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-4 border-t border-gray-50">
                     <div>
                       <Field label="Logo" error={errors.logo_file}><input type="file" accept="image/*" onChange={e => setData('logo_file', e.target.files[0])} className={inputClass} /></Field>
                       {settings.logo && !data.remove_logo && (
@@ -1076,9 +1170,9 @@ export default function Settings({
                   </div>
                 </div>
 
-                <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 space-y-5">
+                <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 sm:p-6 space-y-5">
                   <h3 className="font-bold text-gray-900 pb-3 border-b border-gray-50">Contact Information</h3>
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <Field label="Phone" error={errors.contact_phone}><input value={data.contact_phone} onChange={e => setData('contact_phone', e.target.value)} className={inputClass} /></Field>
                     <Field label="Email" error={errors.contact_email}><input value={data.contact_email} onChange={e => setData('contact_email', e.target.value)} className={inputClass} /></Field>
                     <Field label="Address" error={errors.contact_address}><input value={data.contact_address} onChange={e => setData('contact_address', e.target.value)} className={inputClass} /></Field>
@@ -1088,9 +1182,9 @@ export default function Settings({
                   </div>
                 </div>
 
-                <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 space-y-5">
+                <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 sm:p-6 space-y-5">
                   <h3 className="font-bold text-gray-900 pb-3 border-b border-gray-50">Social Links</h3>
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <Field label="Facebook URL" error={errors.facebook_url}><input value={data.facebook_url} onChange={e => setData('facebook_url', e.target.value)} className={inputClass} placeholder="https://facebook.com/yourpage" /></Field>
                     <Field label="Instagram URL" error={errors.instagram_url}><input value={data.instagram_url} onChange={e => setData('instagram_url', e.target.value)} className={inputClass} placeholder="https://instagram.com/yourpage" /></Field>
                     <Field label="Twitter / X URL" error={errors.twitter_url}><input value={data.twitter_url} onChange={e => setData('twitter_url', e.target.value)} className={inputClass} placeholder="https://x.com/yourpage" /></Field>

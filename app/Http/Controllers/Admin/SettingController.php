@@ -6,6 +6,7 @@ use Inertia\Inertia;
 
 use App\Http\Controllers\Controller;
 use App\Models\Setting;
+use App\Services\BrandConsistencyService;
 use App\Support\PublicUploader;
 use App\Support\TemplateConfig;
 use Illuminate\Http\Request;
@@ -76,6 +77,8 @@ class SettingController extends Controller
         return Inertia::render('Admin/Settings', [
             'settings' => $settings,
             'initialTab' => $initialTab,
+            'appName' => app(BrandConsistencyService::class)->appName(),
+            'brandAudit' => fn () => app(BrandConsistencyService::class)->audit(),
             'templateStatus' => [
                 'template_1_assets' => is_file(public_path('templates/template-1/images/slide-01.jpg'))
                     && is_file(public_path('templates/template-1/images/banner-01.jpg')),
@@ -132,10 +135,22 @@ class SettingController extends Controller
             }
         }
 
+        $previousSiteName = $section === 'brand' ? site_name() : null;
+
         $this->persistSection($section, $data, $request);
 
+        $brandSynced = [];
+        if ($section === 'brand' && $request->boolean('sync_brand_fields')) {
+            $brandSync = app(BrandConsistencyService::class)->sync(
+                site_name(),
+                updateSiteName: false,
+                previousSiteName: $previousSiteName
+            );
+            $brandSynced = $brandSync['updated'];
+        }
+
         $payload = [
-            'message' => $this->sectionLabel($section) . ' saved.',
+            'message' => $this->sectionLabel($section) . ' saved.' . ($brandSynced !== [] ? ' Synced ' . count($brandSynced) . ' dependent brand field(s).' : ''),
             'section' => $section,
         ];
 
@@ -146,6 +161,7 @@ class SettingController extends Controller
             $payload['has_favicon'] = (bool) ($request->boolean('remove_favicon') ? false : setting('favicon'));
             $payload['seo_image_url'] = seo_image_url();
             $payload['has_seo_image'] = trim((string) setting('seo_share_image', '')) !== '';
+            $payload['brand_audit'] = app(BrandConsistencyService::class)->audit();
         }
 
         if ($section === 'tracking') {
@@ -164,6 +180,32 @@ class SettingController extends Controller
         }
 
         return back()->with('status', $payload['message']);
+    }
+
+    /** Align mismatched brand strings across Settings to either APP_NAME or active Site Name. */
+    public function syncBrand(Request $request, BrandConsistencyService $brands)
+    {
+        $data = $request->validate([
+            'mode' => ['nullable', 'in:app_name,site_name'],
+        ]);
+
+        $mode = $data['mode'] ?? 'site_name';
+        $target = $mode === 'app_name' ? $brands->appName() : site_name();
+        $result = $brands->sync($target, updateSiteName: $mode === 'app_name');
+
+        $message = $result['updated'] === []
+            ? "All brand settings are already aligned with \"{$result['target']}\"."
+            : 'Updated ' . count($result['updated']) . " setting(s) to \"{$result['target']}\" (" . implode(', ', $result['updated']) . ').';
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'message' => $message,
+                'updated' => $result['updated'],
+                'brand_audit' => $result['audit'],
+            ]);
+        }
+
+        return back()->with('status', $message);
     }
 
     /** Send a test email to the admin using the current mail settings. */

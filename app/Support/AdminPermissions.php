@@ -165,7 +165,7 @@ class AdminPermissions
             'check' => 'git_repository.execute', 'pull' => 'git_repository.execute', 'deploy' => 'git_repository.execute',
             'discardAndDeploy' => 'git_repository.execute', 'resetToRemote' => 'git_repository.execute', 'rollback' => 'git_repository.execute',
         ],
-        'SettingController' => ['edit' => 'settings.view', 'updateSection' => 'settings.edit', 'testMail' => 'settings.execute'],
+        'SettingController' => ['edit' => 'settings.view', 'updateSection' => 'settings.edit', 'syncBrand' => 'settings.edit', 'testMail' => 'settings.execute'],
         'SeoCompletionController' => ['index' => 'seo_completion.view', 'redirectAlias' => 'seo_completion.view', 'translate' => 'seo_completion.execute', 'store' => 'seo_completion.execute'],
         'TranslationSettingsController' => ['index' => 'translation_settings.view', 'update' => 'translation_settings.edit', 'test' => 'translation_settings.execute'],
         'DropshippingController' => [

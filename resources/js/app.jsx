@@ -3,13 +3,19 @@ import { createRoot } from 'react-dom/client';
 import { trackPageView } from '@/lib/tracking';
 import { seoPageTitle } from '@/lib/seoTitle';
 
-// Track SPA page views on every Inertia navigation and sync site name
+// Track SPA page views on every Inertia navigation and sync site branding meta tags
 router.on('navigate', (event) => {
   trackPageView(event.detail.page.url);
-  const currentSiteName = event.detail?.page?.props?.app?.name;
+  const appProps = event.detail?.page?.props?.app;
+  const currentSiteName = appProps?.name;
   if (currentSiteName) {
     const meta = document.querySelector('meta[name="site-name"]');
     if (meta) meta.setAttribute('content', currentSiteName);
+  }
+  const defaultMetaTitle = appProps?.settings?.default_meta_title;
+  if (defaultMetaTitle) {
+    const titleMeta = document.querySelector('meta[name="seo-default-title"]');
+    if (titleMeta) titleMeta.setAttribute('content', defaultMetaTitle);
   }
 });
 

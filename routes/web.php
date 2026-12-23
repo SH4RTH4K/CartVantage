@@ -136,9 +136,41 @@ Route::get('/page/{slug}', [PageController::class, 'show'])->name('page');
 
 // SEO
 Route::get('/manifest.webmanifest', function () {
-    return response(file_get_contents(public_path('manifest.webmanifest')), 200, [
-        'Content-Type' => 'application/manifest+json',
-    ]);
+    $siteName = site_name();
+    $trimmed = trim(preg_replace('/\s+/u', ' ', $siteName) ?? $siteName);
+    $shortName = mb_strlen($trimmed) <= 12
+        ? $trimmed
+        : (mb_strlen(explode(' ', $trimmed)[0] ?? '') >= 2 && mb_strlen(explode(' ', $trimmed)[0] ?? '') <= 12
+            ? explode(' ', $trimmed)[0]
+            : mb_substr($trimmed, 0, 12));
+
+    $iconPath = null;
+    foreach ([trim((string) setting('favicon', '')), trim((string) setting('logo', ''))] as $candidate) {
+        if ($candidate !== '' && branding_asset_is_usable($candidate) && str_ends_with(strtolower($candidate), '.png')) {
+            $rel = ltrim($candidate, '/');
+            if (is_file(public_path($rel))) {
+                $iconPath = asset($rel);
+                break;
+            }
+        }
+    }
+    $iconUrl = $iconPath ?: asset('theme/seo-preview.png');
+
+    return response()->json([
+        'name' => $siteName,
+        'short_name' => $shortName ?: 'CartVantage',
+        'start_url' => '/',
+        'display' => 'browser',
+        'theme_color' => '#f15a24',
+        'background_color' => '#ffffff',
+        'icons' => [
+            ['src' => $iconUrl, 'sizes' => '192x192', 'type' => 'image/png'],
+            ['src' => $iconUrl, 'sizes' => '512x512', 'type' => 'image/png'],
+        ],
+    ], 200, [
+        'Content-Type' => 'application/manifest+json; charset=utf-8',
+        'Cache-Control' => 'public, max-age=3600',
+    ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 })->name('manifest');
 Route::get('/.well-known/security.txt', SecurityTxtController::class)->name('security.txt');
 Route::get('/security.txt', SecurityTxtController::class)->name('security.txt.legacy');
@@ -468,6 +500,7 @@ Route::prefix('admin')->name('admin.')->group(function () {
             Route::post('settings/seo-completion', [SeoCompletionController::class, 'store'])->name('seo-completion.store');
         });
         Route::get('settings', [SettingController::class, 'edit'])->name('settings.edit');
+        Route::post('settings/brand/sync', [SettingController::class, 'syncBrand'])->name('settings.brand.sync');
         Route::get('settings/translation', [TranslationSettingsController::class, 'index'])->name('translation-settings.index');
         Route::put('settings/translation', [TranslationSettingsController::class, 'update'])->name('translation-settings.update');
         Route::post('settings/translation/test', [TranslationSettingsController::class, 'test'])->middleware('throttle:10,1')->name('translation-settings.test');

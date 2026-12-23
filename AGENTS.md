@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Repository guidance for AI coding agents working in **CartVantage** (storefront brand defaults: **SHARTHAK** / **TAQI LIFE**, Bangladesh BDT `৳` commerce platform).
+Repository guidance for AI coding agents working in **CartVantage** (default application brand: **CartVantage** / dynamic DB `site_name`, Bangladesh BDT `৳` commerce platform).
 
 ## 1. Project Overview & Tech Stack
 

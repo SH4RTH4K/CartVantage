@@ -26,7 +26,7 @@
         window.__setMetaPixelConsent?.(choice === 'granted', choice);
       } catch (error) {
         // Consent is still saved even if an optional analytics integration fails.
-        console.warn('TAQI LIFE marketing consent update failed', error);
+        console.warn('Storefront marketing consent update failed', error);
       }
     };
 
@@ -43,7 +43,7 @@
       try {
         window.__setMetaPixelConsent?.(savedChoice === 'granted', savedChoice);
       } catch (error) {
-        console.warn('TAQI LIFE marketing consent restore failed', error);
+        console.warn('Storefront marketing consent restore failed', error);
       }
     } else {
       banner.hidden = false;
@@ -51,7 +51,7 @@
       try {
         window.__setMetaPixelConsent?.(false, 'pending');
       } catch (error) {
-        console.warn('TAQI LIFE marketing consent initialization failed', error);
+        console.warn('Storefront marketing consent initialization failed', error);
       }
     }
 

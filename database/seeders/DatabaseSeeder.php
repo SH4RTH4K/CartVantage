@@ -35,9 +35,22 @@ class DatabaseSeeder extends Seeder
         $this->call(ContactMessageSeeder::class);
     }
 
+    private function brandName(): string
+    {
+        $name = trim((string) config('app.name', 'CartVantage'));
+
+        return $name !== '' ? $name : 'CartVantage';
+    }
+
+    private function brandSlug(): string
+    {
+        return Str::slug($this->brandName()) ?: 'cartvantage';
+    }
+
     private function seedUsers(): void
     {
-        $admin = User::firstOrNew(['email' => 'admin@sharthak.test']);
+        $domain = $this->brandSlug().'.test';
+        $admin = User::firstOrNew(['email' => "admin@{$domain}"]);
         $admin->forceFill([
             'name'              => 'Store Admin',
             'username'          => 'admin',
@@ -53,7 +66,7 @@ class DatabaseSeeder extends Seeder
 
         $admin->save();
 
-        $customer = User::firstOrNew(['email' => 'customer@sharthak.test']);
+        $customer = User::firstOrNew(['email' => "customer@{$domain}"]);
         $customer->forceFill([
             'name'              => 'Rahim Uddin',
             'password'          => Hash::make('password'),
@@ -68,21 +81,24 @@ class DatabaseSeeder extends Seeder
 
     private function seedSettings(): void
     {
+        $brand = $this->brandName();
+        $slug = $this->brandSlug();
+
         $settings = [
-            'site_name'                => 'SHARTHAK',
+            'site_name'                => $brand,
             'tagline'                  => 'Your everyday online marketplace',
             'logo'                     => '',
             'favicon'                  => '',
             'footer_text'              => 'Your everyday online marketplace - millions of products, flash deals and vouchers, delivered across the country.',
             'contact_phone'            => '+880 1700-000000',
             'whatsapp_number' => '01700000000',
-            'messenger_page' => 'sharthak.page',
-            'contact_email'            => 'support@sharthak.test',
+            'messenger_page' => "{$slug}.page",
+            'contact_email'            => "support@{$slug}.test",
             'contact_address'          => 'Dhaka 1207, Bangladesh',
             'contact_hours'            => 'Sat-Thu, 9am - 9pm',
             'contact_title'            => 'Get in touch',
             'contact_intro'            => 'We usually reply within a few hours.',
-            'search_placeholder'       => 'Search in SHARTHAK...',
+            'search_placeholder'       => "Search in {$brand}...",
             'facebook_url'             => 'https://facebook.com/',
             'instagram_url'            => 'https://instagram.com/',
             'twitter_url'              => 'https://twitter.com/',
@@ -102,9 +118,9 @@ class DatabaseSeeder extends Seeder
             'shipping_outside_label'   => 'Outside Dhaka',
             'currency_symbol'          => "\u{09F3}",
             'currency_code'            => 'BDT',
-            'default_meta_title'       => 'SHARTHAK - Online Shopping Marketplace',
-            'default_meta_description' => 'SHARTHAK - flash deals, vouchers and millions of products. Fast delivery and Cash on Delivery across Bangladesh.',
-            'default_meta_keywords'    => 'SHARTHAK, marketplace, online shopping, flash sale, vouchers, bangladesh',
+            'default_meta_title'       => "{$brand} - Online Shopping Marketplace",
+            'default_meta_description' => "{$brand} - flash deals, vouchers and millions of products. Fast delivery and Cash on Delivery across Bangladesh.",
+            'default_meta_keywords'    => strtolower("{$brand}, marketplace, online shopping, flash sale, vouchers, bangladesh"),
             'tracking_gtm_id'          => '',
             'tracking_ga4_id'          => '',
             'tracking_meta_pixel_id'   => '',
@@ -113,7 +129,7 @@ class DatabaseSeeder extends Seeder
             'customer_approval_required' => '0',
             'show_brands_marquee'      => '1',
             'brands_marquee'           => 'Volt, Pixel, Nimbus, Aero, Quanta, Core',
-            'header_promo_text'        => "\u{1F4F1} Save more on the SHARTHAK app",
+            'header_promo_text'        => "\u{1F4F1} Save more on the {$brand} app",
             'header_promo_link'        => '/shop',
             'shop_subtitle'            => 'Browse electronics, fashion, home & living and more - flash deals every day.',
             'flash_sale_ends_at'       => now()->addDays(2)->format('Y-m-d H:i:s'),
@@ -140,8 +156,8 @@ class DatabaseSeeder extends Seeder
             'mail_username'            => '',
             'mail_password'            => '',
             'mail_encryption'          => 'tls',
-            'mail_from_address'        => 'no-reply@sharthak.test',
-            'mail_from_name'           => 'SHARTHAK',
+            'mail_from_address'        => "no-reply@{$slug}.test",
+            'mail_from_name'           => $brand,
             'template_1_site_name_style' => 'default',
         ];
 
@@ -181,6 +197,7 @@ class DatabaseSeeder extends Seeder
             ['Watches', "\u{231A}", 'Smart watches and classic timepieces.'],
         ];
 
+        $brand = $this->brandName();
         $categories = [];
         foreach ($data as $i => [$name, $icon, $desc]) {
             $slug = Str::slug($name);
@@ -194,9 +211,9 @@ class DatabaseSeeder extends Seeder
                     'menu_order'       => $i,
                     'position'         => $i,
                     'is_active'        => true,
-                    'meta_title'       => "{$name} - Buy Online in Bangladesh | SHARTHAK",
-                    'meta_description' => "Shop {$name} at SHARTHAK marketplace. {$desc} Fast delivery and Cash on Delivery.",
-                    'meta_keywords'    => Str::slug($name, ', ') . ", {$name}, online marketplace bangladesh, SHARTHAK",
+                    'meta_title'       => "{$name} - Buy Online in Bangladesh | {$brand}",
+                    'meta_description' => "Shop {$name} at {$brand} marketplace. {$desc} Fast delivery and Cash on Delivery.",
+                    'meta_keywords'    => Str::slug($name, ', ') . ", {$name}, online marketplace bangladesh, {$brand}",
                 ]
             );
         }
@@ -206,11 +223,12 @@ class DatabaseSeeder extends Seeder
 
     private function seedFeatures(): void
     {
+        $brand = $this->brandName();
         $features = [
             ['M3 7h11v8H3zM14 10h4l3 3v2h-7', 'Free Delivery', "Orders over \u{09F3}2,000"],
             ['M3 3h2l2 12h11l2-8H7', "\u{09F3}500 Vouchers", 'Collect & save'],
             ['M3 12a9 9 0 1 0 9-9 M3 5v4h4', 'Easy Returns', '7-day policy'],
-            ['M12 3l8 4v5c0 5-3.5 7.5-8 9-4.5-1.5-8-4-8-9V7z', 'SHARTHAK Mall', '100% authentic brands'],
+            ['M12 3l8 4v5c0 5-3.5 7.5-8 9-4.5-1.5-8-4-8-9V7z', "{$brand} Mall", '100% authentic brands'],
         ];
         foreach ($features as $i => [$icon, $title, $subtitle]) {
             Feature::updateOrCreate(
@@ -318,6 +336,8 @@ class DatabaseSeeder extends Seeder
 
         $ratings = [4.4, 4.6, 4.7, 4.8, 4.9];
 
+        $brandName = $this->brandName();
+
         foreach ($catalog as $catSlug => $items) {
             if (! isset($categories[$catSlug])) {
                 continue;
@@ -333,7 +353,7 @@ class DatabaseSeeder extends Seeder
                     [
                         'category_id'       => $category->id,
                         'name'              => $name,
-                        'sku'               => 'SZ-' . strtoupper(Str::substr(md5($slug), 0, 6)),
+                        'sku'               => 'CV-' . strtoupper(Str::substr(md5($slug), 0, 6)),
                         'brand'             => $brand,
                         'short_description' => $this->shortDescription($name, $category->name),
                         'description'       => $this->longDescription($name, $brand, $category->name),
@@ -350,9 +370,9 @@ class DatabaseSeeder extends Seeder
                         'flash_sale_progress'=> 50,
                         'rating'            => $ratings[array_rand($ratings)],
                         'reviews_count'     => random_int(24, 480),
-                        'meta_title'        => "{$name} - {$brand} | Buy Online at SHARTHAK",
-                        'meta_description'  => "Buy {$name} by {$brand} at SHARTHAK marketplace. " . $this->shortDescription($name, $category->name) . ' Fast delivery and Cash on Delivery.',
-                        'meta_keywords'     => strtolower("{$name}, {$brand}, {$category->name}, buy {$name} online, SHARTHAK, bangladesh marketplace"),
+                        'meta_title'        => "{$name} - {$brand} | Buy Online at {$brandName}",
+                        'meta_description'  => "Buy {$name} by {$brand} at {$brandName} marketplace. " . $this->shortDescription($name, $category->name) . ' Fast delivery and Cash on Delivery.',
+                        'meta_keywords'     => strtolower("{$name}, {$brand}, {$category->name}, buy {$name} online, {$brandName}, bangladesh marketplace"),
                     ]
                 );
 
@@ -409,10 +429,11 @@ class DatabaseSeeder extends Seeder
             return;
         }
 
+        $brand = $this->brandName();
         $samples = [
             [5, 'Excellent quality', 'Exactly as described. Fast delivery and well packed. Highly recommended.'],
             [4, 'Good value', 'Solid product for the price. Packaging was neat and delivery was on time.'],
-            [5, 'Loved it', 'Great store experience. Will order again from SHARTHAK.'],
+            [5, 'Loved it', "Great store experience. Will order again from {$brand}."],
             [3, 'Okay overall', 'Product is fine but shipping took a bit longer than expected.'],
             [4, 'Happy with purchase', 'Works as expected. Customer support was helpful when I asked about size.'],
             [5, 'Perfect', 'Premium feel and authentic brand. COD was convenient.'],
@@ -470,15 +491,19 @@ class DatabaseSeeder extends Seeder
 
     private function shortDescription(string $name, string $category): string
     {
-        return "Shop {$name} from our {$category} collection - authentic products at SHARTHAK marketplace.";
+        $brand = $this->brandName();
+
+        return "Shop {$name} from our {$category} collection - authentic products at {$brand} marketplace.";
     }
 
     private function longDescription(string $name, string $brand, string $category): string
     {
+        $store = $this->brandName();
+
         return implode("\n\n", [
-            "The {$name} by {$brand} is a top pick in our {$category} category. Shop genuine products at SHARTHAK with secure checkout and nationwide delivery.",
+            "The {$name} by {$brand} is a top pick in our {$category} category. Shop genuine products at {$store} with secure checkout and nationwide delivery.",
             'Every listing is checked before it goes live. Choose your preferred option at checkout and enjoy secure packaging from warehouse to doorstep.',
-            "Part of the SHARTHAK {$category} collection, this product is backed by our easy return policy. Order today and pay conveniently with Cash on Delivery or mobile banking anywhere in Bangladesh.",
+            "Part of the {$store} {$category} collection, this product is backed by our easy return policy. Order today and pay conveniently with Cash on Delivery or mobile banking anywhere in Bangladesh.",
             'Warranty and care instructions follow the brand guidelines included with your order.',
         ]);
     }

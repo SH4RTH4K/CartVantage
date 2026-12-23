@@ -1,5 +1,5 @@
 /* =========================================================================
-   SHOPZY — Theme JavaScript (vanilla, no dependencies, 100% original)
+   CartVantage — Theme JavaScript (vanilla, no dependencies, 100% original)
    header scroll, mega menu, mobile menu, cart drawer, add-to-cart, wishlist,
    hero slider, flash countdown, qty steppers, reveal, back-to-top, gallery,
    tabs, accordions, filters, toast.
@@ -11,8 +11,8 @@
 
   /* ---------------- Cart ---------------- */
   const Cart = {
-    items: JSON.parse(localStorage.getItem("shopzy_cart") || "[]"),
-    save() { localStorage.setItem("shopzy_cart", JSON.stringify(this.items)); },
+    items: JSON.parse(localStorage.getItem("cartvantage_cart") || localStorage.getItem("shopzy_cart") || "[]"),
+    save() { localStorage.setItem("cartvantage_cart", JSON.stringify(this.items)); },
     count() { return this.items.reduce((n, i) => n + i.qty, 0); },
     subtotal() { return this.items.reduce((n, i) => n + i.price * i.qty, 0); },
     add(p) { const f = this.items.find((i) => i.id === p.id); if (f) f.qty += p.qty || 1; else this.items.push({ ...p, qty: p.qty || 1 }); this.save(); },

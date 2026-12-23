@@ -16,18 +16,18 @@ class SeoCompletionService
     public const FIELDS = ['meta_title', 'meta_description', 'meta_keywords'];
 
     private const CATEGORY_COPY = [
-        'mens-fashion' => "Shop men's fashion at TAQI LIFE in Bangladesh. Explore clothing and accessories, compare product details and choose styles for everyday wear.",
-        'womens-fashion' => "Shop women's fashion at TAQI LIFE in Bangladesh. Explore clothing and accessories, compare product details and find styles for your wardrobe.",
-        'kids-zone' => 'Explore the Kids Zone at TAQI LIFE in Bangladesh. Browse products for children and compare sizes, features and product details before choosing.',
-        'gadgets-electronics' => 'Shop gadgets and electronics at TAQI LIFE in Bangladesh. Compare specifications and features to find devices and accessories for your needs.',
-        'watches' => 'Browse watches at TAQI LIFE in Bangladesh. Explore available styles and compare designs, features and product specifications before choosing.',
-        'home-lifestyle' => 'Explore Home & Lifestyle at TAQI LIFE in Bangladesh. Browse products for your home and daily routine, and compare features and product details.',
-        'foods' => 'Explore the Foods collection at TAQI LIFE in Bangladesh. Check product descriptions, ingredients and available listings before placing your order.',
-        'customize-and-gift' => 'Explore Customize & Gift at TAQI LIFE in Bangladesh. Browse gift ideas and check each product for designs, options and customization details.',
-        'winter' => 'Browse the Winter collection at TAQI LIFE in Bangladesh. Compare product details, materials and sizes to choose items for the cooler season.',
-        'miscellaneous-products' => 'Browse miscellaneous products at TAQI LIFE in Bangladesh. Compare features, specifications and product details before choosing.',
-        'supplier-category-offer' => 'Explore the offer collection at TAQI LIFE in Bangladesh. Review individual product listings, specifications and current prices before ordering.',
-        'hoco' => 'Explore the HOCO collection at TAQI LIFE in Bangladesh. Check the latest product listings and compare model specifications before ordering.',
+        'mens-fashion' => "Shop men's fashion at {store} in Bangladesh. Explore clothing and accessories, compare product details and choose styles for everyday wear.",
+        'womens-fashion' => "Shop women's fashion at {store} in Bangladesh. Explore clothing and accessories, compare product details and find styles for your wardrobe.",
+        'kids-zone' => 'Explore the Kids Zone at {store} in Bangladesh. Browse products for children and compare sizes, features and product details before choosing.',
+        'gadgets-electronics' => 'Shop gadgets and electronics at {store} in Bangladesh. Compare specifications and features to find devices and accessories for your needs.',
+        'watches' => 'Browse watches at {store} in Bangladesh. Explore available styles and compare designs, features and product specifications before choosing.',
+        'home-lifestyle' => 'Explore Home & Lifestyle at {store} in Bangladesh. Browse products for your home and daily routine, and compare features and product details.',
+        'foods' => 'Explore the Foods collection at {store} in Bangladesh. Check product descriptions, ingredients and available listings before placing your order.',
+        'customize-and-gift' => 'Explore Customize & Gift at {store} in Bangladesh. Browse gift ideas and check each product for designs, options and customization details.',
+        'winter' => 'Browse the Winter collection at {store} in Bangladesh. Compare product details, materials and sizes to choose items for the cooler season.',
+        'miscellaneous-products' => 'Browse miscellaneous products at {store} in Bangladesh. Compare features, specifications and product details before choosing.',
+        'supplier-category-offer' => 'Explore the offer collection at {store} in Bangladesh. Review individual product listings, specifications and current prices before ordering.',
+        'hoco' => 'Explore the HOCO collection at {store} in Bangladesh. Check the latest product listings and compare model specifications before ordering.',
     ];
 
     public function summary(): array
@@ -139,7 +139,7 @@ class SeoCompletionService
             $description = rtrim($description, ' .').'.'.$ending;
         }
         if ($record instanceof Category && isset(self::CATEGORY_COPY[$record->slug])) {
-            $description = str_replace('TAQI LIFE', $store, self::CATEGORY_COPY[$record->slug]);
+            $description = str_replace('{store}', $store, self::CATEGORY_COPY[$record->slug]);
         }
         $keywordTitle = $this->plain($record->meta_title) ?: $title;
         $keywordCore = trim(explode('|', $keywordTitle)[0]);

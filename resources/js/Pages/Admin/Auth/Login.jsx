@@ -1,6 +1,8 @@
 import { Head, Link, useForm } from '@inertiajs/react';
 
 export default function AdminLogin({ app }) {
+  const loginBrand = app?.name || 'CartVantage';
+  const loginInitial = loginBrand.trim().slice(0, 1).toUpperCase() || 'C';
   const { data, setData, post, processing, errors } = useForm({ username: '', password: '' });
 
   const submit = (e) => {
@@ -17,9 +19,9 @@ export default function AdminLogin({ app }) {
           <div className="text-center mb-8">
             {app?.logo_url
               ? <img src={app.logo_url} alt="" className="h-14 w-14 rounded-2xl object-contain mx-auto mb-4" />
-              : <div className="h-14 w-14 rounded-2xl bg-orange-500 flex items-center justify-center mx-auto mb-4"><span className="text-white font-bold text-2xl">S</span></div>
+              : <div className="h-14 w-14 rounded-2xl bg-orange-500 flex items-center justify-center mx-auto mb-4"><span className="text-white font-bold text-2xl">{loginInitial}</span></div>
             }
-            <h1 className="text-2xl font-bold text-white">{app?.name || 'SHARTHAK'} Admin</h1>
+            <h1 className="text-2xl font-bold text-white">{loginBrand} Admin</h1>
             <p className="text-white/40 text-sm mt-1">Sign in to your admin account</p>
           </div>
 
@@ -83,7 +85,7 @@ export default function AdminLogin({ app }) {
           </div>
 
           <p className="text-center text-white/30 text-xs mt-6">
-            &copy; {new Date().getFullYear()} {app?.name}. Admin Portal.
+            &copy; {new Date().getFullYear()} {loginBrand}. Admin Portal.
           </p>
         </div>
       </div>

@@ -49,7 +49,7 @@ export function readStoredJson(area, key, fallback = null) {
   }
 }
 
-export function imageUrl(path, seed = 'SHARTHAK') {
+export function imageUrl(path, seed = 'CartVantage') {
   if (path) {
     const value = String(path).trim();
 

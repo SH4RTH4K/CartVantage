@@ -1,5 +1,5 @@
 /* =========================================================================
-   Shopzy storefront JS — server-backed cart + Ecommerce6-Shopzy theme UI behaviours.
+   CartVantage storefront JS — server-backed cart + theme UI behaviours.
    ========================================================================= */
 (function () {
   "use strict";
@@ -369,10 +369,10 @@
 
   let toastTimer;
   function toast(msg) {
-    let t = $("#toast") || $("#Shopzy-toast");
+    let t = $("#toast") || $("#CartVantage-toast") || $("#Shopzy-toast");
     if (!t) {
       t = document.createElement("div");
-      t.id = "Shopzy-toast";
+      t.id = "CartVantage-toast";
       t.className = "fixed bottom-6 left-1/2 -translate-x-1/2 z-[9999] bg-ink text-white text-sm px-5 py-3 rounded-xl shadow-lg opacity-0 transition-opacity duration-300 pointer-events-none";
       t.setAttribute("aria-live", "polite");
       document.body.appendChild(t);

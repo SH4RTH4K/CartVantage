@@ -135,10 +135,10 @@ return [
 
     'testing_mode' => filter_var(env('TESTING_MODE', false), FILTER_VALIDATE_BOOLEAN),
 
-    'testing_admin_email' => env('TESTING_ADMIN_EMAIL', 'admin@sharthak.test'),
+    'testing_admin_email' => env('TESTING_ADMIN_EMAIL', 'admin@cartvantage.test'),
 
     'testing_admin_password' => env('TESTING_ADMIN_PASSWORD', 'password'),
-    'testing_customer_email' => env('TESTING_CUSTOMER_EMAIL', 'customer@sharthak.test'),
+    'testing_customer_email' => env('TESTING_CUSTOMER_EMAIL', 'customer@cartvantage.test'),
 
     'testing_customer_password' => env('TESTING_CUSTOMER_PASSWORD', 'password'),
 

@@ -8,14 +8,18 @@ class SecurityTxtController extends Controller
 {
     public function __invoke(): Response
     {
+        $host = strtolower((string) parse_url(url('/'), PHP_URL_HOST)) ?: 'localhost';
+        $fallbackSlug = strtolower((string) preg_replace('/[^a-z0-9]+/i', '', site_name())) ?: 'cartvantage';
+        $fallbackDomain = str_contains($host, '.') && ! filter_var($host, FILTER_VALIDATE_IP) ? preg_replace('/^www\./', '', $host) : "{$fallbackSlug}.test";
         // Keep this aligned with the email published on the contact page.
-        $contactEmail = trim((string) setting('contact_email', '')) ?: 'support@taqilife.com';
+        $contactEmail = trim((string) setting('contact_email', '')) ?: "support@{$fallbackDomain}";
         $expires = now('UTC')->addYear()->format('Y-m-d\TH:i:s\Z');
+        $canonical = route('security.txt');
         $body = implode("\n", [
             'Contact: mailto:'.$contactEmail,
             'Expires: '.$expires,
             'Preferred-Languages: en, bn',
-            'Canonical: https://taqilife.com/.well-known/security.txt',
+            'Canonical: '.$canonical,
             '',
         ]);
 

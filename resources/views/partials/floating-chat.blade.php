@@ -9,8 +9,9 @@
       $whatsapp = '8801700000000';
   }
 
-  $messenger = trim((string) setting('messenger_page', 'sharthak.page'));
-  $messenger = ltrim($messenger !== '' ? $messenger : 'sharthak.page', '/@');
+  $defaultMessengerSlug = strtolower((string) preg_replace('/[^a-z0-9]+/i', '', site_name())) ?: 'cartvantage';
+  $messenger = trim((string) setting('messenger_page', "{$defaultMessengerSlug}.page"));
+  $messenger = ltrim($messenger !== '' ? $messenger : "{$defaultMessengerSlug}.page", '/@');
 @endphp
 
 <div id="floatingChat" class="floating-chat" aria-live="polite">

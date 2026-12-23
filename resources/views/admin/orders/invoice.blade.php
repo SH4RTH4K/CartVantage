@@ -1343,7 +1343,7 @@
 
             ctx.fillStyle = '#152238';
             ctx.font = '700 30px Arial, sans-serif';
-            ctx.fillText(sheet.querySelector('.brand-title')?.innerText?.trim() || 'TAQI LIFE', left + (logoImage ? 78 : 0), y + 16);
+            ctx.fillText(sheet.querySelector('.brand-title')?.innerText?.trim() || @json(site_name()), left + (logoImage ? 78 : 0), y + 16);
             ctx.font = '700 13px Arial, sans-serif';
             ctx.fillStyle = '#0f8b72';
             ctx.fillText(sheet.querySelector('.brand-kicker')?.innerText?.trim() || '', left + (logoImage ? 78 : 0), y + 42);

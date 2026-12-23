@@ -152,8 +152,8 @@ export default function StorefrontLayout({ children, title, description, activeC
   const headerTaglineSize = Math.min(24, Math.max(8, Number(chatSettings.header_tagline_size) || 11));
   const siteName = app?.name || 'CartVantage';
   const searchPlaceholder = chatSettings.search_placeholder?.trim() || 'Search products, brands, or SKUs...';
-  const headerSiteName = /^taqi\s*life$/i.test(siteName) ? 'T\u2009A\u2009Q\u2009I\u2003L\u2009I\u2009F\u2009E' : siteName;
-  const focusSiteName = /^taqi\s*life$/i.test(siteName) ? 'TAQI LIFE' : siteName;
+  const headerSiteName = siteName;
+  const focusSiteName = siteName;
   const storefrontTemplate = chatSettings.storefront_template === 'template-1' ? 'template-1' : 'template-2';
   const templatePreview = chatSettings.template_preview;
   const isTemplateOne = storefrontTemplate === 'template-1';
@@ -616,7 +616,7 @@ export default function StorefrontLayout({ children, title, description, activeC
                 ? <img src={app.logo_url} alt="" width="320" height="320" decoding="async" className="w-auto max-w-[140px] max-h-11 md:max-h-14 lg:max-h-16 xl:max-w-[180px] xl:max-h-[var(--logo-h)] object-contain" style={{ '--logo-h': `${headerLogoHeight}px` }} />
                 : null
               }
-              <div className="hidden sm:flex w-40 min-w-0 flex-col items-start text-left leading-tight">
+              <div className="flex min-w-0 max-w-[145px] sm:max-w-[205px] lg:max-w-[240px] flex-col items-start text-left leading-tight">
                 {isTemplateOne && templateOneSiteNameStyle === 'particle' ? (
                   <Suspense fallback={<span className="truncate font-black tracking-tight text-[#0b1c21]" style={{ fontSize: `${headerTitleSize}px` }}>{siteName}</span>}>
                     <ParticleText
@@ -656,9 +656,9 @@ export default function StorefrontLayout({ children, title, description, activeC
                     />
                   </Suspense>
                 ) : (
-                  <span className="truncate font-black tracking-tight text-[#0b1c21]" style={{ fontSize: `${headerTitleSize}px` }}>{siteName}</span>
+                  <span className="w-full truncate font-black tracking-tight text-[#0b1c21]" style={{ fontSize: `${headerTitleSize}px` }}>{siteName}</span>
                 )}
-                {app?.tagline && <span className="mt-0.5 truncate font-medium text-gray-500" style={{ fontSize: `${headerTaglineSize}px` }}>{app.tagline}</span>}
+                {app?.tagline && <span className="hidden sm:block mt-0.5 w-full truncate font-medium text-gray-500" style={{ fontSize: `${headerTaglineSize}px` }}>{app.tagline}</span>}
               </div>
             </Link>
 

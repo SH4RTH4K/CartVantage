@@ -5,7 +5,6 @@
     $size = $size ?? 'md';
     $class = $class ?? '';
     $iconOnly = $iconOnly ?? false;
-    $custom = has_custom_logo();
 
     $iconClass = match ($size) {
         'sm' => 'h-8 w-8',
@@ -17,15 +16,13 @@
         'lg' => 'text-2xl',
         default => 'text-xl sm:text-2xl',
     };
-
-    $isSharthak = strcasecmp((string) $name, 'SHARTHAK') === 0;
 @endphp
 
 <a href="{{ $href }}" class="flex items-center gap-2 shrink-0 min-w-0 {{ $class }}" aria-label="{{ $name }}">
   <img src="{{ logo_url() }}" alt="" class="{{ $iconClass }} object-contain shrink-0" />
   @unless($iconOnly)
     <span class="font-display font-extrabold tracking-tight {{ $textClass }} truncate leading-none {{ $light ? 'text-white' : 'text-ink' }}">
-      {{ $isSharthak ? 'SHARTHAK' : $name }}
+      {{ $name }}
     </span>
   @endunless
 </a>

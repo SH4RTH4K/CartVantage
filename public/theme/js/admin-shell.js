@@ -1,4 +1,4 @@
-/* Shopzy Laravel admin shell — mobile sidebar + scroll chaining */
+/* CartVantage admin shell — mobile sidebar + scroll chaining */
 (function () {
   var sb = document.getElementById('sidebar');
   var bd = document.getElementById('backdrop');

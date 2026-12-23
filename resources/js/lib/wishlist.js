@@ -1,4 +1,5 @@
-const STORAGE_KEY = 'sharthak_wishlist';
+const STORAGE_KEY = 'cartvantage_wishlist';
+const LEGACY_STORAGE_KEY = 'sharthak_wishlist';
 
 let wishlistCache = null;
 const wishlistListeners = new Set();
@@ -7,7 +8,7 @@ let wishlistBound = false;
 export const readStoredWishlist = () => {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return [];
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(STORAGE_KEY) || window.localStorage.getItem(LEGACY_STORAGE_KEY);
     const parsed = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed) ? parsed : [];
   } catch {
@@ -21,6 +22,7 @@ export const writeStoredWishlist = (items) => {
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
+      window.localStorage.removeItem(LEGACY_STORAGE_KEY);
     }
   } catch {
     // Ignore storage quota / private-browsing exceptions cleanly.

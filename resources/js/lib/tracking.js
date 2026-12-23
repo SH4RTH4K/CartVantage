@@ -1,5 +1,5 @@
 /**
- * SHARTHAK — Central Tracking Utility
+ * CartVantage — Central Tracking Utility
  *
  * Reads GTM / GA4 / Meta Pixel IDs from window.__tracking (injected by blade).
  * Sends events to all enabled platforms in one call.

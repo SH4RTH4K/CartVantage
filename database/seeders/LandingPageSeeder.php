@@ -22,6 +22,8 @@ class LandingPageSeeder extends Seeder
             LandingPageDesigns::setVisible($design, true);
         }
 
+        $brand = trim((string) config('app.name', 'CartVantage')) ?: 'CartVantage';
+
         $pages = [
             [
                 'slug'       => 'sfltar-rodmzap-5ti-mastarpis-bi-pacchen-matr-699-takay',
@@ -31,13 +33,13 @@ class LandingPageSeeder extends Seeder
             ],
             [
                 'slug'       => 'chilora-landing',
-                'title'      => 'SHARTHAK X1 (টকিং লার্নিং বুক)',
+                'title'      => "{$brand} X1 (টকিং লার্নিং বুক)",
                 'design'     => 'chilora',
                 'hero_title' => 'বাচ্চাদের মেধা বিকাশের সেরা উপহার',
             ],
             [
                 'slug'       => 'nuraya-landing',
-                'title'      => 'SHARTHAK X2 (সালাত হিজাব)',
+                'title'      => "{$brand} X2 (সালাত হিজাব)",
                 'design'     => 'nuraya',
                 'hero_title' => '১০০% সুতি অরবিন্দ ভয়েলের সালাত হিজাব',
             ],

@@ -42,6 +42,7 @@ Thumbs.db
 /test.jpg
 /tmp_*
 /tmp/
+/.responsive-check/
 /trigger.php
 /update_tables2.cjs
 

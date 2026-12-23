@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Setting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -22,8 +23,8 @@ class MobileMetadataTest extends TestCase
         $this->assertStringContainsString('application/manifest+json', (string) $response->headers->get('Content-Type'));
 
         $manifest = json_decode($response->getContent(), true, 512, JSON_THROW_ON_ERROR);
-        $this->assertSame('TAQI LIFE', $manifest['name']);
-        $this->assertSame('TAQI', $manifest['short_name']);
+        $this->assertSame('CartVantage', $manifest['name']);
+        $this->assertSame('CartVantage', $manifest['short_name']);
         $this->assertSame('browser', $manifest['display']);
         $this->assertSame('#f15a24', $manifest['theme_color']);
         $this->assertSame(['192x192', '512x512'], array_column($manifest['icons'], 'sizes'));
@@ -32,6 +33,11 @@ class MobileMetadataTest extends TestCase
             $this->assertFileExists(public_path(ltrim(parse_url($icon['src'], PHP_URL_PATH), '/')));
             $this->assertSame('image/png', $icon['type']);
         }
+
+        Setting::put('site_name', 'TAQI LIFE');
+        $custom = json_decode($this->get('/manifest.webmanifest')->assertOk()->getContent(), true, 512, JSON_THROW_ON_ERROR);
+        $this->assertSame('TAQI LIFE', $custom['name']);
+        $this->assertSame('TAQI LIFE', $custom['short_name']);
     }
 
     public function test_theme_color_and_manifest_are_present_across_public_page_types(): void

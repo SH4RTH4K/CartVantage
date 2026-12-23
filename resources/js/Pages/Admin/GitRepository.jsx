@@ -271,7 +271,7 @@ export default function GitRepository({
 
           {status?.commits?.length > 0 && (
             <div className="mt-5 rounded-2xl border border-slate-100 overflow-hidden">
-              <div className="lg:hidden divide-y divide-slate-100">
+              <div className="xl:hidden divide-y divide-slate-100">
                 {status.commits.map(commit => (
                   <div key={`mc-${commit.hash}`} className="p-3.5 space-y-1">
                     <div className="flex items-center justify-between gap-2">
@@ -283,7 +283,7 @@ export default function GitRepository({
                   </div>
                 ))}
               </div>
-              <div className="hidden lg:block overflow-x-auto">
+              <div className="hidden xl:block overflow-x-auto">
                 <table className="w-full text-left text-sm"><thead className="bg-slate-50 text-[10px] uppercase tracking-widest text-slate-400"><tr><th className="px-4 py-3">Commit</th><th className="px-4 py-3">Subject</th><th className="px-4 py-3">Author</th><th className="px-4 py-3">Date</th></tr></thead><tbody className="divide-y divide-slate-100">{status.commits.map(commit => <tr key={commit.hash}><td className="px-4 py-3 whitespace-nowrap"><code className="rounded bg-slate-100 px-2 py-1 text-xs">{commit.short}</code></td><td className="px-4 py-3 font-medium text-slate-700">{commit.subject}</td><td className="px-4 py-3 text-slate-500 whitespace-nowrap">{commit.author}</td><td className="px-4 py-3 text-slate-500 whitespace-nowrap">{dateValue(commit.date)}</td></tr>)}</tbody></table>
               </div>
             </div>
@@ -295,7 +295,7 @@ export default function GitRepository({
               {canExecute && status.status === 'Diverged Branch' && <ActionButton tone="danger" disabled={busy || !settings.enabled} onClick={() => confirmAndRun('post', '/admin/system/git-repository/reset-to-remote', { confirmation: 'RESET TO GITHUB' }, 'This moves the server branch to GitHub and keeps the current server-only history on a local recovery branch. Continue?')}>Recover branch history</ActionButton>}
               {canExecute && status.status === 'Local Changes Detected' && <ActionButton tone="danger" disabled={busy || !settings.enabled} onClick={() => confirmAndRun('post', '/admin/system/git-repository/reset-to-remote', { confirmation: 'RESET TO GITHUB AND DISCARD LOCAL CHANGES' }, 'This discards tracked server edits and moves the server branch to GitHub. Server-only commits are saved on a local recovery branch; untracked files are kept. Continue?')}>Discard edits & recover</ActionButton>}
             </div>
-            <div className="lg:hidden divide-y divide-slate-100 bg-white">
+            <div className="xl:hidden divide-y divide-slate-100 bg-white">
               {status.local_commits.map(commit => (
                 <div key={`ml-${commit.hash}`} className="p-3.5 space-y-1">
                   <div className="flex items-center justify-between gap-2">
@@ -307,7 +307,7 @@ export default function GitRepository({
                 </div>
               ))}
             </div>
-            <div className="hidden lg:block overflow-x-auto bg-white">
+            <div className="hidden xl:block overflow-x-auto bg-white">
               <table className="w-full text-left text-sm"><thead className="text-[10px] uppercase tracking-widest text-slate-400"><tr><th className="px-4 py-3">Commit</th><th className="px-4 py-3">Subject</th><th className="px-4 py-3">Author</th><th className="px-4 py-3">Date</th></tr></thead><tbody className="divide-y divide-slate-100">{status.local_commits.map(commit => <tr key={commit.hash}><td className="px-4 py-3 whitespace-nowrap"><code className="rounded bg-slate-100 px-2 py-1 text-xs">{commit.short}</code></td><td className="px-4 py-3 font-medium text-slate-700">{commit.subject}</td><td className="px-4 py-3 text-slate-500 whitespace-nowrap">{commit.author}</td><td className="px-4 py-3 text-slate-500 whitespace-nowrap">{dateValue(commit.date)}</td></tr>)}</tbody></table>
             </div>
           </div>}
@@ -331,8 +331,8 @@ export default function GitRepository({
             </div>
           </div>
 
-          {/* Mobile & tablet cards (<1024px) */}
-          <div className="mt-4 lg:hidden divide-y divide-slate-100 rounded-2xl border border-slate-100">
+          {/* Mobile, tablet & 1024px laptop cards (<1280px) */}
+          <div className="mt-4 xl:hidden divide-y divide-slate-100 rounded-2xl border border-slate-100">
             {filteredHistory.length === 0 ? (
               <p className="px-4 py-8 text-center text-sm text-slate-400">No deployments match the current filter.</p>
             ) : filteredHistory.map(item => (
@@ -357,7 +357,7 @@ export default function GitRepository({
             ))}
           </div>
 
-          <div className="mt-4 hidden lg:block overflow-x-auto"><table className="w-full text-left text-sm"><thead className="border-b border-slate-100 text-[10px] uppercase tracking-widest text-slate-400"><tr><th className="px-3 py-3 whitespace-nowrap">Date</th><th className="px-3 py-3">Change</th><th className="px-3 py-3 whitespace-nowrap">Commit</th><th className="px-3 py-3 whitespace-nowrap">Checks</th><th className="px-3 py-3 whitespace-nowrap">Status</th><th className="px-3 py-3 text-right whitespace-nowrap">Action</th></tr></thead><tbody className="divide-y divide-slate-100">{filteredHistory.length === 0 ? <tr><td colSpan="6" className="px-3 py-10 text-center text-sm text-slate-400">No deployments recorded yet.</td></tr> : filteredHistory.map(item => <tr key={item.id}><td className="px-3 py-3 text-slate-500 text-xs whitespace-nowrap">{dateValue(item.completed_at || item.started_at)}</td><td className="max-w-[260px] px-3 py-3 font-medium text-slate-700 break-words">{item.commit_subject || `${item.commits_applied || 0} commit(s)`}</td><td className="px-3 py-3 whitespace-nowrap"><code className="text-xs text-slate-500">{shortCommit(item.deployed_commit || item.target_commit)}</code></td><td className="px-3 py-3 text-xs text-slate-500 whitespace-nowrap">Migration: {item.migration_status || '—'}<br />Health: {item.health_status || '—'}</td><td className="px-3 py-3 whitespace-nowrap"><StatusPill value={item.status === 'success' ? 'Completed' : item.status} /></td><td className="px-3 py-3 text-right whitespace-nowrap">{canExecute && item.status === 'success' && !item.rollback_of && <ActionButton tone="light" disabled={busy} onClick={() => confirmAndRun('post', `/admin/system/git-repository/rollback/${item.id}`, {}, 'Roll back source to the previous recorded commit and clear caches (no database backup or migration rollback)?')}>Rollback</ActionButton>}</td></tr>)}</tbody></table></div>
+          <div className="mt-4 hidden xl:block overflow-x-auto"><table className="w-full text-left text-sm"><thead className="border-b border-slate-100 text-[10px] uppercase tracking-widest text-slate-400"><tr><th className="px-3 py-3 whitespace-nowrap">Date</th><th className="px-3 py-3">Change</th><th className="px-3 py-3 whitespace-nowrap">Commit</th><th className="px-3 py-3 whitespace-nowrap">Checks</th><th className="px-3 py-3 whitespace-nowrap">Status</th><th className="px-3 py-3 text-right whitespace-nowrap">Action</th></tr></thead><tbody className="divide-y divide-slate-100">{filteredHistory.length === 0 ? <tr><td colSpan="6" className="px-3 py-10 text-center text-sm text-slate-400">No deployments recorded yet.</td></tr> : filteredHistory.map(item => <tr key={item.id}><td className="px-3 py-3 text-slate-500 text-xs whitespace-nowrap">{dateValue(item.completed_at || item.started_at)}</td><td className="max-w-[260px] px-3 py-3 font-medium text-slate-700 break-words">{item.commit_subject || `${item.commits_applied || 0} commit(s)`}</td><td className="px-3 py-3 whitespace-nowrap"><code className="text-xs text-slate-500">{shortCommit(item.deployed_commit || item.target_commit)}</code></td><td className="px-3 py-3 text-xs text-slate-500 whitespace-nowrap">Migration: {item.migration_status || '—'}<br />Health: {item.health_status || '—'}</td><td className="px-3 py-3 whitespace-nowrap"><StatusPill value={item.status === 'success' ? 'Completed' : item.status} /></td><td className="px-3 py-3 text-right whitespace-nowrap">{canExecute && item.status === 'success' && !item.rollback_of && <ActionButton tone="light" disabled={busy} onClick={() => confirmAndRun('post', `/admin/system/git-repository/rollback/${item.id}`, {}, 'Roll back source to the previous recorded commit and clear caches (no database backup or migration rollback)?')}>Rollback</ActionButton>}</td></tr>)}</tbody></table></div>
           <p className="mt-4 text-xs leading-5 text-slate-400">Rollback moves the server branch to the previous recorded commit and clears caches without creating a GitHub-diverging commit or restoring/creating database backups. Review migrations manually after any rollback.</p>
         </section>
       </div>

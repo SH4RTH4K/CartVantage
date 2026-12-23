@@ -219,6 +219,7 @@ class StorageQuotaGovernanceTest extends TestCase
     public function test_git_repository_passes_storage_footprint_and_capabilities_to_inertia(): void
     {
         $viewer = User::factory()->create(['role' => 'staff', 'permissions' => ['git_repository.view']]);
+        $executor = User::factory()->create(['role' => 'staff', 'permissions' => ['git_repository.view', 'git_repository.execute']]);
 
         $this->actingAs($viewer)
             ->get('/admin/system/git-repository')
@@ -227,5 +228,88 @@ class StorageQuotaGovernanceTest extends TestCase
                 ->where('capabilities.can_edit', false)
                 ->where('capabilities.can_execute', false)
                 ->has('gitStorage.exists'));
+
+        $this->actingAs($viewer)
+            ->post('/admin/system/git-repository/optimize')
+            ->assertForbidden();
+        $this->actingAs($viewer)
+            ->post('/admin/system/git-repository/prune-recovery')
+            ->assertForbidden();
+
+        // Recovery branch pruning works cleanly for git_repository.execute when no recovery branches exist
+        $this->actingAs($executor)
+            ->post('/admin/system/git-repository/prune-recovery')
+            ->assertRedirect()
+            ->assertSessionHas('status', 'No deployment-recovery branches exist.');
+    }
+
+    public function test_optimized_cleanup_protects_favicon_seo_image_and_variant_images(): void
+    {
+        $dir = public_path('uploads/branding');
+        $optDir = public_path('uploads/optimized');
+        File::ensureDirectoryExists($dir);
+        File::ensureDirectoryExists($optDir);
+
+        $favSource = 'uploads/branding/test-fav-protect.png';
+        $seoSource = 'uploads/branding/test-seo-protect.png';
+        $varSource = 'uploads/branding/test-var-protect.png';
+        file_put_contents(public_path($favSource), 'FAV');
+        file_put_contents(public_path($seoSource), 'SEO');
+        file_put_contents(public_path($varSource), 'VAR');
+        $this->cleanupPaths[] = public_path($favSource);
+        $this->cleanupPaths[] = public_path($seoSource);
+        $this->cleanupPaths[] = public_path($varSource);
+
+        Setting::putMany([
+            'favicon' => $favSource,
+            'seo_share_image' => $seoSource,
+        ]);
+
+        $category = Category::create(['name' => 'Fav Protect Cat', 'slug' => 'fav-protect-cat']);
+        $product = Product::create(['category_id' => $category->id, 'name' => 'Fav Protect Prod', 'slug' => 'fav-protect-prod', 'sku' => 'FAV-1', 'regular_price' => 250]);
+        $product->variants()->create(['type' => 'Color', 'value' => 'Black', 'price_delta' => 0, 'image_path' => $varSource]);
+
+        $images = app(\App\Services\StorefrontImageService::class);
+        $cleanup = app(\App\Services\OptimizedImageCleanupService::class);
+
+        $favOpt = $images->currentOptimizedPath($favSource, 160);
+        $seoOpt = $images->currentOptimizedPath($seoSource, 640);
+        $varOpt = $images->currentOptimizedPath($varSource, 320);
+
+        $protected = $cleanup->protectedVariants();
+        $this->assertArrayHasKey(basename((string) $favOpt), $protected);
+        $this->assertArrayHasKey(basename((string) $seoOpt), $protected);
+        $this->assertArrayHasKey(basename((string) $varOpt), $protected);
+
+        // Even if the optimized favicon webp exists on disk, scan() never marks it orphaned
+        file_put_contents(public_path((string) $favOpt), 'WEBP-FAV');
+        $this->cleanupPaths[] = public_path((string) $favOpt);
+        $scan = $cleanup->scan();
+        $this->assertFalse(collect($scan['files'])->contains('filename', basename((string) $favOpt)));
+    }
+
+    public function test_backup_schedule_toggle_enforces_rbac_and_prewarm_checks_account_quota(): void
+    {
+        $viewer = User::factory()->create(['role' => 'staff', 'permissions' => ['system_health.view']]);
+        $executor = User::factory()->create(['role' => 'staff', 'permissions' => ['system_health.view', 'system_health.execute']]);
+
+        $this->actingAs($viewer)
+            ->post('/admin/system-health/backup-schedule', ['enabled' => false])
+            ->assertForbidden();
+
+        $backups = app(\App\Services\DatabaseBackupService::class);
+        $this->assertTrue($backups->scheduledBackupEnabled());
+
+        $this->actingAs($executor)
+            ->post('/admin/system-health/backup-schedule', ['enabled' => false])
+            ->assertRedirect();
+
+        $this->assertFalse($backups->scheduledBackupEnabled());
+        $this->assertSame('0', Setting::get('system_auto_backup_enabled'));
+
+        // Account quota exceeded blocks StorefrontImageService::hasSufficientDiskSpace()
+        Setting::put('system_disk_quota_mb', '1');
+        \Illuminate\Support\Facades\Cache::forget('system-health.project-storage');
+        $this->assertFalse(app(\App\Services\StorefrontImageService::class)->hasSufficientDiskSpace());
     }
 }

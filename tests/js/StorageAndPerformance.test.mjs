@@ -481,48 +481,143 @@ test('StorefrontLayout syncs header search from URL and renders debounced autoco
   }
 });
 
-test('SystemHealth, GitRepository, and MediaCleanup enforce quota diagnostics, RBAC gating, and cleanup actions', () => {
-  const sysViewOnly = mount(systemHealthCode, 'SystemHealth', {
-    health: { disk: { ok: false, low_space_warning: true, free_formatted: '0 B', minimum_free_formatted: '512.0 MB', quota_limit_bytes: 2147483648, quota_limit_formatted: '2.0 GB', account_used_formatted: '2.1 GB', quota_percent: 103.1, quota_exceeded: true, message: 'Quota exceeded', breakdown: [] } },
-    fileCache: { available: true, active: true, total_files: 5345, expired_files: 4000, active_files: 1345, size_formatted: '251.9 MB', message: 'Expired entries found' },
-    databaseCache: { available: true, active: false, total_rows: 16, expired_rows: 14, active_rows: 2, allocated_formatted: '2.0 MB', message: 'Expired rows found' },
-    databaseStorage: { available: true, driver: 'mysql', database_name: 'taqilife_db', total_formatted: '63.4 MB', tables: [{ name: 'dropship_supplier_products', rows: 3418, data_bytes: 10485760, index_bytes: 2097152, formatted: '12.0 MB' }] },
-    logStats: { file_count: 1, total_bytes: 13762560, total_formatted: '13.1 MB', channel: 'single', files: [{ name: 'laravel.log', formatted: '13.1 MB' }] },
-    strayArtifacts: { responsive_check: { exists: true, files: 95, formatted: '12.7 MB' } },
-    unregisteredBackups: [{ filename: 'ecommerce-2026-11-20-092309.full.tar', size_bytes: 81000000, is_incomplete_tar: true, modified_at: '2026-11-20', age_hours: 40 }],
-    backups: [],
-    capabilities: { can_execute: false, can_add_backup: false, can_delete_backup: false, can_restore_backup: false, can_view_backups: true, can_view_optimized: true, can_view_trash: false },
-  });
-  const sysViewText = textOf(sysViewOnly.renderer.root);
-  assert.ok(sysViewText.includes('251.9 MB'));
-  assert.ok(sysViewText.includes('dropship_supplier_products'));
-  assert.ok(sysViewText.includes('ecommerce-2026-11-20-092309.full.tar'));
-  assert.equal(sysViewOnly.renderer.root.findAllByType('button').some(b => textOf(b).includes('Prune expired')), false);
-  assert.equal(sysViewOnly.renderer.root.findAllByType('button').some(b => textOf(b).includes('Truncate logs')), false);
-  assert.equal(sysViewOnly.renderer.root.findAllByType('button').some(b => textOf(b).includes('Purge all unregistered')), false);
-  assert.equal(sysViewOnly.renderer.root.findAllByType('button').some(b => textOf(b).trim() === 'Database'), false);
-  sysViewOnly.cleanup();
+test('SystemHealth, GitRepository, and MediaCleanup enforce quota diagnostics, RBAC gating, and cleanup actions', async () => {
+  const prevShowConfirm = globalThis.window?.showConfirm;
+  const prevConfirm = globalThis.window?.confirm;
+  const confirmCalls = [];
+  if (globalThis.window) {
+    globalThis.window.showConfirm = (opts, ok) => {
+      confirmCalls.push(opts);
+      if (typeof ok === 'function') {
+        return ok();
+      }
+      if (typeof opts?.onConfirm === 'function') {
+        return opts.onConfirm();
+      }
+      return true;
+    };
+    globalThis.window.confirm = (msg) => {
+      confirmCalls.push(msg);
+      return true;
+    };
+  }
 
-  const mediaDenied = mount(dropshipMediaCode, 'MediaCleanup', {
-    audit: { supplier_products: 10, supplier_masters_files: 20, supplier_masters_formatted: '5.0 MB' },
-    orphan_scan: { orphaned_count: 3, orphaned_formatted: '1.2 MB', total_files: 20, total_formatted: '5.0 MB', files: [{ filename: 'orphan1.webp', formatted: '400 KB', age_days: 5, modified_at: '2026-12-10' }] },
-    capabilities: { can_execute: false, can_view_storage: false, can_view_system_health: false, can_view_optimized_images: false },
-  });
-  assert.equal(mediaDenied.renderer.root.findAllByType('button').some(b => textOf(b).includes('Clean Unreferenced Masters')), false);
-  assert.ok(textOf(mediaDenied.renderer.root).includes('Read-only view'));
-  mediaDenied.cleanup();
+  try {
+    const sysViewOnly = mount(systemHealthCode, 'SystemHealth', {
+      health: { disk: { ok: false, low_space_warning: true, free_formatted: '0 B', minimum_free_formatted: '512.0 MB', quota_limit_bytes: 2147483648, quota_limit_formatted: '2.0 GB', account_used_formatted: '2.1 GB', quota_percent: 103.1, quota_exceeded: true, message: 'Quota exceeded', breakdown: [] } },
+      fileCache: { available: true, active: true, total_files: 5345, expired_files: 4000, active_files: 1345, size_formatted: '251.9 MB', message: 'Expired entries found' },
+      databaseCache: { available: true, active: false, total_rows: 16, expired_rows: 14, active_rows: 2, allocated_formatted: '2.0 MB', message: 'Expired rows found' },
+      databaseStorage: { available: true, driver: 'mysql', database_name: 'taqilife_db', total_formatted: '63.4 MB', tables: [{ name: 'dropship_supplier_products', rows: 3418, data_bytes: 10485760, index_bytes: 2097152, formatted: '12.0 MB' }] },
+      logStats: { file_count: 1, total_bytes: 13762560, total_formatted: '13.1 MB', channel: 'single', files: [{ name: 'laravel.log', formatted: '13.1 MB' }] },
+      strayArtifacts: { responsive_check: { exists: true, files: 95, formatted: '12.7 MB' } },
+      unregisteredBackups: [{ filename: 'ecommerce-2026-11-20-092309.full.tar', size_bytes: 81000000, is_incomplete_tar: true, modified_at: '2026-11-20', age_hours: 40 }],
+      backups: [],
+      backupScheduleEnabled: true,
+      capabilities: { can_execute: false, can_add_backup: false, can_delete_backup: false, can_restore_backup: false, can_view_backups: true, can_view_optimized: true, can_view_trash: false },
+    });
+    const sysViewText = textOf(sysViewOnly.renderer.root);
+    assert.ok(sysViewText.includes('251.9 MB'));
+    assert.ok(sysViewText.includes('dropship_supplier_products'));
+    assert.ok(sysViewText.includes('ecommerce-2026-11-20-092309.full.tar'));
+    assert.equal(sysViewText.includes('`storefront:prune-file-cache`'), false, 'SystemHealth should not render raw markdown backticks');
+    assert.equal(sysViewText.includes('`.tar`'), false, 'SystemHealth should not render raw .tar backticks');
+    assert.equal(sysViewOnly.renderer.root.findAllByType('button').some(b => textOf(b).includes('Prune expired')), false);
+    assert.equal(sysViewOnly.renderer.root.findAllByType('button').some(b => textOf(b).includes('Truncate logs')), false);
+    assert.equal(sysViewOnly.renderer.root.findAllByType('button').some(b => textOf(b).includes('Purge all unregistered')), false);
+    assert.equal(sysViewOnly.renderer.root.findAllByType('button').some(b => textOf(b).trim() === 'Database'), false);
+    assert.equal(sysViewOnly.renderer.root.findAllByType('button').some(b => textOf(b).includes('Pause daily backups') || textOf(b).includes('Enable daily backups')), false);
+    sysViewOnly.cleanup();
 
-  const gitViewOnly = mount(gitRepoCode, 'GitRepository', {
-    settings: { enabled: true, repository_url: 'https://github.com/SH4RTH4K/CartVantage.git', branch: 'main', remote_name: 'origin', authentication: 'none' },
-    status: { status: 'Update Available', local: 'aaaa', remote: 'bbbb', commits: [] },
-    history: [{ id: 1, status: 'success', commit_subject: 'Test deploy', deployed_commit: 'aaaa', migration_status: 'successful', health_status: 'passed' }],
-    gitStorage: { exists: true, formatted: '155.0 MB', pack_formatted: '148.5 MB', low_space_warning: true, free_formatted: '0 B', quota_percent: 103.1 },
-    capabilities: { can_edit: false, can_execute: false, can_view_system_health: true },
-  });
-  const gitText = textOf(gitViewOnly.renderer.root);
-  assert.ok(gitText.includes('155.0 MB'));
-  assert.ok(gitText.includes('Low free disk headroom'));
-  assert.equal(gitViewOnly.renderer.root.findAllByType('button').some(b => textOf(b).includes('Save settings')), false);
-  assert.equal(gitViewOnly.renderer.root.findAllByType('button').some(b => textOf(b).includes('Rollback')), false);
-  gitViewOnly.cleanup();
+    const sysExec = mount(systemHealthCode, 'SystemHealth', {
+      health: { disk: { ok: true, low_space_warning: false, free_formatted: '400.0 MB', minimum_free_formatted: '150.0 MB', breakdown: [] } },
+      backups: [],
+      backupScheduleEnabled: false,
+      capabilities: { can_execute: true, can_add_backup: true, can_delete_backup: false, can_restore_backup: false, can_view_backups: true, can_view_optimized: true, can_view_trash: false },
+    });
+    const sysExecText = textOf(sysExec.renderer.root);
+    assert.ok(sysExecText.includes('Paused'));
+    assert.ok(sysExecText.includes('Git source deployments skip backups by default.'));
+    const enableBackupBtn = sysExec.renderer.root.findAllByType('button').find(b => textOf(b).includes('Enable daily backups'));
+    assert.ok(enableBackupBtn, 'Authorized operator sees Enable daily backups toggle when paused');
+    await act(async () => {
+      await enableBackupBtn.props.onClick();
+    });
+    assert.equal(sysExec.posts[0]?.url, '/admin/system-health/backup-schedule');
+    assert.deepEqual(sysExec.posts[0]?.data, { enabled: true });
+    sysExec.cleanup();
+
+    const mediaDenied = mount(dropshipMediaCode, 'MediaCleanup', {
+      audit: { supplier_products: 10, supplier_masters_files: 20, supplier_masters_formatted: '5.0 MB' },
+      orphan_scan: { orphaned_count: 3, orphaned_formatted: '1.2 MB', total_files: 20, total_formatted: '5.0 MB', files: [{ filename: 'orphan1.webp', formatted: '400 KB', age_days: 5, modified_at: '2026-12-10' }] },
+      capabilities: { can_execute: false, can_view_storage: false, can_view_system_health: false, can_view_optimized_images: false },
+    });
+    assert.equal(mediaDenied.renderer.root.findAllByType('button').some(b => textOf(b).includes('Clean Unreferenced Masters')), false);
+    assert.ok(textOf(mediaDenied.renderer.root).includes('Read-only view'));
+    mediaDenied.cleanup();
+
+    const gitViewOnly = mount(gitRepoCode, 'GitRepository', {
+      settings: { enabled: true, repository_url: 'https://github.com/SH4RTH4K/CartVantage.git', branch: 'main', remote_name: 'origin', authentication: 'none' },
+      status: { status: 'Update Available', local: 'aaaa', remote: 'bbbb', commits: [] },
+      history: [{ id: 1, status: 'success', commit_subject: 'Test deploy', deployed_commit: 'aaaa', migration_status: 'successful', health_status: 'passed' }],
+      gitStorage: { exists: true, formatted: '155.0 MB', pack_formatted: '148.5 MB', low_space_warning: true, free_formatted: '0 B', quota_percent: 103.1 },
+      capabilities: { can_edit: false, can_execute: false, can_view_system_health: true },
+    });
+    const gitText = textOf(gitViewOnly.renderer.root);
+    assert.ok(gitText.includes('155.0 MB'));
+    assert.ok(gitText.includes('Low free disk headroom'));
+    assert.ok(gitText.includes('Source-only deploy (no pre-deploy backup created)'));
+    assert.equal(gitViewOnly.renderer.root.findAllByType('button').some(b => textOf(b).includes('Save settings')), false);
+    assert.equal(gitViewOnly.renderer.root.findAllByType('button').some(b => textOf(b).includes('Rollback')), false);
+    assert.equal(gitViewOnly.renderer.root.findAllByType('button').some(b => textOf(b).includes('Optimize .git pack')), false);
+    assert.equal(gitViewOnly.renderer.root.findAllByType('button').some(b => textOf(b).includes('Prune recovery branches')), false);
+    gitViewOnly.cleanup();
+
+    const gitExec = mount(gitRepoCode, 'GitRepository', {
+      settings: { enabled: true, repository_url: 'https://github.com/SH4RTH4K/CartVantage.git', branch: 'main', remote_name: 'origin', authentication: 'none' },
+      status: { status: 'Up to date', local: 'aaaa1111', remote: 'aaaa1111', commits: [] },
+      history: [],
+      gitStorage: {
+        exists: true,
+        formatted: '120 MB',
+        pack_formatted: '115 MB',
+        low_space_warning: false,
+        recovery_branches: [{ name: 'deployment-recovery/20261223', commit: 'abc1234' }],
+      },
+      capabilities: { can_edit: true, can_execute: true, can_view_system_health: true },
+    });
+    const pullBtn = gitExec.renderer.root.findAllByType('button').find(b => textOf(b).includes('Pull latest'));
+    assert.ok(pullBtn);
+    assert.equal(Boolean(pullBtn.props.disabled), true, 'Pull latest stays disabled unless status is Update Available');
+
+    const beforeConfirms = confirmCalls.length;
+    const optimizeBtn = gitExec.renderer.root.findAllByType('button').find(b => textOf(b).includes('Optimize .git pack'));
+    assert.ok(optimizeBtn);
+    assert.equal(Boolean(optimizeBtn.props.disabled), false);
+    await act(async () => {
+      await optimizeBtn.props.onClick();
+    });
+    assert.equal(confirmCalls.length > beforeConfirms, true);
+    assert.equal(gitExec.posts.some(p => p.url === '/admin/system/git-repository/optimize'), true);
+
+    const beforePruneConfirms = confirmCalls.length;
+    const pruneBtn = gitExec.renderer.root.findAllByType('button').find(b => textOf(b).includes('Prune recovery branches (1)'));
+    assert.ok(pruneBtn);
+    await act(async () => {
+      await pruneBtn.props.onClick();
+    });
+    assert.equal(confirmCalls.length > beforePruneConfirms, true);
+    assert.equal(gitExec.posts.some(p => p.url === '/admin/system/git-repository/prune-recovery'), true);
+    gitExec.cleanup();
+
+    // Responsive layout regression checks for OptimizedImages/Index (xl breakpoint) & MediaCleanup (no shrink-0 wrap lock).
+    assert.equal(optIndexCode.includes('xl:hidden'), true);
+    assert.equal(optIndexCode.includes('hidden xl:block'), true);
+    assert.equal(dropshipMediaCode.includes('lg:flex-row') && dropshipMediaCode.includes('min-w-0'), true);
+    assert.equal(/className="flex flex-wrap items-center gap-2 shrink-0"/.test(dropshipMediaCode), false);
+  } finally {
+    if (globalThis.window) {
+      globalThis.window.showConfirm = prevShowConfirm;
+      globalThis.window.confirm = prevConfirm;
+    }
+  }
 });

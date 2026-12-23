@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import vm from 'node:vm';
 import React, { act, Fragment, useEffect, useRef, useState } from 'react';
 import { create } from 'react-test-renderer';
-import { router } from '@inertiajs/react';
+import { router, useForm } from '@inertiajs/react';
 import { transformWithOxc } from 'vite';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -35,6 +35,7 @@ const optTrashCode = await compile('../../resources/js/Pages/Admin/OptimizedImag
 const dropshipStorageCode = await compile('../../resources/js/Pages/Admin/Dropshipping/StorageUsage.jsx', 'StorageUsage');
 const dropshipMediaCode = await compile('../../resources/js/Pages/Admin/Dropshipping/MediaCleanup.jsx', 'MediaCleanup');
 const systemHealthCode = await compile('../../resources/js/Pages/Admin/SystemHealth.jsx', 'SystemHealth');
+const gitRepoCode = await compile('../../resources/js/Pages/Admin/GitRepository.jsx', 'GitRepository');
 const productCardCode = await compile('../../resources/js/Components/Storefront/ProductCard.jsx', 'ProductCard');
 const shopCode = await compile('../../resources/js/Pages/Storefront/Shop.jsx', 'ShopPage');
 const storeLayoutSource = (await readFile(new URL('../../resources/js/Layouts/StorefrontLayout.jsx', import.meta.url), 'utf8'))
@@ -71,6 +72,16 @@ function mount(code, name, props, extras = {}) {
     URLSearchParams,
     Event: globalThis.Event || function Event(t) { this.type = t; },
     router,
+    useForm: useForm || (initial => {
+      const [data, setDataState] = useState(typeof initial === 'function' ? initial() : initial);
+      return {
+        data,
+        setData: (k, v) => setDataState(prev => (typeof k === 'string' ? { ...prev, [k]: v } : k)),
+        post: (url, opts) => posts.push({ url, data: { ...data }, options: opts }),
+        processing: false,
+        errors: {},
+      };
+    }),
     usePage: () => page,
     Head: () => null,
     Link: ({ children, ...p }) => React.createElement('a', p, children),
@@ -468,4 +479,50 @@ test('StorefrontLayout syncs header search from URL and renders debounced autoco
     globalThis.window.location.search = prevSearch;
     mounted.cleanup();
   }
+});
+
+test('SystemHealth, GitRepository, and MediaCleanup enforce quota diagnostics, RBAC gating, and cleanup actions', () => {
+  const sysViewOnly = mount(systemHealthCode, 'SystemHealth', {
+    health: { disk: { ok: false, low_space_warning: true, free_formatted: '0 B', minimum_free_formatted: '512.0 MB', quota_limit_bytes: 2147483648, quota_limit_formatted: '2.0 GB', account_used_formatted: '2.1 GB', quota_percent: 103.1, quota_exceeded: true, message: 'Quota exceeded', breakdown: [] } },
+    fileCache: { available: true, active: true, total_files: 5345, expired_files: 4000, active_files: 1345, size_formatted: '251.9 MB', message: 'Expired entries found' },
+    databaseCache: { available: true, active: false, total_rows: 16, expired_rows: 14, active_rows: 2, allocated_formatted: '2.0 MB', message: 'Expired rows found' },
+    databaseStorage: { available: true, driver: 'mysql', database_name: 'taqilife_db', total_formatted: '63.4 MB', tables: [{ name: 'dropship_supplier_products', rows: 3418, data_bytes: 10485760, index_bytes: 2097152, formatted: '12.0 MB' }] },
+    logStats: { file_count: 1, total_bytes: 13762560, total_formatted: '13.1 MB', channel: 'single', files: [{ name: 'laravel.log', formatted: '13.1 MB' }] },
+    strayArtifacts: { responsive_check: { exists: true, files: 95, formatted: '12.7 MB' } },
+    unregisteredBackups: [{ filename: 'ecommerce-2026-11-20-092309.full.tar', size_bytes: 81000000, is_incomplete_tar: true, modified_at: '2026-11-20', age_hours: 40 }],
+    backups: [],
+    capabilities: { can_execute: false, can_add_backup: false, can_delete_backup: false, can_restore_backup: false, can_view_backups: true, can_view_optimized: true, can_view_trash: false },
+  });
+  const sysViewText = textOf(sysViewOnly.renderer.root);
+  assert.ok(sysViewText.includes('251.9 MB'));
+  assert.ok(sysViewText.includes('dropship_supplier_products'));
+  assert.ok(sysViewText.includes('ecommerce-2026-11-20-092309.full.tar'));
+  assert.equal(sysViewOnly.renderer.root.findAllByType('button').some(b => textOf(b).includes('Prune expired')), false);
+  assert.equal(sysViewOnly.renderer.root.findAllByType('button').some(b => textOf(b).includes('Truncate logs')), false);
+  assert.equal(sysViewOnly.renderer.root.findAllByType('button').some(b => textOf(b).includes('Purge all unregistered')), false);
+  assert.equal(sysViewOnly.renderer.root.findAllByType('button').some(b => textOf(b).trim() === 'Database'), false);
+  sysViewOnly.cleanup();
+
+  const mediaDenied = mount(dropshipMediaCode, 'MediaCleanup', {
+    audit: { supplier_products: 10, supplier_masters_files: 20, supplier_masters_formatted: '5.0 MB' },
+    orphan_scan: { orphaned_count: 3, orphaned_formatted: '1.2 MB', total_files: 20, total_formatted: '5.0 MB', files: [{ filename: 'orphan1.webp', formatted: '400 KB', age_days: 5, modified_at: '2026-12-10' }] },
+    capabilities: { can_execute: false, can_view_storage: false, can_view_system_health: false, can_view_optimized_images: false },
+  });
+  assert.equal(mediaDenied.renderer.root.findAllByType('button').some(b => textOf(b).includes('Clean Unreferenced Masters')), false);
+  assert.ok(textOf(mediaDenied.renderer.root).includes('Read-only view'));
+  mediaDenied.cleanup();
+
+  const gitViewOnly = mount(gitRepoCode, 'GitRepository', {
+    settings: { enabled: true, repository_url: 'https://github.com/SH4RTH4K/CartVantage.git', branch: 'main', remote_name: 'origin', authentication: 'none' },
+    status: { status: 'Update Available', local: 'aaaa', remote: 'bbbb', commits: [] },
+    history: [{ id: 1, status: 'success', commit_subject: 'Test deploy', deployed_commit: 'aaaa', migration_status: 'successful', health_status: 'passed' }],
+    gitStorage: { exists: true, formatted: '155.0 MB', pack_formatted: '148.5 MB', low_space_warning: true, free_formatted: '0 B', quota_percent: 103.1 },
+    capabilities: { can_edit: false, can_execute: false, can_view_system_health: true },
+  });
+  const gitText = textOf(gitViewOnly.renderer.root);
+  assert.ok(gitText.includes('155.0 MB'));
+  assert.ok(gitText.includes('Low free disk headroom'));
+  assert.equal(gitViewOnly.renderer.root.findAllByType('button').some(b => textOf(b).includes('Save settings')), false);
+  assert.equal(gitViewOnly.renderer.root.findAllByType('button').some(b => textOf(b).includes('Rollback')), false);
+  gitViewOnly.cleanup();
 });

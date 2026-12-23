@@ -609,9 +609,12 @@ test('SystemHealth, GitRepository, and MediaCleanup enforce quota diagnostics, R
     assert.equal(gitExec.posts.some(p => p.url === '/admin/system/git-repository/prune-recovery'), true);
     gitExec.cleanup();
 
-    // Responsive layout regression checks for OptimizedImages/Index (xl breakpoint) & MediaCleanup (no shrink-0 wrap lock).
+    // Responsive layout regression checks for OptimizedImages/Index (xl), GitRepository (xl), & MediaCleanup (no shrink-0 wrap lock).
     assert.equal(optIndexCode.includes('xl:hidden'), true);
     assert.equal(optIndexCode.includes('hidden xl:block'), true);
+    assert.equal(gitRepoCode.includes('xl:hidden'), true);
+    assert.equal(gitRepoCode.includes('hidden xl:block'), true);
+    assert.equal(gitRepoCode.includes('hidden lg:block'), false, 'GitRepository tables should use xl breakpoint so 1024px laptops render full-width cards without horizontal table clipping');
     assert.equal(dropshipMediaCode.includes('lg:flex-row') && dropshipMediaCode.includes('min-w-0'), true);
     assert.equal(/className="flex flex-wrap items-center gap-2 shrink-0"/.test(dropshipMediaCode), false);
   } finally {

@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Banner;
 use App\Models\Category;
 use App\Models\ProductImage;
+use App\Models\ProductVariant;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
@@ -325,9 +326,12 @@ class OptimizedImageCleanupService
         $sources = new Collection();
         $sources = $sources
             ->merge(ProductImage::query()->pluck('path'))
+            ->merge(ProductVariant::query()->whereNotNull('image_path')->pluck('image_path'))
             ->merge(Category::query()->pluck('image'))
             ->merge(Banner::query()->pluck('image'))
             ->push(setting('logo', ''))
+            ->push(setting('favicon', ''))
+            ->push(setting('seo_share_image', ''))
             ->filter(fn ($source) => is_string($source) && trim($source) !== '')
             ->unique();
 

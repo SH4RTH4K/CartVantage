@@ -53,12 +53,12 @@ export default function MediaCleanup({ audit = {}, orphan_scan = {}, capabilitie
   };
 
   return <DropshippingSubpage title="Media Cleanup" description="Review integration-owned supplier masters and external URLs before cleanup. Merchant-uploaded images stay reference-protected.">
-    <div className="rounded-2xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-      <div>
+    <div className="rounded-2xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+      <div className="min-w-0">
         <strong className="block mb-1">Media audit completed</strong>
         Compact WebP supplier masters live cleanly in <code>uploads/suppliers/</code> ({Number(audit.supplier_masters_files || 0).toLocaleString()} files · {audit.supplier_masters_formatted || '0 B'}). Reference-counted lifecycle checks protect shared files when deleting products.
       </div>
-      <div className="flex flex-wrap gap-2 shrink-0">
+      <div className="flex flex-wrap gap-2 min-w-0">
         <Link href="/admin/products?health=image_issues" className="rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-amber-700">
           Shortlist Image Issues →
         </Link>

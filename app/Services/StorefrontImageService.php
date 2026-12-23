@@ -288,10 +288,28 @@ class StorefrontImageService
         return $deleted;
     }
 
-    /** Verify host free space meets configured safety threshold; returns true if unknown on locked PHP hosts. */
+    /** Verify host free space and configured account disk quota meet configured safety threshold. */
     public function hasSufficientDiskSpace(?int $requiredBytes = null): bool
     {
         $minimum = $requiredBytes ?? max(0, (int) config('system-health.minimum_free_bytes', 0));
+
+        try {
+            $diagnostics = app(StorageDiagnosticsService::class);
+            $quotaBytes = $diagnostics->resolveQuotaBytes('disk_quota_bytes', 'system_disk_quota_mb');
+            if ($quotaBytes !== null && $quotaBytes > 0) {
+                $diskHealth = $diagnostics->cachedDiskHealth();
+                if (! empty($diskHealth['quota_exceeded'])) {
+                    return false;
+                }
+                $effectiveFree = $diskHealth['free_bytes'] ?? null;
+                if ($minimum > 0 && is_numeric($effectiveFree) && (float) $effectiveFree < (float) $minimum) {
+                    return false;
+                }
+            }
+        } catch (\Throwable) {
+            // Ignore quota inspection failures and fall back to host disk check.
+        }
+
         if ($minimum <= 0) {
             return true;
         }

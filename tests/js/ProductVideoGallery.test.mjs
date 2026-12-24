@@ -372,13 +372,24 @@ test('VID-ADMIN: Product Form validates YouTube link preview and executes standa
   });
 
   try {
+    const videoChecklistPill = () => renderer.root
+      .findAllByType('span')
+      .find(s => collectText(s).trim().endsWith('Video') && typeof s.props?.className === 'string' && s.props.className.includes('rounded-full'));
+
+    assert.match(collectText(videoChecklistPill()), /·\s*Video/);
+
     const ytInput = renderer.root.findByProps({ 'aria-label': 'YouTube video URL' });
     await act(async () => ytInput.props.onChange({ target: { value: 'https://www.youtube.com/shorts/abcDEF12345' } }));
     assert.match(collectText(renderer.toJSON()), /Valid YouTube ID:\s*abcDEF12345/);
+    assert.match(collectText(videoChecklistPill()), /✓\s*Video/);
+
+    await act(async () => ytInput.props.onChange({ target: { value: '' } }));
+    assert.match(collectText(videoChecklistPill()), /·\s*Video/);
 
     const fbInput = renderer.root.findByProps({ 'aria-label': 'Facebook video URL' });
     await act(async () => fbInput.props.onChange({ target: { value: 'https://www.facebook.com/reel/1535656380759655' } }));
     assert.match(collectText(renderer.toJSON()), /Valid Facebook Reel/);
+    assert.match(collectText(videoChecklistPill()), /✓\s*Video/);
     const previewFbBtn = renderer.root.findAllByType('button').find(b => collectText(b).includes('Preview Facebook'));
     assert.ok(previewFbBtn);
     await act(async () => previewFbBtn.props.onClick());
@@ -387,19 +398,24 @@ test('VID-ADMIN: Product Form validates YouTube link preview and executes standa
       fbIframe.props.src,
       'https://www.facebook.com/plugins/video.php?href=https%3A%2F%2Fwww.facebook.com%2Freel%2F1535656380759655&show_text=false&autoplay=false',
     );
+    await act(async () => fbInput.props.onChange({ target: { value: '' } }));
+    assert.match(collectText(videoChecklistPill()), /·\s*Video/);
 
     const videoInput = renderer.root.findByProps({ 'aria-label': 'Upload product video' });
     await act(async () => videoInput.props.onChange({ target: { files: [{ name: 'clip.mp4', type: 'video/mp4', size: 1024 * 1024 }] } }));
+    assert.match(collectText(videoChecklistPill()), /✓\s*Video/);
 
     const uploadNowBtn = renderer.root.findAllByType('button').find(b => collectText(b).includes('Upload video now'));
     assert.ok(uploadNowBtn);
     await act(async () => uploadNowBtn.props.onClick());
     assert.deepEqual(fetchCalls[0], { url: '/admin/products/1053/video', method: 'POST' });
+    assert.match(collectText(videoChecklistPill()), /✓\s*Video/);
 
     const removeVideoBtn = renderer.root.findAllByType('button').find(b => collectText(b).includes('Remove video'));
     assert.ok(removeVideoBtn);
     await act(async () => removeVideoBtn.props.onClick());
     assert.deepEqual(fetchCalls[1], { url: '/admin/products/1053/video', method: 'DELETE' });
+    assert.match(collectText(videoChecklistPill()), /·\s*Video/);
   } finally {
     await act(async () => renderer.unmount());
   }

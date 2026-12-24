@@ -2,6 +2,7 @@ import AdminLayout from '@/Layouts/AdminLayout';
 import { Head, useForm, router } from '@inertiajs/react';
 import { useEffect, useRef, useState } from 'react';
 import { fileToBase64, imageUrl, optimizeImageUpload } from '@/lib/utils';
+import { extractYoutubeId, parseFacebookVideo } from '@/lib/productVideo';
 import RichTextEditor from '@/Components/Admin/RichTextEditor';
 import CategoryPicker from '@/Components/Admin/CategoryPicker';
 import ProductPricingFields, { pricingConflicts, pricingValues } from '@/Components/Admin/ProductPricingFields';
@@ -254,51 +255,6 @@ function stripHtml(html) {
     .trim();
 }
 
-function extractProductYoutubeId(rawUrl) {
-  const raw = String(rawUrl || '').trim();
-  if (!raw || /[\r\n\t<>"'\\]/.test(raw)) return null;
-  if (/^(javascript|data|vbscript):/i.test(raw)) return null;
-
-  const candidate = /^https?:\/\//i.test(raw)
-    ? raw
-    : /^(?:www\.|m\.|music\.)?(?:youtube\.com|youtube-nocookie\.com|youtu\.be)\//i.test(raw)
-      ? `https://${raw}`
-      : '';
-  if (!candidate) return null;
-
-  try {
-    const parsed = new URL(candidate);
-    if (!['http:', 'https:'].includes(parsed.protocol)) return null;
-    if (parsed.username || parsed.password) return null;
-    const host = parsed.hostname.toLowerCase();
-    const allowedHosts = [
-      'youtube.com',
-      'www.youtube.com',
-      'm.youtube.com',
-      'music.youtube.com',
-      'youtube-nocookie.com',
-      'www.youtube-nocookie.com',
-      'youtu.be',
-    ];
-    if (!allowedHosts.includes(host)) return null;
-
-    let id = '';
-    const trimmedPath = parsed.pathname.replace(/^\/+|\/+$/g, '');
-    if (host === 'youtu.be') {
-      id = trimmedPath.split('/')[0] || '';
-    } else {
-      id = parsed.searchParams.get('v') || '';
-      if (!id) {
-        const match = trimmedPath.match(/^(?:embed|shorts|live|v)\/([A-Za-z0-9_-]{11})(?:[/?#]|$)/);
-        if (match) id = match[1];
-      }
-    }
-    return /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null;
-  } catch {
-    return null;
-  }
-}
-
 export default function ProductForm({
   product,
   categories = [],
@@ -312,6 +268,7 @@ export default function ProductForm({
   canConfigureSku = false,
   canConfigureVariants = false,
   canViewReviews = false,
+  canViewSettings = false,
   variantPresets = null,
   skuConfig = { enabled: false, components: [], separator: '-', case: 'upper' },
   isDuplicate = false,
@@ -347,6 +304,7 @@ export default function ProductForm({
   const [videoNotice, setVideoNotice] = useState('');
   const [videoStatus, setVideoStatus] = useState('');
   const [showYoutubePreview, setShowYoutubePreview] = useState(false);
+  const [showFacebookPreview, setShowFacebookPreview] = useState(false);
   const activeSaveRef = useRef(false);
 
   useEffect(() => {
@@ -434,6 +392,7 @@ export default function ProductForm({
     meta_description: product.meta_description || '',
     meta_keywords: product.meta_keywords || '',
     youtube_video_url: product.youtube_video_url || '',
+    facebook_video_url: product.facebook_video_url || '',
     images: [],
   });
 
@@ -584,7 +543,7 @@ export default function ProductForm({
           const variantErr = Object.entries(validationErrors || {}).find(([field]) =>
             /^(color_variants|size_variants|weight_variants|custom_variant_groups)/.test(field)
           )?.[1];
-          const videoErr = validationErrors?.video || validationErrors?.youtube_video_url || '';
+          const videoErr = validationErrors?.video || validationErrors?.youtube_video_url || validationErrors?.facebook_video_url || '';
           const specific = validationErrors?.images || validationErrors?.['images.0'] || validationErrors?.variant_image || variantErr || '';
           if (videoErr) {
             setVideoNotice(videoErr);
@@ -618,6 +577,7 @@ export default function ProductForm({
             ...current,
             images: [],
             youtube_video_url: nextProduct.youtube_video_url ?? current.youtube_video_url,
+            facebook_video_url: nextProduct.facebook_video_url ?? current.facebook_video_url,
             ...pricingValues(nextProduct, page?.props?.pricing),
             ...(page?.props?.assignment
               ? {
@@ -731,7 +691,13 @@ export default function ProductForm({
     }
   };
 
-  const parsedYoutubeId = extractProductYoutubeId(data.youtube_video_url);
+  const parsedYoutubeId = extractYoutubeId(data.youtube_video_url);
+  const parsedFacebookVideo = parseFacebookVideo(data.facebook_video_url, false);
+  const attachedVideoLabels = [
+    parsedYoutubeId ? 'YouTube' : null,
+    parsedFacebookVideo ? (parsedFacebookVideo.isReel ? 'FB Reel' : 'Facebook') : null,
+    currentVideoUrl ? 'Video' : queuedVideoFile ? 'Video queued' : null,
+  ].filter(Boolean);
   const safeMaxVideoMb = Math.max(1, Number(maxVideoUploadMb) || 20);
 
   const pickVideoFile = file => {
@@ -1898,20 +1864,14 @@ export default function ProductForm({
                 )}
               </FormSection>
 
-              {/* 3b. Product Video (YouTube Link & Uploaded Video) */}
+              {/* 3b. Product Video (YouTube, Facebook & Uploaded Video) */}
               <FormSection
-                title="Product Video (YouTube & Upload)"
-                subtitle={`Optional YouTube video link and/or direct MP4/WebM upload (max ${safeMaxVideoMb} MB)`}
+                title="Product Video (YouTube, Facebook & Upload)"
+                subtitle={`Optional YouTube link, Facebook Video/Reel link, and/or direct MP4/WebM upload (max ${safeMaxVideoMb} MB)`}
                 action={
-                  (parsedYoutubeId || currentVideoUrl || queuedVideoFile) && (
+                  attachedVideoLabels.length > 0 && (
                     <span className="inline-flex items-center rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700">
-                      {parsedYoutubeId && (currentVideoUrl || queuedVideoFile)
-                        ? 'YouTube + Video attached'
-                        : parsedYoutubeId
-                          ? 'YouTube linked'
-                          : queuedVideoFile
-                            ? 'Video queued'
-                            : 'Video attached'}
+                      {attachedVideoLabels.join(' + ')} attached
                     </span>
                   )
                 }
@@ -1985,12 +1945,92 @@ export default function ProductForm({
                     )}
                   </div>
 
+                  <div className="border-t border-gray-100 pt-4 space-y-2.5">
+                    <Field
+                      label="Facebook Video / Reel URL"
+                      error={errors.facebook_video_url}
+                      hint="Supports public facebook.com/watch?v=..., /videos/..., /reel/..., or /share/v/..."
+                    >
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <input
+                          type="url"
+                          inputMode="url"
+                          aria-label="Facebook video URL"
+                          value={data.facebook_video_url}
+                          onChange={e => {
+                            setData('facebook_video_url', e.target.value);
+                            setShowFacebookPreview(false);
+                          }}
+                          placeholder="https://www.facebook.com/watch/?v=... or https://www.facebook.com/reel/..."
+                          className={`${inputClass} flex-1`}
+                        />
+                        {data.facebook_video_url && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setData('facebook_video_url', '');
+                              setShowFacebookPreview(false);
+                            }}
+                            className="px-3 py-2 rounded-xl border border-gray-200 text-xs font-semibold text-gray-600 hover:bg-gray-50 shrink-0 cursor-pointer"
+                          >
+                            Clear link
+                          </button>
+                        )}
+                      </div>
+                    </Field>
+
+                    {String(data.facebook_video_url || '').trim() !== '' && (
+                      parsedFacebookVideo ? (
+                        <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                          <span className="text-blue-900 font-medium break-all">
+                            {parsedFacebookVideo.isReel ? 'Valid Facebook Reel' : 'Valid Facebook Video'} (public www.facebook.com click-to-play on storefront)
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setShowFacebookPreview(v => !v)}
+                            className="self-start sm:self-auto px-3 py-1 rounded-lg bg-white border border-blue-200 text-blue-700 font-semibold hover:bg-blue-50 cursor-pointer shrink-0"
+                          >
+                            {showFacebookPreview ? 'Hide preview' : 'Preview Facebook'}
+                          </button>
+                        </div>
+                      ) : (
+                        <p className="rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs font-medium text-amber-800">
+                          Enter a full public Facebook Video/Reel URL (e.g. facebook.com/watch/?v=..., facebook.com/page/videos/..., facebook.com/reel/..., or facebook.com/share/v/...). Short fb.watch links are not supported.
+                        </p>
+                      )
+                    )}
+
+                    {showFacebookPreview && parsedFacebookVideo && (
+                      <div className={parsedFacebookVideo.isReel
+                        ? 'w-full max-w-[260px] aspect-[9/16] rounded-xl overflow-hidden border border-gray-200 bg-black'
+                        : 'max-w-md aspect-video rounded-xl overflow-hidden border border-gray-200 bg-black'}
+                      >
+                        <iframe
+                          src={parsedFacebookVideo.embedUrl}
+                          title="Facebook video preview"
+                          className="w-full h-full border-0"
+                          scrolling="no"
+                          allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share"
+                          allowFullScreen
+                        />
+                      </div>
+                    )}
+                  </div>
+
                   <div className="border-t border-gray-100 pt-4 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <p className="text-sm font-medium text-gray-700">Upload Product Video (MP4 / WebM)</p>
                         <p className="text-[11px] text-gray-400">
-                          Recommended under {safeMaxVideoMb} MB for fast playback & cPanel storage headroom.
+                          Recommended under {safeMaxVideoMb} MB for fast playback & cPanel storage headroom. Storefront displays videos prominently via gallery thumbnail Slot #2 &amp; top-right badge.
+                          {canViewSettings && (
+                            <>
+                              {' '}
+                              <a href="/admin/settings?tab=template" className="font-semibold text-orange-600 hover:underline">
+                                Gallery display settings ↗
+                              </a>
+                            </>
+                          )}
                         </p>
                       </div>
                     </div>

@@ -1442,8 +1442,41 @@ body:has(.template-1-storefront) {
   box-shadow: 0 3px 12px rgb(0 0 0 / .12);
 }
 
+.template-1-gallery-main button.pdp-video-cta-pill {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 10;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 6px 12px;
+  border-radius: 9999px;
+  background: rgb(15 23 42 / .9);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: 0 3px 12px rgb(0 0 0 / .16);
+  cursor: pointer;
+}
+
+.template-1-gallery-main button.pdp-video-cta-pill:hover {
+  background: #c83e0b;
+}
+
+.template-1-gallery-main[data-media-kind="video"],
+.template-1-gallery-main[data-media-kind="youtube"],
+.template-1-gallery-main[data-media-kind="facebook"] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #000;
+}
+
 .template-1-gallery-main[data-media-kind="video"] img,
-.template-1-gallery-main[data-media-kind="youtube"] img {
+.template-1-gallery-main[data-media-kind="youtube"] img,
+.template-1-gallery-main[data-media-kind="facebook"] img {
   padding: 0;
 }
 

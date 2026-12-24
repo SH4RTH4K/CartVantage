@@ -123,35 +123,35 @@ class StorefrontSeoService
         }
         $videos = [];
         $primaryThumb = $images[0] ?? ProductVideo::posterUrl($product->youtube_video_url);
-        if ($youtubeEmbed = ProductVideo::embedUrl($product->youtube_video_url)) {
-            $videoEntry = [
+        $makeVideoEntry = static function (array $source, ?string $thumb) use ($product, $item): array {
+            $entry = array_merge([
                 '@type' => 'VideoObject',
                 'name' => $product->name,
                 'description' => $item['description'],
-                'embedUrl' => $youtubeEmbed,
-            ];
-            if ($youtubeThumb = ProductVideo::posterUrl($product->youtube_video_url) ?: $primaryThumb) {
-                $videoEntry['thumbnailUrl'] = [$youtubeThumb];
+            ], $source);
+            if ($thumb) {
+                $entry['thumbnailUrl'] = [$thumb];
             }
             if ($product->updated_at) {
-                $videoEntry['uploadDate'] = $product->updated_at->toIso8601String();
+                $entry['uploadDate'] = $product->updated_at->toIso8601String();
             }
-            $videos[] = $videoEntry;
+
+            return $entry;
+        };
+        if ($youtubeEmbed = ProductVideo::embedUrl($product->youtube_video_url)) {
+            $videos[] = $makeVideoEntry(
+                ['embedUrl' => $youtubeEmbed],
+                ProductVideo::posterUrl($product->youtube_video_url) ?: $primaryThumb,
+            );
+        }
+        if ($facebookEmbed = ProductVideo::facebookEmbedUrl($product->facebook_video_url, false)) {
+            $videos[] = $makeVideoEntry(['embedUrl' => $facebookEmbed], $primaryThumb);
         }
         if ($product->video_path) {
-            $videoEntry = [
-                '@type' => 'VideoObject',
-                'name' => $product->name,
-                'description' => $item['description'],
-                'contentUrl' => asset(ltrim((string) $product->video_path, '/')),
-            ];
-            if ($primaryThumb) {
-                $videoEntry['thumbnailUrl'] = [$primaryThumb];
-            }
-            if ($product->updated_at) {
-                $videoEntry['uploadDate'] = $product->updated_at->toIso8601String();
-            }
-            $videos[] = $videoEntry;
+            $videos[] = $makeVideoEntry(
+                ['contentUrl' => asset(ltrim((string) $product->video_path, '/'))],
+                $primaryThumb,
+            );
         }
         if ($videos !== []) {
             $item['subjectOf'] = count($videos) === 1 ? $videos[0] : $videos;

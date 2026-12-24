@@ -56,6 +56,17 @@ class SaveProductRequest extends FormRequest
                     }
                 },
             ],
+            'facebook_video_url' => [
+                'nullable',
+                'string',
+                'max:255',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    $raw = trim((string) $value);
+                    if ($raw !== '' && ProductVideo::normalizeFacebookUrl($raw) === null) {
+                        $fail('Enter a valid public Facebook Video or Reel URL (facebook.com/watch?v=..., facebook.com/page/videos/..., facebook.com/reel/..., or facebook.com/share/v/...).');
+                    }
+                },
+            ],
             'video' => ['nullable', 'file', 'max:'.ProductVideo::maxVideoUploadKilobytes()],
             'remove_video' => ['nullable', 'boolean'],
             'size_variants' => ['nullable', 'array'],

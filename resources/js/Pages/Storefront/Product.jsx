@@ -6,6 +6,7 @@ import { Head, Link, useForm, usePage, router } from '@inertiajs/react';
 import ProductCard from '@/Components/Storefront/ProductCard';
 import ProductRating from '@/Components/Storefront/ProductRating';
 import { money, imageUrl, whatsappNumber } from '@/lib/utils';
+import { extractYoutubeId, parseFacebookVideo } from '@/lib/productVideo';
 import { subscribeWishlist, toggleWishlistItem } from '@/lib/wishlist';
 import { sanitizeHtml } from '@/lib/sanitizeHtml';
 import { trackViewItem, trackAddToCart } from '@/lib/tracking';
@@ -28,49 +29,10 @@ const productGallerySrcSet = (image) => {
   return `${productGalleryImageUrl(image, 320)} 320w, ${productGalleryImageUrl(image, 640)} 640w, ${productGalleryImageUrl(image, 960)} 960w`;
 };
 
-const extractYoutubeId = (rawUrl) => {
-  const raw = String(rawUrl || '').trim();
-  if (!raw || /[\r\n\t<>"'\\]/.test(raw)) return null;
-  if (/^(javascript|data|vbscript):/i.test(raw)) return null;
-
-  const candidate = /^https?:\/\//i.test(raw)
-    ? raw
-    : /^(?:www\.|m\.|music\.)?(?:youtube\.com|youtube-nocookie\.com|youtu\.be)\//i.test(raw)
-      ? `https://${raw}`
-      : '';
-  if (!candidate) return null;
-
-  try {
-    const parsed = new URL(candidate);
-    if (!['http:', 'https:'].includes(parsed.protocol)) return null;
-    if (parsed.username || parsed.password) return null;
-    const host = parsed.hostname.toLowerCase();
-    const allowed = [
-      'youtube.com',
-      'www.youtube.com',
-      'm.youtube.com',
-      'music.youtube.com',
-      'youtube-nocookie.com',
-      'www.youtube-nocookie.com',
-      'youtu.be',
-    ];
-    if (!allowed.includes(host)) return null;
-
-    let id = '';
-    const trimmedPath = parsed.pathname.replace(/^\/+|\/+$/g, '');
-    if (host === 'youtu.be') {
-      id = trimmedPath.split('/')[0] || '';
-    } else {
-      id = parsed.searchParams.get('v') || '';
-      if (!id) {
-        const match = trimmedPath.match(/^(?:embed|shorts|live|v)\/([A-Za-z0-9_-]{11})(?:[/?#]|$)/);
-        if (match) id = match[1];
-      }
-    }
-    return /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null;
-  } catch {
-    return null;
-  }
+const videoThumbBadgeClass = (kind) => {
+  if (kind === 'youtube') return 'bg-red-600';
+  if (kind === 'facebook') return 'bg-[#1877F2]';
+  return 'bg-black/70 border border-white/40';
 };
 
 const escapeDescriptionHtml = (value) => String(value)
@@ -417,7 +379,12 @@ function ProductGalleryStage({
   activeImageRecord,
   activeVideoSlide = null,
   youtubeActivated = false,
+  facebookActivated = false,
+  videoAutoplay = false,
+  showVideoBadge = false,
   onActivateYoutube,
+  onActivateFacebook,
+  onWatchVideo,
   imageError,
   imageLoaded,
   mainImgRef,
@@ -432,6 +399,7 @@ function ProductGalleryStage({
   const [zoomOrigin, setZoomOrigin] = useState({ x: 50, y: 50 });
   const [zoomActivated, setZoomActivated] = useState(false);
   const [zoomFallback, setZoomFallback] = useState(false);
+  const videoElRef = useRef(null);
   const isVideoActive = Boolean(activeVideoSlide);
 
   useEffect(() => {
@@ -439,6 +407,21 @@ function ProductGalleryStage({
     setZoomOrigin({ x: 50, y: 50 });
     setZoomFallback(false);
   }, [mainImageUrl, activeImageRecord?.id, activeVideoSlide?.key]);
+
+  useEffect(() => {
+    if (!videoAutoplay || activeVideoSlide?.kind !== 'video') return;
+    const video = videoElRef.current;
+    if (video && typeof video.play === 'function') {
+      try {
+        const res = video.play();
+        if (res && typeof res.catch === 'function') {
+          res.catch(() => {});
+        }
+      } catch {
+        // Ignore playback rejection in strict/synthetic environments.
+      }
+    }
+  }, [activeVideoSlide?.key, activeVideoSlide?.src, videoAutoplay]);
 
   const canHoverZoom = Boolean(!isVideoActive && hoverZoomEnabled && mainImageUrl && !imageError && supportsFinePointerHover(''));
 
@@ -497,13 +480,34 @@ function ProductGalleryStage({
         </span>
       )}
 
+      {!isVideoActive && showVideoBadge && mainImageUrl && !imageError && (
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            onWatchVideo?.();
+          }}
+          aria-label="Watch product video"
+          className={isTemplateOne
+            ? 'pdp-video-cta-pill'
+            : `pdp-video-cta-pill absolute top-3 right-3 sm:top-3.5 sm:right-3.5 z-10 inline-flex items-center gap-1.5 rounded-full bg-slate-900/90 hover:bg-[#c83e0b] text-white text-xs font-bold px-3 py-1.5 min-h-[34px] shadow-md transition-all cursor-pointer ${isHoverZooming ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}
+        >
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M8 5v14l11-7z" />
+          </svg>
+          <span>Watch Video</span>
+        </button>
+      )}
+
       {isVideoActive ? (
         activeVideoSlide.kind === 'video' ? (
           <div className="pdp-video-frame relative w-full h-full flex items-center justify-center rounded-xl bg-black overflow-hidden">
             <video
+              ref={videoElRef}
               key={activeVideoSlide.src}
               controls
               playsInline
+              autoPlay={Boolean(videoAutoplay)}
               preload="metadata"
               poster={activeVideoSlide.poster || primaryImageThumbUrl || undefined}
               aria-label={`${productName} product video`}
@@ -513,6 +517,50 @@ function ProductGalleryStage({
               Your browser does not support embedded video playback.
             </video>
           </div>
+        ) : activeVideoSlide.kind === 'facebook' ? (
+          facebookActivated ? (
+            <div className="pdp-video-frame relative w-full h-full flex items-center justify-center rounded-xl bg-black overflow-hidden">
+              <div className={activeVideoSlide.isReel ? 'h-full max-h-full aspect-[9/16] max-w-full bg-black' : 'w-full aspect-video max-h-full bg-black'}>
+                <iframe
+                  key={activeVideoSlide.embedUrl}
+                  src={activeVideoSlide.embedUrl}
+                  title={`${productName} ${activeVideoSlide.label}`}
+                  className="w-full h-full border-0"
+                  scrolling="no"
+                  allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share"
+                  allowFullScreen
+                />
+              </div>
+            </div>
+          ) : (
+            <div className="pdp-facebook-facade relative w-full h-full flex items-center justify-center rounded-xl bg-slate-950 overflow-hidden">
+              <div className={`relative overflow-hidden bg-slate-900 ${activeVideoSlide.isReel ? 'h-full max-h-full aspect-[9/16] max-w-full' : 'w-full aspect-video max-h-full'}`}>
+                {(activeVideoSlide.poster || primaryImageThumbUrl) && (
+                  <img
+                    src={activeVideoSlide.poster || primaryImageThumbUrl}
+                    alt={`${productName} ${activeVideoSlide.label} preview`}
+                    className="pdp-zoom-base w-full h-full object-cover opacity-85"
+                  />
+                )}
+                <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/30 to-black/20 flex flex-col items-center justify-center p-4">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onActivateFacebook?.();
+                    }}
+                    aria-label={`Play ${productName} ${activeVideoSlide.label}`}
+                    className="pdp-video-play-btn inline-flex items-center gap-2.5 rounded-full bg-[#1877F2] hover:bg-[#166fe5] text-white font-bold px-5 py-3 min-h-[48px] shadow-xl transition-transform hover:scale-105 cursor-pointer"
+                  >
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                      <path d="M8 5v14l11-7z" />
+                    </svg>
+                    <span className="text-sm">{activeVideoSlide.isReel ? 'Play Facebook Reel' : 'Play Facebook Video'}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )
         ) : youtubeActivated ? (
           <div className="pdp-video-frame relative w-full h-full flex items-center justify-center rounded-xl bg-black overflow-hidden">
             <div className="w-full aspect-video max-h-full">
@@ -889,6 +937,9 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
   const lightboxEnabled = settings.product_page_lightbox_enabled !== false && settings.product_page_lightbox_enabled !== '0';
   const parsedZoomScale = Number(settings.product_page_zoom_scale || 2.5);
   const zoomScale = Number.isFinite(parsedZoomScale) && parsedZoomScale >= 1.5 && parsedZoomScale <= 4 ? parsedZoomScale : 2.5;
+  const videoPosition = settings.product_page_video_position === 'end' ? 'end' : 'after_primary';
+  const videoAutoplayOnClick = settings.product_page_video_autoplay !== false && settings.product_page_video_autoplay !== '0';
+  const videoBadgeEnabled = settings.product_page_video_badge_enabled !== false && settings.product_page_video_badge_enabled !== '0';
   const productButtonClass = 'storefront-product-button w-full rounded-xl text-[11px] sm:text-[13px] font-bold py-2.5 sm:py-3 transition-all hover:brightness-95 active:scale-[0.99] flex items-center justify-center gap-1.5 shadow-sm text-center cursor-pointer disabled:cursor-not-allowed disabled:opacity-50';
 
   const initialImage = product.images?.find(image => image.is_primary) || product.images?.[0];
@@ -943,6 +994,8 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [activeMediaKey, setActiveMediaKey] = useState(null);
   const [youtubeActivated, setYoutubeActivated] = useState(false);
+  const [facebookActivated, setFacebookActivated] = useState(false);
+  const [videoAutoplayRequested, setVideoAutoplayRequested] = useState(false);
   const [inWishlist, setInWishlist] = useState(false);
   const [showQuickOrder, setShowQuickOrder] = useState(false);
   const failedImageKeys = useRef(new Set());
@@ -979,6 +1032,8 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
     const nextId = typeof resolved === 'object' ? (resolved?.id || null) : null;
     setActiveMediaKey(null);
     setYoutubeActivated(false);
+    setFacebookActivated(false);
+    setVideoAutoplayRequested(false);
     setActiveImage(nextPath);
     setActiveImageId(nextId);
     setImageError(false);
@@ -988,8 +1043,11 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
 
   const selectVideoSlide = slide => {
     if (!slide) return;
+    const shouldAutoplay = Boolean(videoAutoplayOnClick);
     setActiveMediaKey(slide.key);
-    setYoutubeActivated(false);
+    setYoutubeActivated(slide.kind === 'youtube' ? shouldAutoplay : false);
+    setFacebookActivated(slide.kind === 'facebook' ? shouldAutoplay : false);
+    setVideoAutoplayRequested(shouldAutoplay);
   };
 
   const handleMainImageError = () => {
@@ -1213,13 +1271,46 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
         label: 'YouTube video',
         badge: 'YouTube',
         youtubeId: ytId,
-        embedUrl: `https://www.youtube-nocookie.com/embed/${ytId}?autoplay=1&rel=0`,
+        embedUrl: `https://www.youtube-nocookie.com/embed/${ytId}?autoplay=1&rel=0&playsinline=1`,
         poster: ytPoster,
         thumbUrl: ytPoster || (product.images?.[0] ? productGalleryImageUrl(product.images[0], 320) : ''),
       });
     }
+    const parsedFacebook = product.facebook_embed_url
+      ? { embedUrl: product.facebook_embed_url, isReel: Boolean(product.facebook_is_reel) }
+      : parseFacebookVideo(product.facebook_video_url, true);
+    if (parsedFacebook?.embedUrl) {
+      items.push({
+        key: 'facebook-video',
+        kind: 'facebook',
+        label: parsedFacebook.isReel ? 'Facebook Reel' : 'Facebook video',
+        badge: parsedFacebook.isReel ? 'FB Reel' : 'FB Video',
+        embedUrl: parsedFacebook.embedUrl,
+        isReel: parsedFacebook.isReel,
+        poster: primaryImageThumbUrl,
+        thumbUrl: product.images?.[0] ? productGalleryImageUrl(product.images[0], 320) : '',
+      });
+    }
     return items;
-  }, [product.video_url, product.video_path, product.youtube_video_id, product.youtube_video_url, product.youtube_poster_url, product.name, product.images, primaryImageThumbUrl]);
+  }, [product.video_url, product.video_path, product.youtube_video_id, product.youtube_video_url, product.youtube_poster_url, product.facebook_embed_url, product.facebook_is_reel, product.facebook_video_url, product.name, product.images, primaryImageThumbUrl]);
+  const orderedGalleryItems = useMemo(() => {
+    const imageItems = (product.images || []).map((image, idx) => ({
+      kind: 'image',
+      key: image.id ? `img-${image.id}` : `img-idx-${idx}-${image.path || ''}`,
+      image,
+      imageIndex: idx,
+    }));
+    const mediaItems = videoSlides.map(slide => ({
+      kind: slide.kind,
+      key: slide.key,
+      slide,
+    }));
+    if (mediaItems.length === 0) return imageItems;
+    if (videoPosition === 'end' || imageItems.length === 0) {
+      return [...imageItems, ...mediaItems];
+    }
+    return [imageItems[0], ...mediaItems, ...imageItems.slice(1)];
+  }, [product.images, videoSlides, videoPosition]);
   const activeVideoSlide = useMemo(() => {
     const selected = videoSlides.find(slide => slide.key === activeMediaKey);
     if (selected) return selected;
@@ -1269,28 +1360,30 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
           <div className="template-1-detail-grid">
             <div className="template-1-gallery">
               <div className="template-1-gallery-thumbs">
-                {(product.images || []).map((image, idx) => {
-                  const isCurrent = !activeVideoSlide && ((image.id && activeImageId) ? image.id === activeImageId : activeImage === image.path);
-                  return (
-                  <button
-                    key={image.id || image.path}
-                    type="button"
-                    aria-label={`View image ${idx + 1} of ${(product.images || []).length}`}
-                    aria-current={isCurrent && !imageError ? 'true' : undefined}
-                    className={isCurrent && !imageError ? 'is-active' : ''}
-                    onClick={() => selectImage(image)}
-                    onMouseEnter={() => preloadGalleryImage(image)}
-                    onFocus={() => preloadGalleryImage(image)}
-                  >
-                    <img src={productGalleryImageUrl(image, 320)} alt="" width="320" height="320" loading="lazy" decoding="async" />
-                  </button>
-                  );
-                })}
-                {videoSlides.map(slide => {
+                {orderedGalleryItems.map(item => {
+                  if (item.kind === 'image') {
+                    const image = item.image;
+                    const isCurrent = !activeVideoSlide && ((image.id && activeImageId) ? image.id === activeImageId : activeImage === image.path);
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        aria-label={`View image ${item.imageIndex + 1} of ${(product.images || []).length}`}
+                        aria-current={isCurrent && !imageError ? 'true' : undefined}
+                        className={isCurrent && !imageError ? 'is-active' : ''}
+                        onClick={() => selectImage(image)}
+                        onMouseEnter={() => preloadGalleryImage(image)}
+                        onFocus={() => preloadGalleryImage(image)}
+                      >
+                        <img src={productGalleryImageUrl(image, 320)} alt="" width="320" height="320" loading="lazy" decoding="async" />
+                      </button>
+                    );
+                  }
+                  const slide = item.slide;
                   const isCurrent = activeVideoSlide?.key === slide.key;
                   return (
                     <button
-                      key={slide.key}
+                      key={item.key}
                       type="button"
                       aria-label={`Play ${slide.label}`}
                       aria-current={isCurrent ? 'true' : undefined}
@@ -1303,9 +1396,11 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
                         <div className="w-full h-full bg-slate-900" />
                       )}
                       <span className="absolute inset-0 bg-black/35 flex flex-col items-center justify-center text-white gap-0.5 pointer-events-none">
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                          <path d="M8 5v14l11-7z" />
-                        </svg>
+                        <span className={`inline-flex h-7 w-7 items-center justify-center rounded-full ${videoThumbBadgeClass(slide.kind)}`}>
+                          <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                            <path d="M8 5v14l11-7z" />
+                          </svg>
+                        </span>
                         <span className="text-[9px] font-bold uppercase tracking-wider">{slide.badge}</span>
                       </span>
                     </button>
@@ -1322,7 +1417,12 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
                 activeImageRecord={activeImageRecord}
                 activeVideoSlide={activeVideoSlide}
                 youtubeActivated={youtubeActivated}
+                facebookActivated={facebookActivated}
+                videoAutoplay={videoAutoplayRequested}
+                showVideoBadge={videoBadgeEnabled && videoSlides.length > 0}
                 onActivateYoutube={() => setYoutubeActivated(true)}
+                onActivateFacebook={() => setFacebookActivated(true)}
+                onWatchVideo={() => selectVideoSlide(videoSlides[0])}
                 imageError={imageError}
                 imageLoaded={imageLoaded}
                 mainImgRef={mainImgRef}
@@ -1614,42 +1714,44 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
           {/* Gallery */}
           <div className="flex flex-col-reverse md:flex-row gap-4 select-none min-w-0 lg:self-start">
             
-            {((product.images?.length || 0) + videoSlides.length) > 1 && (
-              <div className="flex md:flex-col gap-3 overflow-x-auto md:overflow-y-auto pb-2 md:pb-0 md:pr-2 custom-scrollbar shrink-0 max-h-[500px] w-full md:w-auto min-w-0">
-                {(product.images || []).map((img, idx) => {
-                  const isCurrent = !activeVideoSlide && ((img.id && activeImageId) ? img.id === activeImageId : activeImage === img.path);
-                  return (
-                  <button 
-                    key={img.id || img.path}
-                    type="button" 
-                    aria-label={`View image ${idx + 1} of ${(product.images || []).length}`}
-                    aria-current={isCurrent && !imageError ? 'true' : undefined}
-                    onClick={() => selectImage(img)}
-                    onMouseEnter={() => preloadGalleryImage(img)}
-                    onFocus={() => preloadGalleryImage(img)}
-                    className={`relative rounded-xl border-2 shrink-0 overflow-hidden w-20 h-20 bg-white transition-all ${isCurrent && !imageError ? 'border-[#f15a24]' : 'border-gray-100 hover:border-[#f15a24]/50'}`}
-                  >
-                    <img
-                      src={productGalleryImageUrl(img, 320)}
-                      width="320" height="320" loading="lazy" decoding="async"
-                      onError={(e) => {
-                        e.target.style.display = 'none';
-                        if (e.target.nextElementSibling) e.target.nextElementSibling.style.display = 'flex';
-                      }}
-                      className="w-full h-full object-contain p-1" 
-                      alt="" 
-                    />
-                    <div className="hidden absolute inset-0 flex items-center justify-center text-gray-300">
-                      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
-                    </div>
-                  </button>
-                  );
-                })}
-                {videoSlides.map(slide => {
+            {orderedGalleryItems.length > 1 && (
+              <div className="flex md:flex-col gap-3 overflow-x-auto md:overflow-y-auto pb-2 md:pb-0 md:pr-2 custom-scrollbar shrink-0 md:max-h-[420px] lg:max-h-[340px] xl:max-h-[500px] w-full md:w-auto min-w-0">
+                {orderedGalleryItems.map(item => {
+                  if (item.kind === 'image') {
+                    const img = item.image;
+                    const isCurrent = !activeVideoSlide && ((img.id && activeImageId) ? img.id === activeImageId : activeImage === img.path);
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        aria-label={`View image ${item.imageIndex + 1} of ${(product.images || []).length}`}
+                        aria-current={isCurrent && !imageError ? 'true' : undefined}
+                        onClick={() => selectImage(img)}
+                        onMouseEnter={() => preloadGalleryImage(img)}
+                        onFocus={() => preloadGalleryImage(img)}
+                        className={`relative rounded-xl border-2 shrink-0 overflow-hidden w-20 h-20 bg-white transition-all ${isCurrent && !imageError ? 'border-[#f15a24]' : 'border-gray-100 hover:border-[#f15a24]/50'}`}
+                      >
+                        <img
+                          src={productGalleryImageUrl(img, 320)}
+                          width="320" height="320" loading="lazy" decoding="async"
+                          onError={(e) => {
+                            e.target.style.display = 'none';
+                            if (e.target.nextElementSibling) e.target.nextElementSibling.style.display = 'flex';
+                          }}
+                          className="w-full h-full object-contain p-1"
+                          alt=""
+                        />
+                        <div className="hidden absolute inset-0 flex items-center justify-center text-gray-300">
+                          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+                        </div>
+                      </button>
+                    );
+                  }
+                  const slide = item.slide;
                   const isCurrent = activeVideoSlide?.key === slide.key;
                   return (
                     <button
-                      key={slide.key}
+                      key={item.key}
                       type="button"
                       aria-label={`Play ${slide.label}`}
                       aria-current={isCurrent ? 'true' : undefined}
@@ -1668,7 +1770,7 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
                         />
                       )}
                       <span className="absolute inset-0 bg-black/35 flex flex-col items-center justify-center text-white gap-0.5 pointer-events-none">
-                        <span className={`inline-flex h-7 w-7 items-center justify-center rounded-full ${slide.kind === 'youtube' ? 'bg-red-600' : 'bg-black/70 border border-white/40'}`}>
+                        <span className={`inline-flex h-7 w-7 items-center justify-center rounded-full ${videoThumbBadgeClass(slide.kind)}`}>
                           <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                             <path d="M8 5v14l11-7z" />
                           </svg>
@@ -1690,7 +1792,12 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
               activeImageRecord={activeImageRecord}
               activeVideoSlide={activeVideoSlide}
               youtubeActivated={youtubeActivated}
+              facebookActivated={facebookActivated}
+              videoAutoplay={videoAutoplayRequested}
+              showVideoBadge={videoBadgeEnabled && videoSlides.length > 0}
               onActivateYoutube={() => setYoutubeActivated(true)}
+              onActivateFacebook={() => setFacebookActivated(true)}
+              onWatchVideo={() => selectVideoSlide(videoSlides[0])}
               imageError={imageError}
               imageLoaded={imageLoaded}
               mainImgRef={mainImgRef}

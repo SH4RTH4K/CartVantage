@@ -40,6 +40,8 @@ class ProductController extends Controller
         $product->setAttribute('youtube_video_id', ProductVideo::extractYoutubeId($product->youtube_video_url));
         $product->setAttribute('youtube_embed_url', ProductVideo::embedUrl($product->youtube_video_url));
         $product->setAttribute('youtube_poster_url', ProductVideo::posterUrl($product->youtube_video_url));
+        $product->setAttribute('facebook_embed_url', ProductVideo::facebookEmbedUrl($product->facebook_video_url, true));
+        $product->setAttribute('facebook_is_reel', ProductVideo::isFacebookReel($product->facebook_video_url));
         $product->setAttribute('video_url', $product->video_path ? asset(ltrim((string) $product->video_path, '/')) : null);
 
         $related = Product::published()

@@ -144,7 +144,7 @@ class ProductController extends Controller
             'is_published' => true, 'regular_price' => 0, 'stock_quantity' => 0,
             'allow_backorder' => false, 'sourced_stock_quantity' => 0,
             'specifications' => [], 'variants' => [], 'images' => [],
-            'youtube_video_url' => '', 'video_path' => '', 'video_url' => null,
+            'youtube_video_url' => '', 'facebook_video_url' => '', 'video_path' => '', 'video_url' => null,
         ];
 
         $isDuplicate = false;
@@ -178,6 +178,7 @@ class ProductController extends Controller
                         'custom_variant_groups' => $customGroups,
                         'images' => [],
                         'youtube_video_url' => $source->youtube_video_url ?? '',
+                        'facebook_video_url' => $source->facebook_video_url ?? '',
                         'video_path' => '',
                         'video_url' => null,
                     ]
@@ -199,6 +200,7 @@ class ProductController extends Controller
             'canConfigureSku' => $request->user()->hasPermission('sku_configuration.view'),
             'canConfigureVariants' => $request->user()->hasPermission('variant_configuration.view'),
             'canViewReviews' => $request->user()->hasPermission('reviews.view'),
+            'canViewSettings' => $request->user()->hasPermission('settings.view'),
             'variantPresets' => app(VariantConfigurationService::class)->presets(),
             'skuConfig' => $this->skuConfigSummary(),
             'isDuplicate' => $isDuplicate,
@@ -221,6 +223,9 @@ class ProductController extends Controller
         $data['specifications'] = $this->normalizeSpecifications($request);
         if (array_key_exists('youtube_video_url', $data)) {
             $data['youtube_video_url'] = ProductVideo::normalizeYoutubeUrl($data['youtube_video_url']);
+        }
+        if (array_key_exists('facebook_video_url', $data)) {
+            $data['facebook_video_url'] = ProductVideo::normalizeFacebookUrl($data['facebook_video_url']);
         }
 
         $rawVideo = $request->file('video');
@@ -293,6 +298,7 @@ class ProductController extends Controller
                 'custom_variant_groups' => $customGroups,
                 'specifications' => $product->specifications ?? [],
                 'youtube_video_url' => $product->youtube_video_url ?? '',
+                'facebook_video_url' => $product->facebook_video_url ?? '',
                 'video_path' => $product->video_path ?? '',
                 'video_url' => $product->video_path ? asset(ltrim((string) $product->video_path, '/')) : null,
             ]),
@@ -308,6 +314,7 @@ class ProductController extends Controller
             'canConfigureSku' => $request->user()->hasPermission('sku_configuration.view'),
             'canConfigureVariants' => $request->user()->hasPermission('variant_configuration.view'),
             'canViewReviews' => $request->user()->hasPermission('reviews.view'),
+            'canViewSettings' => $request->user()->hasPermission('settings.view'),
             'variantPresets' => app(VariantConfigurationService::class)->presets(),
             'skuConfig' => $this->skuConfigSummary(),
             'isDuplicate' => false,
@@ -332,6 +339,9 @@ class ProductController extends Controller
         $data['specifications'] = $this->normalizeSpecifications($request);
         if (array_key_exists('youtube_video_url', $data)) {
             $data['youtube_video_url'] = ProductVideo::normalizeYoutubeUrl($data['youtube_video_url']);
+        }
+        if (array_key_exists('facebook_video_url', $data)) {
+            $data['facebook_video_url'] = ProductVideo::normalizeFacebookUrl($data['facebook_video_url']);
         }
 
         $oldVideoPath = $product->video_path;
@@ -885,7 +895,7 @@ class ProductController extends Controller
             'has_variants' => $product->variants_count > 0,
             'variants_count' => (int) $product->variants_count,
             'images_count' => (int) $product->images_count,
-            'has_video' => filled($product->youtube_video_url) || filled($product->video_path),
+            'has_video' => filled($product->youtube_video_url) || filled($product->facebook_video_url) || filled($product->video_path),
             'image_health' => $imageHealth,
             'has_seo' => trim((string) $product->meta_title) !== '' && trim((string) $product->meta_description) !== '',
             'image_url' => $product->imageUrl(),

@@ -128,6 +128,7 @@ class HandleInertiaRequests extends Middleware
                     'template_2_products_per_page' => setting('template_2_products_per_page', '12'),
                     'shop_hide_out_of_stock' => setting('shop_hide_out_of_stock', '0') === '1',
                     'shop_show_availability_counts' => setting('shop_show_availability_counts', '1') !== '0',
+                    'shop_page_auto_load_enabled' => setting('shop_page_auto_load_enabled', '1') !== '0',
                     'product_page_hover_zoom_enabled' => setting('product_page_hover_zoom_enabled', '1') !== '0',
                     'product_page_lightbox_enabled' => setting('product_page_lightbox_enabled', '1') !== '0',
                     'product_page_zoom_scale' => in_array((string) setting('product_page_zoom_scale', '2.5'), ['2', '2.5', '3'], true) ? (string) setting('product_page_zoom_scale', '2.5') : '2.5',

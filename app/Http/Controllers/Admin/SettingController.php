@@ -318,6 +318,7 @@ class SettingController extends Controller
                 'template_2_products_per_page' => ['nullable', 'integer', 'min:1', 'max:48'],
                 'shop_hide_out_of_stock' => ['nullable', 'boolean'],
                 'shop_show_availability_counts' => ['nullable', 'boolean'],
+                'shop_page_auto_load_enabled' => ['nullable', 'boolean'],
                 'product_page_hover_zoom_enabled' => ['nullable', 'boolean'],
                 'product_page_lightbox_enabled' => ['nullable', 'boolean'],
                 'product_page_zoom_scale' => ['nullable', 'in:2,2.5,3'],
@@ -605,6 +606,7 @@ class SettingController extends Controller
             $batch['template_2_category_text_shadow'] = $request->boolean('template_2_category_text_shadow') ? '1' : '0';
             $batch['shop_hide_out_of_stock'] = $request->boolean('shop_hide_out_of_stock') ? '1' : '0';
             $batch['shop_show_availability_counts'] = $request->boolean('shop_show_availability_counts', true) ? '1' : '0';
+            $batch['shop_page_auto_load_enabled'] = $request->boolean('shop_page_auto_load_enabled', true) ? '1' : '0';
             $batch['product_page_hover_zoom_enabled'] = $request->boolean('product_page_hover_zoom_enabled', true) ? '1' : '0';
             $batch['product_page_lightbox_enabled'] = $request->boolean('product_page_lightbox_enabled', true) ? '1' : '0';
             if (! isset($batch['product_page_zoom_scale']) || $batch['product_page_zoom_scale'] === '') {

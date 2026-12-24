@@ -693,6 +693,7 @@ function buildSettingsFormState(settings, resolvedTypographyDefaults) {
     template_2_products_per_page: settings.template_2_products_per_page || '12',
     shop_hide_out_of_stock: settings.shop_hide_out_of_stock === '1',
     shop_show_availability_counts: settings.shop_show_availability_counts !== '0',
+    shop_page_auto_load_enabled: settings.shop_page_auto_load_enabled !== '0' && settings.shop_page_auto_load_enabled !== false,
     product_page_hover_zoom_enabled: settings.product_page_hover_zoom_enabled !== '0' && settings.product_page_hover_zoom_enabled !== false,
     product_page_lightbox_enabled: settings.product_page_lightbox_enabled !== '0' && settings.product_page_lightbox_enabled !== false,
     product_page_zoom_scale: ['2', '2.5', '3'].includes(String(settings.product_page_zoom_scale || '2.5')) ? String(settings.product_page_zoom_scale || '2.5') : '2.5',
@@ -1981,11 +1982,11 @@ export default function Settings({
                     {(themeSection === 'all' || themeSection === 'layout') && (
                       <div className="rounded-xl border border-gray-200 bg-white p-4 space-y-4">
                         <div>
-                          <h4 className="text-sm font-bold text-gray-900">Catalog Availability &amp; Filter Controls</h4>
-                          <p className="text-xs text-gray-500 mt-1">Configure default visibility for zero-stock products and live facet counts across Template 1 &amp; Template 2 shop pages.</p>
+                          <h4 className="text-sm font-bold text-gray-900">Catalog Availability, Filter &amp; Auto-Load Controls</h4>
+                          <p className="text-xs text-gray-500 mt-1">Configure default visibility for zero-stock products, live facet counts, and scroll auto-loading across Template 1 &amp; Template 2 category and shop pages.</p>
                         </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                          <label className="flex items-start gap-3 cursor-pointer">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4 items-start">
+                          <label className="flex items-start gap-3 cursor-pointer min-w-0">
                             <input
                               type="checkbox"
                               checked={!!data.shop_show_availability_counts}
@@ -1997,7 +1998,7 @@ export default function Settings({
                               <span className="block text-xs text-gray-500 mt-0.5">Display live product counts next to Availability, Deals, Brands, and Rating options.</span>
                             </span>
                           </label>
-                          <label className="flex items-start gap-3 cursor-pointer">
+                          <label className="flex items-start gap-3 cursor-pointer min-w-0">
                             <input
                               type="checkbox"
                               checked={!!data.shop_hide_out_of_stock}
@@ -2007,6 +2008,18 @@ export default function Settings({
                             <span>
                               <span className="block text-sm font-semibold text-gray-800">Hide Out-of-Stock items by default</span>
                               <span className="block text-xs text-gray-500 mt-0.5">Hide non-orderable zero-stock items from /shop unless “Out of Stock” filter is explicitly checked.</span>
+                            </span>
+                          </label>
+                          <label className="flex items-start gap-3 cursor-pointer min-w-0 sm:col-span-2 xl:col-span-1">
+                            <input
+                              type="checkbox"
+                              checked={!!data.shop_page_auto_load_enabled}
+                              onChange={e => setData('shop_page_auto_load_enabled', e.target.checked)}
+                              className={`${checkboxClass} mt-0.5`}
+                            />
+                            <span>
+                              <span className="block text-sm font-semibold text-gray-800">Auto-load more on scroll</span>
+                              <span className="block text-xs text-gray-500 mt-0.5">Automatically expand Category &amp; Shop pages near LOAD MORE (Home sections stay manual).</span>
                             </span>
                           </label>
                         </div>

@@ -321,6 +321,9 @@ class SettingController extends Controller
                 'product_page_hover_zoom_enabled' => ['nullable', 'boolean'],
                 'product_page_lightbox_enabled' => ['nullable', 'boolean'],
                 'product_page_zoom_scale' => ['nullable', 'in:2,2.5,3'],
+                'product_page_video_position' => ['nullable', 'in:after_primary,end'],
+                'product_page_video_autoplay' => ['nullable', 'boolean'],
+                'product_page_video_badge_enabled' => ['nullable', 'boolean'],
                 'template_1_hero_overlay_color' => ['nullable', 'string', 'max:20', 'regex:/^#[0-9A-Fa-f]{6}$/'],
                 'template_1_hero_overlay_opacity' => ['nullable', 'numeric', 'min:0', 'max:80'],
                 'template_1_hero_text_background_color' => ['nullable', 'string', 'max:20', 'regex:/^#[0-9A-Fa-f]{6}$/'],
@@ -555,6 +558,7 @@ class SettingController extends Controller
                 'template_1_overview_new_count', 'template_1_overview_best_count',
                 'homepage_product_overview_order',
                 'product_page_zoom_scale',
+                'product_page_video_position',
                 'theme_typography_template_1', 'theme_typography_template_2', 'template_2_footer_config',
             ],
             default => [],
@@ -606,6 +610,11 @@ class SettingController extends Controller
             if (! isset($batch['product_page_zoom_scale']) || $batch['product_page_zoom_scale'] === '') {
                 $batch['product_page_zoom_scale'] = '2.5';
             }
+            if (! isset($batch['product_page_video_position']) || $batch['product_page_video_position'] === '') {
+                $batch['product_page_video_position'] = 'after_primary';
+            }
+            $batch['product_page_video_autoplay'] = $request->boolean('product_page_video_autoplay', true) ? '1' : '0';
+            $batch['product_page_video_badge_enabled'] = $request->boolean('product_page_video_badge_enabled', true) ? '1' : '0';
         }
 
         if ($section === 'mail') {

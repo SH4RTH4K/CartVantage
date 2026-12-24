@@ -131,6 +131,9 @@ class HandleInertiaRequests extends Middleware
                     'product_page_hover_zoom_enabled' => setting('product_page_hover_zoom_enabled', '1') !== '0',
                     'product_page_lightbox_enabled' => setting('product_page_lightbox_enabled', '1') !== '0',
                     'product_page_zoom_scale' => in_array((string) setting('product_page_zoom_scale', '2.5'), ['2', '2.5', '3'], true) ? (string) setting('product_page_zoom_scale', '2.5') : '2.5',
+                    'product_page_video_position' => in_array((string) setting('product_page_video_position', 'after_primary'), ['after_primary', 'end'], true) ? (string) setting('product_page_video_position', 'after_primary') : 'after_primary',
+                    'product_page_video_autoplay' => setting('product_page_video_autoplay', '1') !== '0',
+                    'product_page_video_badge_enabled' => setting('product_page_video_badge_enabled', '1') !== '0',
                     'template_1_hero_overlay_color' => setting('template_1_hero_overlay_color', '#ffffff'),
                     // Keep product photography true to its original colour by default. Administrators can
                     // still add an overlay from Theme settings when a particular hero needs extra text contrast.

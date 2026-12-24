@@ -521,7 +521,7 @@ function TypographyEditor({ template, value, onChange, onReset }) {
         const current = value[area] || typographyDefaults[template][area];
         return (
           <div key={area} className="rounded-xl border border-gray-100 bg-white p-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1.2fr_1.5fr_88px_100px_100px_120px] gap-3 items-end">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-[1.2fr_1.5fr_88px_100px_100px_120px] gap-3 items-end">
               <p className="text-sm font-semibold text-gray-800">{label}</p>
               <Field label="Font family">
                 <select value={current.font} onChange={e => update(area, 'font', e.target.value)} className={inputClass}>
@@ -696,6 +696,9 @@ function buildSettingsFormState(settings, resolvedTypographyDefaults) {
     product_page_hover_zoom_enabled: settings.product_page_hover_zoom_enabled !== '0' && settings.product_page_hover_zoom_enabled !== false,
     product_page_lightbox_enabled: settings.product_page_lightbox_enabled !== '0' && settings.product_page_lightbox_enabled !== false,
     product_page_zoom_scale: ['2', '2.5', '3'].includes(String(settings.product_page_zoom_scale || '2.5')) ? String(settings.product_page_zoom_scale || '2.5') : '2.5',
+    product_page_video_position: settings.product_page_video_position === 'end' ? 'end' : 'after_primary',
+    product_page_video_autoplay: settings.product_page_video_autoplay !== '0' && settings.product_page_video_autoplay !== false,
+    product_page_video_badge_enabled: settings.product_page_video_badge_enabled !== '0' && settings.product_page_video_badge_enabled !== false,
     template_1_hero_overlay_color: settings.template_1_hero_overlay_color || '#ffffff',
     template_1_hero_overlay_opacity: settings.template_1_hero_overlay_opacity ?? '0',
     template_1_hero_text_background_color: settings.template_1_hero_text_background_color || '#1f2430',
@@ -991,7 +994,7 @@ export default function Settings({
           </div>
 
           {/* Form Area */}
-          <div className="flex-1 max-w-4xl space-y-4">
+          <div className="flex-1 min-w-0 max-w-4xl space-y-4">
             {!tabCanEdit && (
               <div className="rounded-2xl border border-gray-200 bg-gray-50 px-4 py-2.5 flex items-center justify-between gap-2 text-xs text-gray-600">
                 <span>Read-only access — saving changes in this section is disabled for your role.</span>
@@ -1555,7 +1558,7 @@ export default function Settings({
                     ))}
                   </div>
 
-                  <fieldset disabled={!canEdit} className="space-y-5 disabled:opacity-80">
+                  <fieldset disabled={!canEdit} className="min-w-0 w-full space-y-5 disabled:opacity-80">
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       {[
                         {
@@ -2014,8 +2017,8 @@ export default function Settings({
                       <div className="rounded-xl border border-gray-200 bg-white p-4 space-y-4">
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div>
-                            <h4 className="text-sm font-bold text-gray-900">Product Gallery &amp; Zoom Controls</h4>
-                            <p className="text-xs text-gray-500 mt-1">Control interactive cursor hover magnification and the fullscreen click/tap gallery lightbox across Template 1 &amp; Template 2 product pages.</p>
+                            <h4 className="text-sm font-bold text-gray-900">Product Gallery, Video &amp; Zoom Controls</h4>
+                            <p className="text-xs text-gray-500 mt-1">Control product video placement/autoplay, desktop hover magnification, and the fullscreen click/tap gallery lightbox across Template 1 &amp; Template 2 product pages.</p>
                           </div>
                           {canViewProductCta && (
                             <a href="/admin/product-button" className="text-xs font-semibold text-orange-600 hover:underline">Manage Product Page CTA Buttons ↗</a>
@@ -2024,8 +2027,8 @@ export default function Settings({
                             <a href="/admin/variant-configuration" className="text-xs font-semibold text-orange-600 hover:underline">Manage Color &amp; Size Variant Presets ↗</a>
                           )}
                         </div>
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-start">
-                          <label className="flex items-start gap-3 cursor-pointer">
+                        <div className="grid grid-cols-1 xl:grid-cols-3 gap-4 items-start">
+                          <label className="flex items-start gap-3 cursor-pointer min-w-0">
                             <input
                               type="checkbox"
                               checked={!!data.product_page_hover_zoom_enabled}
@@ -2061,6 +2064,44 @@ export default function Settings({
                               <option value="3">3.0× — Maximum fabric close-up</option>
                             </select>
                           </Field>
+                        </div>
+
+                        <div className="grid grid-cols-1 xl:grid-cols-3 gap-4 items-start pt-4 border-t border-gray-100">
+                          <Field label="Video thumbnail position" error={errors.product_page_video_position}>
+                            <select
+                              aria-label="Video thumbnail position"
+                              value={data.product_page_video_position}
+                              onChange={e => setData('product_page_video_position', e.target.value)}
+                              className={inputClass}
+                            >
+                              <option value="after_primary">After primary photo (Slot #2 — Recommended)</option>
+                              <option value="end">End of gallery thumbnails</option>
+                            </select>
+                          </Field>
+                          <label className="flex items-start gap-3 cursor-pointer xl:pt-6 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={!!data.product_page_video_autoplay}
+                              onChange={e => setData('product_page_video_autoplay', e.target.checked)}
+                              className={`${checkboxClass} mt-0.5`}
+                            />
+                            <span>
+                              <span className="block text-sm font-semibold text-gray-800">Autoplay video on click</span>
+                              <span className="block text-xs text-gray-500 mt-0.5">Start playing YouTube or uploaded MP4/WebM immediately when clicking a video thumbnail or badge.</span>
+                            </span>
+                          </label>
+                          <label className="flex items-start gap-3 cursor-pointer xl:pt-6 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={!!data.product_page_video_badge_enabled}
+                              onChange={e => setData('product_page_video_badge_enabled', e.target.checked)}
+                              className={`${checkboxClass} mt-0.5`}
+                            />
+                            <span>
+                              <span className="block text-sm font-semibold text-gray-800">Show Watch Video badge</span>
+                              <span className="block text-xs text-gray-500 mt-0.5">Show a top-right Watch Video button over product photos when a video is attached.</span>
+                            </span>
+                          </label>
                         </div>
                       </div>
                     )}
@@ -2541,7 +2582,7 @@ export default function Settings({
 
             {activeTab === 'courier' && (
               <form onSubmit={e => submitSection(e, 'courier')} className="space-y-5">
-                <fieldset disabled={!canEdit} className="space-y-5 disabled:opacity-80">
+                <fieldset disabled={!canEdit} className="min-w-0 w-full space-y-5 disabled:opacity-80">
                   {/* Default Courier */}
                   <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 space-y-4">
                     <h3 className="font-bold text-gray-900 pb-3 border-b border-gray-50 flex items-center gap-2">
@@ -2624,7 +2665,7 @@ export default function Settings({
 
             {activeTab === 'fog' && (
               <form onSubmit={e => submitSection(e, 'fake_order_guard')} className="space-y-5">
-                <fieldset disabled={!canEditFraudGuard} className="space-y-5 disabled:opacity-80">
+                <fieldset disabled={!canEditFraudGuard} className="min-w-0 w-full space-y-5 disabled:opacity-80">
                   <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 space-y-5">
                     <div className="flex items-center justify-between pb-3 border-b border-gray-50">
                       <h3 className="font-bold text-gray-900"><svg className="w-4 h-4 text-orange-500 shrink-0 inline-block mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>Fake Order Guard</h3>

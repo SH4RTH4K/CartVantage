@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import React, { act, useEffect, useMemo, useRef, useState } from 'react';
 import { create } from 'react-test-renderer';
 import { transformWithOxc } from 'vite';
+import { extractYoutubeId, parseFacebookVideo } from '../../resources/js/lib/productVideo.js';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -187,6 +188,8 @@ test('Product.jsx enforces selected variant stock and guards empty callNumber / 
     whatsappNumber: p => p || '',
     trackViewItem: () => {},
     trackAddToCart: () => {},
+    extractYoutubeId,
+    parseFacebookVideo,
   });
 
   vm.runInContext(`${code}\nglobalThis.Component = ProductPage;`, context);
@@ -292,6 +295,8 @@ test('IMG-01..08: Product Template 1 renders real images without displayedImageU
       whatsappNumber: p => p || '',
       trackViewItem: () => {},
       trackAddToCart: () => {},
+      extractYoutubeId,
+      parseFacebookVideo,
     });
     vm.runInContext(`${code}\nglobalThis.Component = ProductPage;`, context);
     return context;

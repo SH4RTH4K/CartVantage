@@ -50,6 +50,36 @@ class ProductVideoWorkflowTest extends TestCase
         $this->assertNull(ProductVideo::extractYoutubeId('https://vimeo.com/123456789'));
         $this->assertNull(ProductVideo::extractYoutubeId('https://user@youtube.com/watch?v=dQw4w9WgXcQ'));
         $this->assertNull(ProductVideo::extractYoutubeId('https://www.youtube.com/watch?v=shortid'));
+
+        $this->assertSame(
+            'https://www.facebook.com/watch/?v=10153231379946729',
+            ProductVideo::normalizeFacebookUrl('https://fb.com/watch?v=10153231379946729&mibextid=test'),
+        );
+        $this->assertSame(
+            'https://www.facebook.com/taqilife/videos/10153231379946729/',
+            ProductVideo::normalizeFacebookUrl('m.facebook.com/taqilife/videos/speaker-demo/10153231379946729/?rdid=abc'),
+        );
+        $this->assertSame(
+            'https://www.facebook.com/reel/1535656380759655',
+            ProductVideo::normalizeFacebookUrl('https://www.facebook.com/plugins/video.php?href=https%3A%2F%2Fwww.facebook.com%2Freel%2F1535656380759655&show_text=false'),
+        );
+        $this->assertSame(
+            'https://www.facebook.com/share/r/15abcXYZ99/',
+            ProductVideo::normalizeFacebookUrl('https://web.facebook.com/share/r/15abcXYZ99/'),
+        );
+        $this->assertTrue(ProductVideo::isFacebookReel('https://www.facebook.com/reel/1535656380759655'));
+        $this->assertTrue(ProductVideo::isFacebookReel('https://www.facebook.com/share/r/15abcXYZ99/'));
+        $this->assertFalse(ProductVideo::isFacebookReel('https://www.facebook.com/watch/?v=10153231379946729'));
+        $this->assertSame(
+            'https://www.facebook.com/plugins/video.php?href=https%3A%2F%2Fwww.facebook.com%2Freel%2F1535656380759655&show_text=false&autoplay=true',
+            ProductVideo::facebookEmbedUrl('https://www.facebook.com/reel/1535656380759655', true),
+        );
+
+        $this->assertNull(ProductVideo::normalizeFacebookUrl('https://fb.watch/abc123/'));
+        $this->assertNull(ProductVideo::normalizeFacebookUrl('https://evil@facebook.com/watch/?v=10153231379946729'));
+        $this->assertNull(ProductVideo::normalizeFacebookUrl('https://facebook.com.evil.com/reel/1535656380759655'));
+        $this->assertNull(ProductVideo::normalizeFacebookUrl('https://www.facebook.com/plugins/post.php?href=https://www.facebook.com/taqilife'));
+        $this->assertNull(ProductVideo::normalizeFacebookUrl('javascript:alert(1)'));
     }
 
     public function test_admin_can_save_youtube_link_upload_mp4_replace_and_cleanup_video_on_delete(): void
@@ -196,6 +226,7 @@ class ProductVideoWorkflowTest extends TestCase
             'stock_quantity' => 16,
             'is_published' => true,
             'youtube_video_url' => 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+            'facebook_video_url' => 'https://www.facebook.com/reel/1535656380759655',
         ]);
 
         $res = $this->actingAs($admin)->postJson("/admin/products/{$product->id}/video", ['video' => $mp4])->assertOk();
@@ -204,18 +235,75 @@ class ProductVideoWorkflowTest extends TestCase
 
         $this->post('/logout');
 
+        $expectedFbEmbed = 'https://www.facebook.com/plugins/video.php?href=https%3A%2F%2Fwww.facebook.com%2Freel%2F1535656380759655&show_text=false&autoplay=true';
+        $expectedFbSeoEmbed = 'https://www.facebook.com/plugins/video.php?href=https%3A%2F%2Fwww.facebook.com%2Freel%2F1535656380759655&show_text=false&autoplay=false';
+
         $this->get('/product/'.$product->url_key)
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('Storefront/Product')
                 ->where('product.youtube_video_id', 'dQw4w9WgXcQ')
                 ->where('product.youtube_embed_url', 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ')
+                ->where('product.facebook_embed_url', $expectedFbEmbed)
+                ->where('product.facebook_is_reel', true)
                 ->where('product.video_path', $videoPath)
                 ->where('product.video_url', asset($videoPath))
                 ->where('structuredData.@graph.0.subjectOf.0.@type', 'VideoObject')
                 ->where('structuredData.@graph.0.subjectOf.0.embedUrl', 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ')
                 ->where('structuredData.@graph.0.subjectOf.1.@type', 'VideoObject')
-                ->where('structuredData.@graph.0.subjectOf.1.contentUrl', asset($videoPath))
+                ->where('structuredData.@graph.0.subjectOf.1.embedUrl', $expectedFbSeoEmbed)
+                ->where('structuredData.@graph.0.subjectOf.2.@type', 'VideoObject')
+                ->where('structuredData.@graph.0.subjectOf.2.contentUrl', asset($videoPath))
+            );
+    }
+
+    public function test_admin_validates_normalizes_and_badges_facebook_video_urls(): void
+    {
+        $category = Category::create(['name' => 'Audio', 'slug' => 'audio', 'is_active' => true]);
+        $product = Product::create([
+            'category_id' => $category->id,
+            'name' => 'JBL Flip Speaker',
+            'slug' => 'jbl-flip-speaker',
+            'sku' => '001404',
+            'regular_price' => 2400,
+            'stock_quantity' => 5,
+            'is_published' => true,
+        ]);
+
+        $editor = User::factory()->create([
+            'role' => 'staff',
+            'permissions' => ['products.view', 'products.edit'],
+        ]);
+
+        $this->actingAs($editor)
+            ->from("/admin/products/{$product->id}/edit")
+            ->put("/admin/products/{$product->id}", [
+                'category_id' => $category->id,
+                'name' => 'JBL Flip Speaker',
+                'regular_price' => 2400,
+                'facebook_video_url' => 'https://fb.watch/shortlink123/',
+            ])
+            ->assertSessionHasErrors('facebook_video_url');
+
+        $this->actingAs($editor)
+            ->put("/admin/products/{$product->id}", [
+                'category_id' => $category->id,
+                'name' => 'JBL Flip Speaker',
+                'regular_price' => 2400,
+                'facebook_video_url' => 'https://m.facebook.com/facebook/videos/10153231379946729/?mibextid=xyz',
+            ])
+            ->assertRedirect();
+
+        $product->refresh();
+        $this->assertSame('https://www.facebook.com/facebook/videos/10153231379946729/', $product->facebook_video_url);
+
+        $this->actingAs($editor)
+            ->get('/admin/products')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Admin/Products/Index')
+                ->where('products.data.0.id', $product->id)
+                ->where('products.data.0.has_video', true)
             );
     }
 }

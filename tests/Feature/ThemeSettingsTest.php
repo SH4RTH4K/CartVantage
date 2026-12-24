@@ -271,15 +271,21 @@ class ThemeSettingsTest extends TestCase
                 ->where('app.settings.product_page_hover_zoom_enabled', true)
                 ->where('app.settings.product_page_lightbox_enabled', true)
                 ->where('app.settings.product_page_zoom_scale', '2.5')
+                ->where('app.settings.product_page_video_position', 'after_primary')
+                ->where('app.settings.product_page_video_autoplay', true)
+                ->where('app.settings.product_page_video_badge_enabled', true)
             );
 
-        // Theme settings persist PDP zoom controls and pass canViewProductCta to Settings page
+        // Theme settings persist PDP zoom & video controls and pass canViewProductCta to Settings page
         $this->actingAs($admin)
             ->put('/admin/settings/theme', [
                 'storefront_template' => 'template-2',
                 'product_page_hover_zoom_enabled' => false,
                 'product_page_lightbox_enabled' => true,
                 'product_page_zoom_scale' => '3',
+                'product_page_video_position' => 'end',
+                'product_page_video_autoplay' => false,
+                'product_page_video_badge_enabled' => false,
                 'theme_typography_template_1' => json_encode(TemplateConfig::TYPOGRAPHY_DEFAULTS['template-1']),
                 'theme_typography_template_2' => json_encode(TemplateConfig::TYPOGRAPHY_DEFAULTS['template-2']),
             ])
@@ -293,6 +299,9 @@ class ThemeSettingsTest extends TestCase
                 ->where('app.settings.product_page_hover_zoom_enabled', false)
                 ->where('app.settings.product_page_lightbox_enabled', true)
                 ->where('app.settings.product_page_zoom_scale', '3')
+                ->where('app.settings.product_page_video_position', 'end')
+                ->where('app.settings.product_page_video_autoplay', false)
+                ->where('app.settings.product_page_video_badge_enabled', false)
             );
     }
 }

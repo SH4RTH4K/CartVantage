@@ -7,6 +7,7 @@ import { create } from 'react-test-renderer';
 import { useForm, router } from '@inertiajs/react';
 import { transformWithOxc } from 'vite';
 import { fileToBase64, imageUrl, optimizeImageUpload } from '../../resources/js/lib/utils.js';
+import { extractYoutubeId, parseFacebookVideo } from '../../resources/js/lib/productVideo.js';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 globalThis.window = { setTimeout: () => 0 };
@@ -44,6 +45,7 @@ async function mount(overrides = {}) {
     Head: () => null, AdminLayout: ({ children }) => React.createElement('main', {}, children),
     RichTextEditor: () => null, CategoryPicker: () => null, ProductPricingFields: () => null, QuickSupplierDialog,
     imageUrl, fileToBase64, optimizeImageUpload: overrides.optimizeImageUpload || optimizeImageUpload,
+    extractYoutubeId, parseFacebookVideo,
     pricingValues: () => ({ pricing_mode: 'manual', regular_price: 500, sale_price: '', selling_price: 500 }), pricingConflicts: () => [],
   });
   vm.runInContext(`${code}\nglobalThis.Component = ProductForm;`, context);

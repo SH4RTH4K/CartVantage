@@ -8,6 +8,7 @@ import { create } from 'react-test-renderer';
 import { router, useForm } from '@inertiajs/react';
 import { transformWithOxc } from 'vite';
 import { orderQuantityLimit, productAvailability, requiresSourcing, sourcingMessage } from '../../resources/js/lib/productAvailability.js';
+import { extractYoutubeId, parseFacebookVideo } from '../../resources/js/lib/productVideo.js';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 globalThis.window = { setTimeout: () => 0 };
@@ -29,7 +30,7 @@ const product = { id: 9, name: 'Test Clock', sku: 'TEST-9', slug: 'clock', regul
 
 function context(settings = {}) {
   const ctx = vm.createContext({ React, useState, useEffect, useMemo, useRef, useForm, router, URLSearchParams,
-    orderQuantityLimit, productAvailability, requiresSourcing, sourcingMessage, money: value => `BDT ${value}`, imageUrl: () => '', whatsappNumber: () => '', isValidBdMobile: () => true,
+    orderQuantityLimit, productAvailability, requiresSourcing, sourcingMessage, extractYoutubeId, parseFacebookVideo, money: value => `BDT ${value}`, imageUrl: () => '', whatsappNumber: () => '', isValidBdMobile: () => true,
     usePage: () => ({ props: { app: { settings }, cartItems: [] } }),
     Head: () => null, StorefrontLayout: ({ children }) => React.createElement('main', {}, children),
     AdminLayout: ({ children }) => React.createElement('main', {}, children),

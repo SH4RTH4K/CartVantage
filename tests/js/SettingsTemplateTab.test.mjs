@@ -284,7 +284,7 @@ test('Settings Template 2 footer editor exposes ordered categories column toggle
   }
 });
 
-test('Settings Template tab renders Product Gallery & Zoom Controls and gates /admin/product-button by canViewProductCta', async () => {
+test('Settings Template tab renders Product Gallery, Video & Zoom Controls and gates /admin/product-button by canViewProductCta', async () => {
   const withoutCta = await renderSettings({
     search: '?tab=theme',
     props: {
@@ -296,16 +296,22 @@ test('Settings Template tab renders Product Gallery & Zoom Controls and gates /a
         product_page_hover_zoom_enabled: '1',
         product_page_lightbox_enabled: '1',
         product_page_zoom_scale: '2.5',
+        product_page_video_position: 'after_primary',
+        product_page_video_autoplay: '1',
+        product_page_video_badge_enabled: '1',
       },
     },
   });
 
   try {
     const text = collectText(withoutCta.renderer.toJSON());
-    assert.match(text, /Product Gallery & Zoom Controls/);
+    assert.match(text, /Product Gallery, Video & Zoom Controls/);
     assert.match(text, /Enable desktop hover zoom/);
     assert.match(text, /Enable fullscreen zoom lightbox/);
     assert.match(text, /Hover magnification scale/);
+    assert.match(text, /Video thumbnail position/);
+    assert.match(text, /Autoplay video on click/);
+    assert.match(text, /Show Watch Video badge/);
     const links = withoutCta.renderer.root.findAllByType('a').map(a => a.props.href);
     assert.equal(links.includes('/admin/product-button'), false);
   } finally {

@@ -320,6 +320,7 @@ test('Settings Template tab renders Product Gallery, Video & Zoom Controls and g
     assert.equal(delayInput.props.type, 'number');
     const links = withoutCta.renderer.root.findAllByType('a').map(a => a.props.href);
     assert.equal(links.includes('/admin/product-button'), false);
+    assert.equal(links.includes('/admin/settings/error-redirects'), false);
   } finally {
     await withoutCta.close();
   }
@@ -330,6 +331,7 @@ test('Settings Template tab renders Product Gallery, Video & Zoom Controls and g
       initialTab: 'theme',
       canEdit: true,
       canViewProductCta: true,
+      canViewErrorRedirects: true,
       settings: {
         storefront_template: 'template-2',
         product_page_hover_zoom_enabled: '0',
@@ -340,6 +342,7 @@ test('Settings Template tab renders Product Gallery, Video & Zoom Controls and g
   try {
     const links = withCta.renderer.root.findAllByType('a').map(a => a.props.href);
     assert.equal(links.includes('/admin/product-button'), true);
+    assert.equal(links.includes('/admin/settings/error-redirects'), true);
     const scaleSelect = withCta.renderer.root.findAllByType('select').find(s => s.props.value === '2.5');
     assert.equal(scaleSelect?.props.disabled, true);
   } finally {

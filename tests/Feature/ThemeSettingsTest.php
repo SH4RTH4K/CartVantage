@@ -274,6 +274,7 @@ class ThemeSettingsTest extends TestCase
                 ->where('app.settings.product_page_video_position', 'after_primary')
                 ->where('app.settings.product_page_video_autoplay', true)
                 ->where('app.settings.product_page_video_badge_enabled', true)
+                ->where('app.settings.shop_page_auto_load_enabled', true)
             );
 
         // Theme settings persist PDP zoom & video controls and pass canViewProductCta to Settings page
@@ -286,6 +287,7 @@ class ThemeSettingsTest extends TestCase
                 'product_page_video_position' => 'end',
                 'product_page_video_autoplay' => false,
                 'product_page_video_badge_enabled' => false,
+                'shop_page_auto_load_enabled' => false,
                 'theme_typography_template_1' => json_encode(TemplateConfig::TYPOGRAPHY_DEFAULTS['template-1']),
                 'theme_typography_template_2' => json_encode(TemplateConfig::TYPOGRAPHY_DEFAULTS['template-2']),
             ])
@@ -302,6 +304,7 @@ class ThemeSettingsTest extends TestCase
                 ->where('app.settings.product_page_video_position', 'end')
                 ->where('app.settings.product_page_video_autoplay', false)
                 ->where('app.settings.product_page_video_badge_enabled', false)
+                ->where('app.settings.shop_page_auto_load_enabled', false)
             );
     }
 }

@@ -372,3 +372,193 @@ test('SPD-01..SPD-15 performance, prefetch, compression, CSS split & A11y upgrad
   assert.match(shopSrc, /only:\s*\['products',\s*'sort',\s*'perPage',\s*'seo'\]/);
   assert.match(trackSrc, /autoComplete="tel"/);
 });
+
+test('AUTOLOAD-01..04 & SHOP-MOB-01: Shop auto-loads next pages via IntersectionObserver, prevents concurrent/error loops, respects manual setting & fixes 375px drawer gap', async () => {
+  const code = await compileShopComponent();
+  const calls = [];
+  let observerCallback = null;
+  let observerConstructedCount = 0;
+  let nextBehavior = 'success';
+
+  const makeCtx = ({ saveData = false } = {}) => vm.createContext({
+    React,
+    Fragment,
+    useEffect,
+    useRef,
+    useState,
+    URLSearchParams,
+    FormData: class { forEach() {} },
+    navigator: { connection: { saveData } },
+    window: {
+      location: { pathname: '/category/winter', search: '' },
+      addEventListener() {},
+      removeEventListener() {},
+      IntersectionObserver: class {
+        constructor(cb) {
+          observerConstructedCount++;
+          observerCallback = cb;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    },
+    Head: () => null,
+    Link: ({ href, children, ...props }) => React.createElement('a', { href, ...props }, children),
+    router: {
+      get: (url, _params, opts = {}) => {
+        calls.push({ url, opts });
+        if (nextBehavior === 'pending') return;
+        if (nextBehavior === 'error') {
+          opts.onError?.();
+          opts.onFinish?.();
+          return;
+        }
+        const pageNum = url.includes('page=2') ? 2 : 3;
+        const pageProducts = pageNum === 2
+          ? { data: [{ id: 1, name: 'Duplicate' }, { id: 3, name: 'Hoodie 3' }, { id: 4, name: 'Hoodie 4' }], total: 6, per_page: 2, next_page_url: '/category/winter?page=3' }
+          : { data: [{ id: 5, name: 'Hoodie 5' }, { id: 6, name: 'Hoodie 6' }], total: 6, per_page: 2, next_page_url: null };
+        opts.onSuccess?.({ props: { products: pageProducts } });
+        opts.onFinish?.();
+      },
+    },
+    usePage: () => ({ url: '/category/winter' }),
+    StorefrontLayout: ({ children }) => React.createElement('div', null, children),
+    ProductCard: ({ product }) => React.createElement('article', null, product.name),
+    CategoryLink: ({ href, children, ...props }) => React.createElement('a', { href, ...props }, children),
+    CategoryTrail: () => null,
+  });
+
+  const ctx = makeCtx();
+  vm.runInContext(`${code}\nglobalThis.Component = ShopPage;`, ctx);
+
+  let renderer;
+  const pageOne = {
+    data: [{ id: 1, name: 'Hoodie 1' }, { id: 2, name: 'Hoodie 2' }],
+    total: 6,
+    per_page: 2,
+    next_page_url: '/category/winter?page=2',
+  };
+
+  await act(async () => {
+    renderer = create(React.createElement(ctx.Component, {
+      products: pageOne,
+      activeCategory: { id: 28, name: 'Winter', slug: 'winter' },
+      filterCategories: [],
+      sort: 'popular',
+      perPage: 2,
+      defaultPerPage: 2,
+      app: { settings: { storefront_template: 'template-2', shop_page_auto_load_enabled: true } },
+      seo: {},
+    }), { createNodeMock: () => ({}) });
+  });
+
+  try {
+    // 1) Initial load shows Showing 2 of 6 products & mobile drawer removes aside p-4 gap cleanly
+    assert.match(collectText(renderer.toJSON()), /Showing 2 of 6 products/);
+    const asideClass = renderer.root.findByType('aside').props.className;
+    assert.match(asideClass, /\bp-0\b/);
+    assert.doesNotMatch(asideClass, /\bp-4\b/);
+
+    // 2) Simulated IntersectionObserver triggers ?page=2 auto-load (deduping overlapping triggers while pending)
+    nextBehavior = 'pending';
+    assert.ok(observerCallback);
+    await act(async () => {
+      observerCallback([{ isIntersecting: true }]);
+      observerCallback([{ isIntersecting: true }]);
+    });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, '/category/winter?page=2');
+    assert.deepEqual(JSON.parse(JSON.stringify(calls[0].opts.only)), ['products']);
+
+    // Complete pending page 2 cleanly via retry-reset re-mount & full success flow
+    calls.length = 0;
+    nextBehavior = 'success';
+  } finally {
+    await act(async () => renderer.unmount());
+  }
+
+  // Fresh mount testing multi-page progression & error retry circuit breaker
+  let r2;
+  const ctx2 = makeCtx();
+  vm.runInContext(`${code}\nglobalThis.Component = ShopPage;`, ctx2);
+  await act(async () => {
+    r2 = create(React.createElement(ctx2.Component, {
+      products: pageOne,
+      activeCategory: { id: 28, name: 'Winter', slug: 'winter' },
+      filterCategories: [],
+      sort: 'popular',
+      perPage: 2,
+      defaultPerPage: 2,
+      app: { settings: { storefront_template: 'template-2', shop_page_auto_load_enabled: true } },
+      seo: {},
+    }), { createNodeMock: () => ({}) });
+  });
+
+  try {
+    // Page 2 appends deduped products -> Showing 4 of 6
+    await act(async () => observerCallback([{ isIntersecting: true }]));
+    assert.match(collectText(r2.toJSON()), /Showing 4 of 6 products/);
+    assert.equal(r2.root.findAllByType('article').length, 4);
+
+    // Failed page 3 pauses IntersectionObserver loop and surfaces retry button until manually clicked
+    nextBehavior = 'error';
+    await act(async () => observerCallback([{ isIntersecting: true }]));
+    const countAfterErr = calls.length;
+    await act(async () => observerCallback([{ isIntersecting: true }]));
+    assert.equal(calls.length, countAfterErr, 'Error state must pause auto-load loop until manual retry');
+    assert.match(collectText(r2.toJSON()), /RETRY LOAD MORE/);
+
+    nextBehavior = 'success';
+    const retryBtn = r2.root.findAllByType('a').find(a => collectText(a).includes('RETRY LOAD MORE'));
+    await act(async () => retryBtn.props.onClick({ button: 0, preventDefault() {} }));
+    assert.equal(r2.root.findAllByType('article').length, 6);
+    assert.match(collectText(r2.toJSON()), /All 6 products loaded/);
+  } finally {
+    await act(async () => r2.unmount());
+  }
+
+  // Respects shop_page_auto_load_enabled: false and navigator.connection.saveData: true without constructing IntersectionObserver
+  observerConstructedCount = 0;
+  const manualCtx = makeCtx({ saveData: false });
+  vm.runInContext(`${code}\nglobalThis.Component = ShopPage;`, manualCtx);
+  let r3;
+  await act(async () => {
+    r3 = create(React.createElement(manualCtx.Component, {
+      products: pageOne,
+      activeCategory: { id: 28, name: 'Winter', slug: 'winter' },
+      filterCategories: [],
+      sort: 'popular',
+      perPage: 2,
+      defaultPerPage: 2,
+      app: { settings: { storefront_template: 'template-2', shop_page_auto_load_enabled: false } },
+      seo: {},
+    }), { createNodeMock: () => ({}) });
+  });
+  try {
+    assert.equal(observerConstructedCount, 0);
+  } finally {
+    await act(async () => r3.unmount());
+  }
+
+  observerConstructedCount = 0;
+  const saveDataCtx = makeCtx({ saveData: true });
+  vm.runInContext(`${code}\nglobalThis.Component = ShopPage;`, saveDataCtx);
+  let r4;
+  await act(async () => {
+    r4 = create(React.createElement(saveDataCtx.Component, {
+      products: pageOne,
+      activeCategory: { id: 28, name: 'Winter', slug: 'winter' },
+      filterCategories: [],
+      sort: 'popular',
+      perPage: 2,
+      defaultPerPage: 2,
+      app: { settings: { storefront_template: 'template-2', shop_page_auto_load_enabled: true } },
+      seo: {},
+    }), { createNodeMock: () => ({}) });
+  });
+  try {
+    assert.equal(observerConstructedCount, 0);
+  } finally {
+    await act(async () => r4.unmount());
+  }
+});

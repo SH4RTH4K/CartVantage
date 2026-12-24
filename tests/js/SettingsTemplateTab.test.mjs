@@ -312,6 +312,8 @@ test('Settings Template tab renders Product Gallery, Video & Zoom Controls and g
     assert.match(text, /Video thumbnail position/);
     assert.match(text, /Autoplay video on click/);
     assert.match(text, /Show Watch Video badge/);
+    assert.match(text, /Catalog Availability, Filter & Auto-Load Controls/);
+    assert.match(text, /Auto-load more on scroll/);
     const links = withoutCta.renderer.root.findAllByType('a').map(a => a.props.href);
     assert.equal(links.includes('/admin/product-button'), false);
   } finally {

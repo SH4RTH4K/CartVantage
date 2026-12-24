@@ -36,10 +36,18 @@ class ContentSecurityPolicyTest extends TestCase
             ->first(fn (string $directive): bool => str_starts_with(trim($directive), 'script-src'));
         $connectDirective = collect(explode(';', $csp))
             ->first(fn (string $directive): bool => str_starts_with(trim($directive), 'connect-src'));
+        $frameDirective = collect(explode(';', $csp))
+            ->first(fn (string $directive): bool => str_starts_with(trim($directive), 'frame-src'));
+        $mediaDirective = collect(explode(';', $csp))
+            ->first(fn (string $directive): bool => str_starts_with(trim($directive), 'media-src'));
 
         $this->assertNotEmpty($csp);
         $this->assertNotEmpty($scriptDirective);
         $this->assertNotEmpty($connectDirective);
+        $this->assertNotEmpty($frameDirective);
+        $this->assertNotEmpty($mediaDirective);
+        $this->assertStringContainsString('https://www.youtube-nocookie.com', $frameDirective);
+        $this->assertStringContainsString("media-src 'self' blob:", $mediaDirective);
         $this->assertStringContainsString('https://www.facebook.com/signals/iwl.js', $scriptDirective);
         $this->assertStringContainsString('https://graph.facebook.com', $connectDirective);
         $this->assertStringNotContainsString("'unsafe-inline'", $scriptDirective);

@@ -11,15 +11,38 @@ class SecurityHeaders
 {
     public function handle(Request $request, Closure $next): Response
     {
-        $nonce = base64_encode(random_bytes(16));
-        $request->attributes->set('csp_nonce', $nonce);
-        app(Vite::class)->useCspNonce($nonce);
+        self::prepareNonce($request);
 
         /** @var Response $response */
         $response = $next($request);
 
-        if (app(\App\Services\StorefrontSeoService::class)->isPrivate($request)) {
-            $response->headers->set('X-Robots-Tag', 'noindex, nofollow');
+        return self::applyHeaders($request, $response);
+    }
+
+    /** Ensure a per-request CSP nonce exists and is registered with Vite before rendering views. */
+    public static function prepareNonce(Request $request): string
+    {
+        $existing = (string) $request->attributes->get('csp_nonce', '');
+        $nonce = $existing !== '' ? $existing : base64_encode(random_bytes(16));
+        $request->attributes->set('csp_nonce', $nonce);
+        app(Vite::class)->useCspNonce($nonce);
+
+        return $nonce;
+    }
+
+    /** Apply standard security headers, CSP, HSTS, and 404/private noindex directives to any response. */
+    public static function applyHeaders(Request $request, Response $response): Response
+    {
+        $nonce = self::prepareNonce($request);
+
+        try {
+            if ($response->getStatusCode() === 404 || app(\App\Services\StorefrontSeoService::class)->isPrivate($request)) {
+                $response->headers->set('X-Robots-Tag', 'noindex, nofollow');
+            }
+        } catch (\Throwable) {
+            if ($response->getStatusCode() === 404) {
+                $response->headers->set('X-Robots-Tag', 'noindex, nofollow');
+            }
         }
 
         // Clickjacking protection
@@ -36,6 +59,13 @@ class SecurityHeaders
         // Content Security Policy
         // In production, enforce strict CSP. In local development, relax to allow Vite HMR dev server.
         if (config('app.env') === 'production') {
+            $metaPixelActive = false;
+            try {
+                $metaPixelActive = (bool) tracking_meta_pixel_id();
+            } catch (\Throwable) {
+                $metaPixelActive = false;
+            }
+
             $csp = implode('; ', [
                 "default-src 'self'",
                 "script-src 'self' 'nonce-{$nonce}' https://www.googletagmanager.com https://www.google-analytics.com https://connect.facebook.net https://www.facebook.com/signals/iwl.js https://static.hotjar.com https://script.hotjar.com",
@@ -49,7 +79,7 @@ class SecurityHeaders
                 "frame-ancestors 'self'",
                 "object-src 'none'",
                 "base-uri 'self'",
-                tracking_meta_pixel_id() ? "form-action 'self' https://www.facebook.com" : "form-action 'self'",
+                $metaPixelActive ? "form-action 'self' https://www.facebook.com" : "form-action 'self'",
             ]);
             $response->headers->set(
                 config('security.csp_report_only', false)

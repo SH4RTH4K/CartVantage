@@ -81,4 +81,16 @@ return Application::configure(basePath: dirname(__DIR__))
                 || $request->is('api/*')
             ),
         );
+
+        // Render branded Storefront 404 recovery page (preserving HTTP 404 + X-Robots-Tag + CSP)
+        // for broken storefront links, deleted products/categories, and Inertia SPA visits.
+        $exceptions->render(function (\Symfony\Component\HttpKernel\Exception\NotFoundHttpException $e, Request $request) {
+            $service = app(\App\Services\StorefrontNotFoundService::class);
+
+            if (! $service->shouldRenderStorefrontNotFound($request)) {
+                return null;
+            }
+
+            return $service->render($request);
+        });
     })->create();

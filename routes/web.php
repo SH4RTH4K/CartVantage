@@ -586,3 +586,6 @@ Route::middleware(['admin', 'testing.readonly', 'permission:settings.manage'])->
 Route::post('/webhooks/courier-status', [CourierController::class, 'webhook'])
     ->middleware('throttle:120,1')   // 120 calls/minute per IP — prevents status-spam
     ->name('webhooks.courier-status');
+
+// Catch-all storefront 404 recovery page (must remain last so all routes match first)
+Route::fallback(\App\Http\Controllers\StorefrontErrorController::class)->name('storefront.fallback');

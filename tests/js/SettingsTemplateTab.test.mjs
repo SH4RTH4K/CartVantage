@@ -314,6 +314,10 @@ test('Settings Template tab renders Product Gallery, Video & Zoom Controls and g
     assert.match(text, /Show Watch Video badge/);
     assert.match(text, /Catalog Availability, Filter & Auto-Load Controls/);
     assert.match(text, /Auto-load more on scroll/);
+    assert.match(text, /Broken Link \(404\) & Smart Home Redirect/);
+    assert.match(text, /Smart redirect 404 to Home Page/);
+    const delayInput = withoutCta.renderer.root.findByProps({ 'aria-label': '404 redirect delay seconds' });
+    assert.equal(delayInput.props.type, 'number');
     const links = withoutCta.renderer.root.findAllByType('a').map(a => a.props.href);
     assert.equal(links.includes('/admin/product-button'), false);
   } finally {

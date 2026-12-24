@@ -319,6 +319,8 @@ class SettingController extends Controller
                 'shop_hide_out_of_stock' => ['nullable', 'boolean'],
                 'shop_show_availability_counts' => ['nullable', 'boolean'],
                 'shop_page_auto_load_enabled' => ['nullable', 'boolean'],
+                'not_found_auto_redirect_enabled' => ['nullable', 'boolean'],
+                'not_found_redirect_seconds' => ['nullable', 'integer', 'min:0', 'max:30'],
                 'product_page_hover_zoom_enabled' => ['nullable', 'boolean'],
                 'product_page_lightbox_enabled' => ['nullable', 'boolean'],
                 'product_page_zoom_scale' => ['nullable', 'in:2,2.5,3'],
@@ -560,6 +562,7 @@ class SettingController extends Controller
                 'homepage_product_overview_order',
                 'product_page_zoom_scale',
                 'product_page_video_position',
+                'not_found_redirect_seconds',
                 'theme_typography_template_1', 'theme_typography_template_2', 'template_2_footer_config',
             ],
             default => [],
@@ -607,6 +610,10 @@ class SettingController extends Controller
             $batch['shop_hide_out_of_stock'] = $request->boolean('shop_hide_out_of_stock') ? '1' : '0';
             $batch['shop_show_availability_counts'] = $request->boolean('shop_show_availability_counts', true) ? '1' : '0';
             $batch['shop_page_auto_load_enabled'] = $request->boolean('shop_page_auto_load_enabled', true) ? '1' : '0';
+            $batch['not_found_auto_redirect_enabled'] = $request->boolean('not_found_auto_redirect_enabled', true) ? '1' : '0';
+            if (! isset($batch['not_found_redirect_seconds']) || $batch['not_found_redirect_seconds'] === '') {
+                $batch['not_found_redirect_seconds'] = '6';
+            }
             $batch['product_page_hover_zoom_enabled'] = $request->boolean('product_page_hover_zoom_enabled', true) ? '1' : '0';
             $batch['product_page_lightbox_enabled'] = $request->boolean('product_page_lightbox_enabled', true) ? '1' : '0';
             if (! isset($batch['product_page_zoom_scale']) || $batch['product_page_zoom_scale'] === '') {

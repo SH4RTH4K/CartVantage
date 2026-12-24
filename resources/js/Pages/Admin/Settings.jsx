@@ -694,6 +694,8 @@ function buildSettingsFormState(settings, resolvedTypographyDefaults) {
     shop_hide_out_of_stock: settings.shop_hide_out_of_stock === '1',
     shop_show_availability_counts: settings.shop_show_availability_counts !== '0',
     shop_page_auto_load_enabled: settings.shop_page_auto_load_enabled !== '0' && settings.shop_page_auto_load_enabled !== false,
+    not_found_auto_redirect_enabled: settings.not_found_auto_redirect_enabled !== '0' && settings.not_found_auto_redirect_enabled !== false,
+    not_found_redirect_seconds: String(settings.not_found_redirect_seconds ?? '6'),
     product_page_hover_zoom_enabled: settings.product_page_hover_zoom_enabled !== '0' && settings.product_page_hover_zoom_enabled !== false,
     product_page_lightbox_enabled: settings.product_page_lightbox_enabled !== '0' && settings.product_page_lightbox_enabled !== false,
     product_page_zoom_scale: ['2', '2.5', '3'].includes(String(settings.product_page_zoom_scale || '2.5')) ? String(settings.product_page_zoom_scale || '2.5') : '2.5',
@@ -2022,6 +2024,39 @@ export default function Settings({
                               <span className="block text-xs text-gray-500 mt-0.5">Automatically expand Category &amp; Shop pages near LOAD MORE (Home sections stay manual).</span>
                             </span>
                           </label>
+                        </div>
+
+                        <div className="pt-4 border-t border-gray-100 space-y-3">
+                          <div>
+                            <h5 className="text-xs font-bold uppercase tracking-wider text-gray-700">Broken Link (404) &amp; Smart Home Redirect</h5>
+                            <p className="text-xs text-gray-500 mt-0.5">Show a helpful recovery page with similar products and automatically redirect visitors back to Home on missing product or category URLs.</p>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+                            <label className="flex items-start gap-3 cursor-pointer min-w-0 sm:pt-5">
+                              <input
+                                type="checkbox"
+                                checked={!!data.not_found_auto_redirect_enabled}
+                                onChange={e => setData('not_found_auto_redirect_enabled', e.target.checked)}
+                                className={`${checkboxClass} mt-0.5`}
+                              />
+                              <span>
+                                <span className="block text-sm font-semibold text-gray-800">Smart redirect 404 to Home Page</span>
+                                <span className="block text-xs text-gray-500 mt-0.5">Automatically navigate broken links to Home after the countdown (pauses if visitor interacts).</span>
+                              </span>
+                            </label>
+                            <Field label="Redirect delay (seconds)" error={errors.not_found_redirect_seconds} hint="0–30 sec (default 6)">
+                              <input
+                                type="number"
+                                min="0"
+                                max="30"
+                                aria-label="404 redirect delay seconds"
+                                disabled={!data.not_found_auto_redirect_enabled}
+                                value={data.not_found_redirect_seconds}
+                                onChange={e => setData('not_found_redirect_seconds', e.target.value)}
+                                className={`${inputClass} disabled:bg-gray-50 disabled:text-gray-400`}
+                              />
+                            </Field>
+                          </div>
                         </div>
                       </div>
                     )}

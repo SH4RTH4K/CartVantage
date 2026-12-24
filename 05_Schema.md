@@ -43,7 +43,7 @@ dropship_suppliers ──< dropship_supplier_categories ──> dropship_categor
 - `id` (PK), `category_id` (FK `categories.id`, `cascadeOnDelete`), `supplier_id` (FK `dropship_suppliers.id`, nullable, indexed), `source_type` (varchar 20, default `'manual'`, indexed), `name`, `slug` (unique), `sku` (nullable), `sku_managed` (boolean, default `false`), `sku_sequence` (ubigint, nullable), `brand`, `short_description` (text), `description` (longText), `specifications` (json),
 - Pricing: `purchase_price` (12,2 nullable), `regular_price` (12,2 default `0`), `sale_price` (12,2 nullable), `selling_price` (12,2 nullable), `minimum_price` (12,2 nullable), `maximum_price` (12,2 nullable), `pricing_mode` (varchar 16, default `'auto'`), `enforce_minimum_price` (bool `false`), `enforce_maximum_price` (bool `false`), `protect_minimum_price` (bool `true`),
 - Stock & Flags: `stock_quantity` (uint, default `0`), `allow_backorder` (bool `false`), `sourced_stock_quantity` (uint, default `0`), `unit`, `is_published` (bool `true`), `is_featured`, `is_new_arrival`, `is_best_seller`, `is_flash_sale`, `flash_sale_position` (uint `0`), `flash_sale_progress` (utinyint `50`), `is_free_shipping` (bool `false`), `rating` (3,2 `0`), `reviews_count` (uint `0`),
-- SEO: `meta_title`, `meta_description` (500), `meta_keywords` (500), `timestamps`.
+- **Media & SEO:** `specifications` (json), `youtube_video_url` (varchar 255, nullable — normalized canonical `watch?v={id}` link), `video_path` (varchar 255, nullable — `public/uploads/products/videos/*.mp4|webm`), `meta_title`, `meta_description` (500), `meta_keywords` (500), `timestamps`.
 
 ### `product_slug_aliases`
 - `id` (PK), `product_id` (FK `products.id`, `cascadeOnDelete`), `slug` (unique).

@@ -117,10 +117,18 @@ export default function ShopPage({
   const [selectedMinRating, setSelectedMinRating] = useState(minRating ? String(minRating) : '');
   const [loadedProducts, setLoadedProducts] = useState(products);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState(false);
+  const [hasAppendedPages, setHasAppendedPages] = useState(false);
+  const isLoadingMoreRef = useRef(false);
+  const loadMoreErrorRef = useRef(false);
+  const loadMoreSentinelRef = useRef(null);
   const pageUrl = usePage()?.url || (typeof window !== 'undefined' ? `${window.location.pathname}${window.location.search}` : '/shop');
   const [urlPath, urlQueryString = ''] = pageUrl.split('?');
   const isTemplateOne = app?.settings?.storefront_template === 'template-1';
   const showCounts = app?.settings?.shop_show_availability_counts !== false && availabilityCounts !== null;
+  const autoLoadMoreSetting = app?.settings?.shop_page_auto_load_enabled !== false && app?.settings?.shop_page_auto_load_enabled !== '0';
+  const saveDataEnabled = typeof navigator !== 'undefined' && Boolean(navigator.connection?.saveData);
+  const canAutoLoadMore = Boolean(autoLoadMoreSetting && !saveDataEnabled);
   const applyScopedCounts = (nodes = []) => {
     if (!scopedCategoryCounts) return nodes;
     return nodes.map((cat) => ({
@@ -236,15 +244,31 @@ export default function ShopPage({
     if (listingKeyRef.current === listingKey) return;
 
     listingKeyRef.current = listingKey;
+    isLoadingMoreRef.current = false;
+    loadMoreErrorRef.current = false;
     setLoadedProducts(products);
     setIsLoadingMore(false);
+    setLoadMoreError(false);
+    setHasAppendedPages(false);
   }, [listingKey, products]);
 
-  const loadMoreProducts = () => {
-    if (isLoadingMore || !loadedProducts.next_page_url) return;
+  const nextPageUrl = loadedProducts?.next_page_url || null;
+  const loadedCount = loadedProducts?.data?.length || 0;
+  const totalProductsCount = Number(loadedProducts?.total ?? loadedCount);
 
+  const loadMoreProducts = (isManualRetry = false) => {
+    if (isLoadingMoreRef.current || !nextPageUrl) return;
+    if (!isManualRetry && (loadMoreError || loadMoreErrorRef.current)) return;
+
+    let didSucceed = false;
+    isLoadingMoreRef.current = true;
     setIsLoadingMore(true);
-    router.get(loadedProducts.next_page_url, {}, {
+    if (isManualRetry) {
+      loadMoreErrorRef.current = false;
+      setLoadMoreError(false);
+    }
+
+    router.get(nextPageUrl, {}, {
       only: ['products'],
       preserveState: true,
       preserveScroll: true,
@@ -252,40 +276,106 @@ export default function ShopPage({
       // current filtered catalogue remains shareable and reload-safe.
       preserveUrl: true,
       onSuccess: (page) => {
-        const nextProducts = page.props.products;
+        const nextProducts = page?.props?.products;
         if (!nextProducts) return;
+        didSucceed = true;
+        loadMoreErrorRef.current = false;
+        setLoadMoreError(false);
+        setHasAppendedPages(true);
 
         setLoadedProducts(currentProducts => {
-          const existingIds = new Set(currentProducts.data.map(product => product.id));
+          const existingIds = new Set((currentProducts?.data || []).map(product => product.id));
 
           return {
             ...nextProducts,
             data: [
-              ...currentProducts.data,
-              ...nextProducts.data.filter(product => !existingIds.has(product.id)),
+              ...(currentProducts?.data || []),
+              ...(nextProducts.data || []).filter(product => !existingIds.has(product.id)),
             ],
           };
         });
       },
-      onFinish: () => setIsLoadingMore(false),
+      onError: () => {
+        loadMoreErrorRef.current = true;
+        setLoadMoreError(true);
+      },
+      onCancel: () => {
+        loadMoreErrorRef.current = true;
+        setLoadMoreError(true);
+      },
+      onFinish: () => {
+        isLoadingMoreRef.current = false;
+        setIsLoadingMore(false);
+        if (!didSucceed) {
+          loadMoreErrorRef.current = true;
+          setLoadMoreError(true);
+        }
+      },
     });
   };
 
-  const loadMoreButton = loadedProducts.next_page_url && (
-    <div className="mt-[45px] flex justify-center">
-      <a
-        href={loadedProducts.next_page_url}
-        onClick={(event) => {
-          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-          event.preventDefault();
-          loadMoreProducts();
-        }}
-        aria-disabled={isLoadingMore}
-        aria-busy={isLoadingMore}
-        className="inline-flex h-[46px] min-w-[179px] items-center justify-center rounded-[23px] bg-[#e6e6e6] px-[15px] text-[15px] font-medium uppercase leading-[1.466667] text-[#333] transition-colors duration-300 hover:bg-[#222] hover:text-white focus:outline-none focus:ring-2 focus:ring-[#222] focus:ring-offset-2 disabled:cursor-wait disabled:opacity-70"
-      >
-        {isLoadingMore ? 'LOADING...' : 'LOAD MORE'}
-      </a>
+  useEffect(() => {
+    if (!canAutoLoadMore || !nextPageUrl || loadMoreError) return undefined;
+    const sentinel = loadMoreSentinelRef.current;
+    if (!sentinel || typeof window === 'undefined' || typeof window.IntersectionObserver !== 'function') {
+      return undefined;
+    }
+
+    const observer = new window.IntersectionObserver(
+      (entries) => {
+        if (entries.some(entry => entry.isIntersecting)) {
+          loadMoreProducts(false);
+        }
+      },
+      { rootMargin: '320px 0px', threshold: 0 },
+    );
+    observer.observe(sentinel);
+
+    return () => observer.disconnect();
+  // Re-arm after appended batch updates loadedCount / nextPageUrl.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canAutoLoadMore, nextPageUrl, loadedCount, loadMoreError]);
+
+  const showLoadMoreSection = Boolean(nextPageUrl || (hasAppendedPages && loadedCount > 0));
+  const loadMoreButton = showLoadMoreSection && (
+    <div
+      ref={loadMoreSentinelRef}
+      data-autoload={canAutoLoadMore ? 'enabled' : 'manual'}
+      className="mt-10 sm:mt-[45px] flex flex-col items-center gap-3 text-center"
+    >
+      <p className="text-xs font-medium text-gray-500" aria-live="polite">
+        {nextPageUrl
+          ? `Showing ${loadedCount.toLocaleString()} of ${totalProductsCount.toLocaleString()} products`
+          : `All ${totalProductsCount.toLocaleString()} products loaded`}
+      </p>
+      {nextPageUrl && (
+        <>
+          {loadMoreError && (
+            <p role="alert" className="text-xs font-medium text-red-600">
+              Unable to load more products automatically. Click below to retry.
+            </p>
+          )}
+          <a
+            href={nextPageUrl}
+            onClick={(event) => {
+              if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+              event.preventDefault();
+              loadMoreProducts(true);
+            }}
+            aria-disabled={isLoadingMore}
+            aria-busy={isLoadingMore}
+            className="inline-flex h-[46px] min-w-[179px] items-center justify-center gap-2 rounded-[23px] bg-[#e6e6e6] px-5 text-[15px] font-medium uppercase leading-[1.466667] text-[#333] transition-colors duration-300 hover:bg-[#222] hover:text-white focus:outline-none focus:ring-2 focus:ring-[#222] focus:ring-offset-2 disabled:cursor-wait disabled:opacity-70"
+          >
+            {isLoadingMore && (
+              <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="3" />
+                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v3a5 5 0 00-5 5H4z" />
+              </svg>
+            )}
+            <span>{isLoadingMore ? 'LOADING...' : (loadMoreError ? 'RETRY LOAD MORE' : 'LOAD MORE')}</span>
+          </a>
+        </>
+      )}
     </div>
   );
 
@@ -860,12 +950,12 @@ export default function ShopPage({
             role={isFilterOpen ? 'dialog' : undefined}
             aria-modal={isFilterOpen ? 'true' : undefined}
             aria-label="Product filters"
-            className={`fixed inset-y-0 left-0 z-[80] w-[300px] max-w-[90%] bg-white p-4 shadow-2xl transition-transform duration-300 overflow-y-auto lg:static lg:z-auto lg:w-[252px] xl:w-[270px] lg:shrink-0 lg:translate-x-0 lg:overflow-visible lg:p-0 lg:shadow-none lg:bg-transparent lg:transition-none ${isFilterOpen ? 'translate-x-0 visible' : '-translate-x-full invisible lg:visible'}`}
+            className={`fixed inset-y-0 left-0 z-[80] w-[300px] max-w-[90%] bg-white p-0 shadow-2xl transition-transform duration-300 overflow-y-auto lg:static lg:z-auto lg:w-[252px] xl:w-[270px] lg:shrink-0 lg:translate-x-0 lg:overflow-visible lg:p-0 lg:shadow-none lg:bg-transparent lg:transition-none ${isFilterOpen ? 'translate-x-0 visible' : '-translate-x-full invisible lg:visible'}`}
           >
             <form
               key={urlQueryString || 't2-clean'}
               onSubmit={handleFilterSubmit}
-              className="bg-white rounded-xl border border-gray-100 p-5 space-y-6 lg:sticky lg:top-[calc(var(--storefront-sticky-h,72px)+1rem)] lg:max-h-[calc(100vh-var(--storefront-sticky-h,72px)-2rem)] lg:overflow-y-auto custom-scrollbar"
+              className="bg-white lg:rounded-xl lg:border lg:border-gray-100 p-5 pb-0 lg:pb-5 space-y-6 lg:sticky lg:top-[calc(var(--storefront-sticky-h,72px)+1rem)] lg:max-h-[calc(100vh-var(--storefront-sticky-h,72px)-2rem)] lg:overflow-y-auto custom-scrollbar"
             >
               
               {selectedMinRating && <input type="hidden" name="min_rating" value={selectedMinRating} />}
@@ -1097,7 +1187,7 @@ export default function ShopPage({
                 </div>
               ))}
 
-              <div className="pt-2 space-y-3 sticky bottom-0 lg:static bg-white border-t border-gray-50 -mx-5 px-5 pt-4 mt-6">
+              <div className="space-y-3 sticky bottom-0 lg:static bg-white border-t border-gray-100 lg:border-gray-50 -mx-5 px-5 py-4 lg:py-0 lg:pt-4 mt-6">
                 <button type="submit" className="w-full rounded-full bg-[#c83e0b] text-white text-sm font-bold py-3 hover:bg-[#a83207] transition shadow-md shadow-[#c83e0b]/20">
                   Apply Filters
                 </button>

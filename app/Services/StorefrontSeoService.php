@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Product;
+use App\Support\ProductVideo;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 
@@ -119,6 +120,41 @@ class StorefrontSeoService
         ]))->values()->all();
         if ($images !== []) {
             $item['image'] = $images;
+        }
+        $videos = [];
+        $primaryThumb = $images[0] ?? ProductVideo::posterUrl($product->youtube_video_url);
+        if ($youtubeEmbed = ProductVideo::embedUrl($product->youtube_video_url)) {
+            $videoEntry = [
+                '@type' => 'VideoObject',
+                'name' => $product->name,
+                'description' => $item['description'],
+                'embedUrl' => $youtubeEmbed,
+            ];
+            if ($youtubeThumb = ProductVideo::posterUrl($product->youtube_video_url) ?: $primaryThumb) {
+                $videoEntry['thumbnailUrl'] = [$youtubeThumb];
+            }
+            if ($product->updated_at) {
+                $videoEntry['uploadDate'] = $product->updated_at->toIso8601String();
+            }
+            $videos[] = $videoEntry;
+        }
+        if ($product->video_path) {
+            $videoEntry = [
+                '@type' => 'VideoObject',
+                'name' => $product->name,
+                'description' => $item['description'],
+                'contentUrl' => asset(ltrim((string) $product->video_path, '/')),
+            ];
+            if ($primaryThumb) {
+                $videoEntry['thumbnailUrl'] = [$primaryThumb];
+            }
+            if ($product->updated_at) {
+                $videoEntry['uploadDate'] = $product->updated_at->toIso8601String();
+            }
+            $videos[] = $videoEntry;
+        }
+        if ($videos !== []) {
+            $item['subjectOf'] = count($videos) === 1 ? $videos[0] : $videos;
         }
         if ($product->sku) {
             $item['sku'] = $product->sku;

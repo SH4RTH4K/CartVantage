@@ -254,6 +254,51 @@ function stripHtml(html) {
     .trim();
 }
 
+function extractProductYoutubeId(rawUrl) {
+  const raw = String(rawUrl || '').trim();
+  if (!raw || /[\r\n\t<>"'\\]/.test(raw)) return null;
+  if (/^(javascript|data|vbscript):/i.test(raw)) return null;
+
+  const candidate = /^https?:\/\//i.test(raw)
+    ? raw
+    : /^(?:www\.|m\.|music\.)?(?:youtube\.com|youtube-nocookie\.com|youtu\.be)\//i.test(raw)
+      ? `https://${raw}`
+      : '';
+  if (!candidate) return null;
+
+  try {
+    const parsed = new URL(candidate);
+    if (!['http:', 'https:'].includes(parsed.protocol)) return null;
+    if (parsed.username || parsed.password) return null;
+    const host = parsed.hostname.toLowerCase();
+    const allowedHosts = [
+      'youtube.com',
+      'www.youtube.com',
+      'm.youtube.com',
+      'music.youtube.com',
+      'youtube-nocookie.com',
+      'www.youtube-nocookie.com',
+      'youtu.be',
+    ];
+    if (!allowedHosts.includes(host)) return null;
+
+    let id = '';
+    const trimmedPath = parsed.pathname.replace(/^\/+|\/+$/g, '');
+    if (host === 'youtu.be') {
+      id = trimmedPath.split('/')[0] || '';
+    } else {
+      id = parsed.searchParams.get('v') || '';
+      if (!id) {
+        const match = trimmedPath.match(/^(?:embed|shorts|live|v)\/([A-Za-z0-9_-]{11})(?:[/?#]|$)/);
+        if (match) id = match[1];
+      }
+    }
+    return /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function ProductForm({
   product,
   categories = [],
@@ -270,6 +315,7 @@ export default function ProductForm({
   variantPresets = null,
   skuConfig = { enabled: false, components: [], separator: '-', case: 'upper' },
   isDuplicate = false,
+  maxVideoUploadMb = 20,
   pricing = { linked: false, mode: 'manual' },
   returnTo = '/admin/products',
 }) {
@@ -290,11 +336,35 @@ export default function ProductForm({
   const [serverError, setServerError] = useState('');
   const [makeUploadedPrimary, setMakeUploadedPrimary] = useState(brokenImagesCount > 0 || (product.images || []).length === 0);
   const [replaceBrokenImages, setReplaceBrokenImages] = useState(brokenImagesCount > 0);
+  const [currentVideoPath, setCurrentVideoPath] = useState(product.video_path || '');
+  const [currentVideoUrl, setCurrentVideoUrl] = useState(
+    product.video_url || (product.video_path ? imageUrl(product.video_path, product?.name || 'video') : '')
+  );
+  const [queuedVideoFile, setQueuedVideoFile] = useState(null);
+  const [queuedVideoPreview, setQueuedVideoPreview] = useState('');
+  const [removeExistingVideo, setRemoveExistingVideo] = useState(false);
+  const [uploadingVideo, setUploadingVideo] = useState(false);
+  const [videoNotice, setVideoNotice] = useState('');
+  const [videoStatus, setVideoStatus] = useState('');
+  const [showYoutubePreview, setShowYoutubePreview] = useState(false);
   const activeSaveRef = useRef(false);
 
   useEffect(() => {
     setGalleryImages(product.images || []);
-  }, [product.images]);
+    setCurrentVideoPath(product.video_path || '');
+    setCurrentVideoUrl(
+      product.video_url || (product.video_path ? imageUrl(product.video_path, product?.name || 'video') : '')
+    );
+    setRemoveExistingVideo(false);
+  }, [product.images, product.video_path, product.video_url, product.name]);
+
+  useEffect(() => {
+    return () => {
+      if (queuedVideoPreview && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+        URL.revokeObjectURL(queuedVideoPreview);
+      }
+    };
+  }, [queuedVideoPreview]);
 
   useEffect(() => {
     if (typeof router?.on !== 'function') return undefined;
@@ -363,6 +433,7 @@ export default function ProductForm({
     meta_title: product.meta_title || '',
     meta_description: product.meta_description || '',
     meta_keywords: product.meta_keywords || '',
+    youtube_video_url: product.youtube_video_url || '',
     images: [],
   });
 
@@ -496,6 +567,12 @@ export default function ProductForm({
         formData.append(`spec_values[${i}]`, s.value || '');
       });
 
+      if (queuedVideoFile) {
+        formData.append('video', queuedVideoFile);
+      } else if (removeExistingVideo && isEdit && canDelete) {
+        formData.append('remove_video', '1');
+      }
+
       const options = {
         forceFormData: true,
         onFinish: () => {
@@ -507,7 +584,12 @@ export default function ProductForm({
           const variantErr = Object.entries(validationErrors || {}).find(([field]) =>
             /^(color_variants|size_variants|weight_variants|custom_variant_groups)/.test(field)
           )?.[1];
+          const videoErr = validationErrors?.video || validationErrors?.youtube_video_url || '';
           const specific = validationErrors?.images || validationErrors?.['images.0'] || validationErrors?.variant_image || variantErr || '';
+          if (videoErr) {
+            setVideoNotice(videoErr);
+            setServerError(videoErr);
+          }
           if (specific) {
             setUploadNotice(specific);
             setServerError(specific);
@@ -515,18 +597,28 @@ export default function ProductForm({
           setSubmitting(false);
         },
         onSuccess: page => {
-          const nextImages = page?.props?.product?.images || [];
+          const nextProduct = page?.props?.product || {};
+          const nextImages = nextProduct.images || [];
           const nextBroken = nextImages.filter(img => img.is_broken).length;
           setGalleryImages(nextImages);
           setQueuedImages([]);
           setUploadNotice('');
           setServerError('');
+          setCurrentVideoPath(nextProduct.video_path || '');
+          setCurrentVideoUrl(
+            nextProduct.video_url || (nextProduct.video_path ? imageUrl(nextProduct.video_path, nextProduct.name || 'video') : '')
+          );
+          setQueuedVideoFile(null);
+          setQueuedVideoPreview('');
+          setRemoveExistingVideo(false);
+          setVideoNotice('');
           setMakeUploadedPrimary(nextBroken > 0 || nextImages.length === 0);
           setReplaceBrokenImages(nextBroken > 0);
           setData(current => ({
             ...current,
             images: [],
-            ...pricingValues(page?.props?.product || {}, page?.props?.pricing),
+            youtube_video_url: nextProduct.youtube_video_url ?? current.youtube_video_url,
+            ...pricingValues(nextProduct, page?.props?.pricing),
             ...(page?.props?.assignment
               ? {
                   external_product_id: page.props.assignment.external_product_id ?? current.external_product_id,
@@ -636,6 +728,163 @@ export default function ProductForm({
       setServerError(msg);
     } finally {
       setUploadingImages(false);
+    }
+  };
+
+  const parsedYoutubeId = extractProductYoutubeId(data.youtube_video_url);
+  const safeMaxVideoMb = Math.max(1, Number(maxVideoUploadMb) || 20);
+
+  const pickVideoFile = file => {
+    setVideoNotice('');
+    setVideoStatus('');
+    clearErrors('video');
+    if (!file) return;
+
+    const lowerName = String(file.name || '').toLowerCase();
+    const mime = String(file.type || '').toLowerCase();
+    const validExt = lowerName.endsWith('.mp4') || lowerName.endsWith('.webm');
+    const validMime = !mime || mime === 'video/mp4' || mime === 'video/webm' || mime === 'application/mp4' || mime === 'video/x-m4v';
+    if (!validExt || !validMime) {
+      setVideoNotice('Only MP4 (.mp4) and WebM (.webm) product videos are supported.');
+      return;
+    }
+
+    if ((file.size || 0) > safeMaxVideoMb * 1024 * 1024) {
+      setVideoNotice(`Selected video (${Math.ceil((file.size || 0) / (1024 * 1024))} MB) exceeds the ${safeMaxVideoMb} MB server limit. Compress the video or paste a YouTube link instead.`);
+      return;
+    }
+
+    setQueuedVideoFile(file);
+    setQueuedVideoPreview(objectPreview(file));
+    setRemoveExistingVideo(false);
+  };
+
+  const uploadVideoOnly = async () => {
+    if (!isEdit || uploadingVideo) return;
+    if (!queuedVideoFile) {
+      setVideoNotice('Please choose an MP4 or WebM video before uploading.');
+      return;
+    }
+
+    clearErrors('video');
+    setVideoNotice('');
+    setVideoStatus('');
+    setServerError('');
+    setUploadingVideo(true);
+
+    try {
+      const formData = new FormData();
+      formData.append('video', queuedVideoFile);
+      const csrfToken =
+        typeof document !== 'undefined'
+          ? document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || ''
+          : '';
+
+      const res = await fetch(`/admin/products/${product.id}/video`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          Accept: 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+          ...(csrfToken ? { 'X-CSRF-TOKEN': csrfToken } : {}),
+        },
+        body: formData,
+      });
+
+      let payload = null;
+      try {
+        payload = await res.json();
+      } catch {
+        payload = null;
+      }
+
+      if (!res.ok) {
+        const firstValidationError = payload?.errors ? Object.values(payload.errors).flat()[0] : '';
+        const msg =
+          firstValidationError ||
+          payload?.message ||
+          (res.status === 413
+            ? `Upload failed (HTTP 413): Video exceeds server limit (${safeMaxVideoMb} MB). Compress the video or use a YouTube link.`
+            : res.status === 419
+              ? 'Session expired (HTTP 419): Refresh the page and retry.'
+              : res.status === 403
+                ? 'Permission denied (HTTP 403): You do not have permission to upload product videos.'
+                : `Video upload failed (HTTP ${res.status}). Check file size/format and server folder permissions.`);
+        setVideoNotice(msg);
+        setServerError(msg);
+        return;
+      }
+
+      setCurrentVideoPath(payload?.video_path || '');
+      setCurrentVideoUrl(payload?.video_url || '');
+      setQueuedVideoFile(null);
+      setQueuedVideoPreview('');
+      setRemoveExistingVideo(false);
+      setVideoStatus(payload?.message || 'Product video uploaded and saved.');
+    } catch (err) {
+      const msg = err?.message || 'Network or browser error while uploading video. Please retry.';
+      setVideoNotice(msg);
+      setServerError(msg);
+    } finally {
+      setUploadingVideo(false);
+    }
+  };
+
+  const removeExistingVideoNow = async () => {
+    if (!isEdit || !canDelete || uploadingVideo) return;
+
+    const performDelete = async () => {
+      clearErrors('video');
+      setVideoNotice('');
+      setVideoStatus('');
+      setServerError('');
+      setUploadingVideo(true);
+
+      try {
+        const csrfToken =
+          typeof document !== 'undefined'
+            ? document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || ''
+            : '';
+
+        const res = await fetch(`/admin/products/${product.id}/video`, {
+          method: 'DELETE',
+          credentials: 'same-origin',
+          headers: {
+            Accept: 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+            ...(csrfToken ? { 'X-CSRF-TOKEN': csrfToken } : {}),
+          },
+        });
+
+        let payload = null;
+        try {
+          payload = await res.json();
+        } catch {
+          payload = null;
+        }
+
+        if (!res.ok) {
+          const msg = payload?.message || `Unable to remove video (HTTP ${res.status}).`;
+          setVideoNotice(msg);
+          setServerError(msg);
+          return;
+        }
+
+        setCurrentVideoPath('');
+        setCurrentVideoUrl('');
+        setRemoveExistingVideo(false);
+        setVideoStatus(payload?.message || 'Product video removed.');
+      } catch (err) {
+        setVideoNotice(err?.message || 'Network error while removing product video.');
+      } finally {
+        setUploadingVideo(false);
+      }
+    };
+
+    if (typeof window !== 'undefined' && typeof window.showConfirm === 'function') {
+      window.showConfirm('Remove the uploaded product video file from this product?', performDelete);
+    } else {
+      await performDelete();
     }
   };
 
@@ -1649,6 +1898,199 @@ export default function ProductForm({
                 )}
               </FormSection>
 
+              {/* 3b. Product Video (YouTube Link & Uploaded Video) */}
+              <FormSection
+                title="Product Video (YouTube & Upload)"
+                subtitle={`Optional YouTube video link and/or direct MP4/WebM upload (max ${safeMaxVideoMb} MB)`}
+                action={
+                  (parsedYoutubeId || currentVideoUrl || queuedVideoFile) && (
+                    <span className="inline-flex items-center rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700">
+                      {parsedYoutubeId && (currentVideoUrl || queuedVideoFile)
+                        ? 'YouTube + Video attached'
+                        : parsedYoutubeId
+                          ? 'YouTube linked'
+                          : queuedVideoFile
+                            ? 'Video queued'
+                            : 'Video attached'}
+                    </span>
+                  )
+                }
+              >
+                <div className="space-y-5">
+                  <div className="space-y-2.5">
+                    <Field
+                      label="YouTube Video URL"
+                      error={errors.youtube_video_url}
+                      hint="Supports watch, youtu.be, shorts, live, or embed links"
+                    >
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <input
+                          type="url"
+                          inputMode="url"
+                          aria-label="YouTube video URL"
+                          value={data.youtube_video_url}
+                          onChange={e => {
+                            setData('youtube_video_url', e.target.value);
+                            setShowYoutubePreview(false);
+                          }}
+                          placeholder="https://www.youtube.com/watch?v=... or https://youtu.be/..."
+                          className={`${inputClass} flex-1`}
+                        />
+                        {data.youtube_video_url && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setData('youtube_video_url', '');
+                              setShowYoutubePreview(false);
+                            }}
+                            className="px-3 py-2 rounded-xl border border-gray-200 text-xs font-semibold text-gray-600 hover:bg-gray-50 shrink-0 cursor-pointer"
+                          >
+                            Clear link
+                          </button>
+                        )}
+                      </div>
+                    </Field>
+
+                    {String(data.youtube_video_url || '').trim() !== '' && (
+                      parsedYoutubeId ? (
+                        <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                          <span className="text-emerald-800 font-medium">
+                            Valid YouTube ID: <code className="font-mono font-bold">{parsedYoutubeId}</code> (privacy-enhanced click-to-play on storefront)
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setShowYoutubePreview(v => !v)}
+                            className="self-start sm:self-auto px-3 py-1 rounded-lg bg-white border border-emerald-200 text-emerald-700 font-semibold hover:bg-emerald-50 cursor-pointer"
+                          >
+                            {showYoutubePreview ? 'Hide preview' : 'Preview YouTube'}
+                          </button>
+                        </div>
+                      ) : (
+                        <p className="rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs font-medium text-amber-800">
+                          Enter a full YouTube URL (e.g. youtube.com/watch?v=..., youtu.be/..., or youtube.com/shorts/...).
+                        </p>
+                      )
+                    )}
+
+                    {showYoutubePreview && parsedYoutubeId && (
+                      <div className="max-w-md aspect-video rounded-xl overflow-hidden border border-gray-200 bg-black">
+                        <iframe
+                          src={`https://www.youtube-nocookie.com/embed/${parsedYoutubeId}?rel=0`}
+                          title="YouTube video preview"
+                          className="w-full h-full border-0"
+                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                          allowFullScreen
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="border-t border-gray-100 pt-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-medium text-gray-700">Upload Product Video (MP4 / WebM)</p>
+                        <p className="text-[11px] text-gray-400">
+                          Recommended under {safeMaxVideoMb} MB for fast playback & cPanel storage headroom.
+                        </p>
+                      </div>
+                    </div>
+
+                    {videoStatus && (
+                      <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-700 break-words">
+                        {videoStatus}
+                      </p>
+                    )}
+
+                    {(videoNotice || errors.video) && (
+                      <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700 break-words">
+                        {videoNotice || errors.video}
+                      </p>
+                    )}
+
+                    {(queuedVideoPreview || (currentVideoUrl && !removeExistingVideo)) && (
+                      <div className="rounded-xl border border-gray-200 bg-gray-50/70 p-3 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <span className="font-semibold text-gray-800 truncate">
+                            {queuedVideoFile
+                              ? `New video ready: ${queuedVideoFile.name} (${Math.max(1, Math.round((queuedVideoFile.size || 0) / 1024))} KB)`
+                              : `Attached file: ${currentVideoPath}`}
+                          </span>
+                          <div className="flex items-center gap-2">
+                            {queuedVideoFile ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setQueuedVideoFile(null);
+                                  setQueuedVideoPreview('');
+                                }}
+                                className="px-2.5 py-1 rounded-lg border border-gray-200 bg-white text-gray-600 font-semibold hover:bg-gray-100 cursor-pointer"
+                              >
+                                Discard pick
+                              </button>
+                            ) : (
+                              isEdit &&
+                              canDelete && (
+                                <button
+                                  type="button"
+                                  disabled={uploadingVideo || processing || submitting}
+                                  onClick={removeExistingVideoNow}
+                                  className="px-2.5 py-1 rounded-lg border border-red-200 bg-red-50 text-red-600 font-semibold hover:bg-red-100 disabled:opacity-50 cursor-pointer"
+                                >
+                                  Remove video
+                                </button>
+                              )
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="max-w-md aspect-video rounded-xl overflow-hidden bg-black border border-gray-200">
+                          <video
+                            key={queuedVideoPreview || currentVideoUrl}
+                            src={queuedVideoPreview || currentVideoUrl}
+                            controls
+                            playsInline
+                            preload="metadata"
+                            className="w-full h-full object-contain bg-black"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    <label className="flex items-center gap-3 p-4 border-2 border-dashed border-gray-200 rounded-xl hover:border-orange-300 cursor-pointer transition-colors">
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" strokeWidth="2" className="shrink-0">
+                        <rect x="2" y="5" width="14" height="14" rx="2" />
+                        <path d="m16 10 6-3v10l-6-3z" />
+                      </svg>
+                      <span className="text-sm text-gray-500">
+                        {queuedVideoFile || currentVideoUrl
+                          ? `Replace video (MP4 or WebM, max ${safeMaxVideoMb} MB)`
+                          : `Click to select an MP4 or WebM video (max ${safeMaxVideoMb} MB)`}
+                      </span>
+                      <input
+                        type="file"
+                        accept="video/mp4,video/webm,.mp4,.webm"
+                        aria-label="Upload product video"
+                        className="hidden"
+                        onChange={e => pickVideoFile(e.target.files?.[0] || null)}
+                      />
+                    </label>
+
+                    {queuedVideoFile && isEdit && (
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          disabled={uploadingVideo || processing || submitting}
+                          onClick={uploadVideoOnly}
+                          className="w-full sm:w-auto rounded-lg bg-orange-500 hover:bg-orange-600 disabled:opacity-60 px-4 py-2 text-xs font-semibold text-white transition-colors cursor-pointer"
+                        >
+                          {uploadingVideo ? 'Uploading video…' : 'Upload video now'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </FormSection>
+
               {/* 4. Specifications */}
               <FormSection title="Specifications (প্রোডাক্টের স্পেসিফিকেশন)">
                 <p className="text-xs text-gray-500 mb-3 -mt-2">
@@ -1823,9 +2265,9 @@ export default function ProductForm({
 
           {/* Sticky Mobile / Tablet Save Bar */}
           <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-gray-200 bg-white/95 backdrop-blur px-4 py-3 space-y-2 shadow-lg">
-            {(errorEntries.length > 0 || serverError || uploadNotice) && (
+            {(errorEntries.length > 0 || serverError || uploadNotice || videoNotice) && (
               <p className="text-[11px] font-medium text-red-600 truncate">
-                {serverError || uploadNotice || `${errorEntries.length} validation error(s) — scroll up to review.`}
+                {serverError || uploadNotice || videoNotice || `${errorEntries.length} validation error(s) — scroll up to review.`}
               </p>
             )}
             <div className="flex items-center gap-2">

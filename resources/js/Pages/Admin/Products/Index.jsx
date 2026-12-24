@@ -132,6 +132,7 @@ function ProductBadges({ product }) {
   if (product.is_best_seller) badges.push(['Best Seller', 'bg-amber-50 text-amber-800']);
   if (product.is_new_arrival) badges.push(['New', 'bg-sky-50 text-sky-700']);
   if (product.is_free_shipping) badges.push(['Free Ship', 'bg-teal-50 text-teal-700']);
+  if (product.has_video) badges.push(['Video', 'bg-indigo-50 text-indigo-700']);
   if (product.images_count === 0) {
     badges.push(['No image', 'bg-red-50 text-red-600']);
   } else if (product.image_health?.status === 'broken') {

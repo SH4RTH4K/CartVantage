@@ -30,6 +30,10 @@ class PublicUploader
      */
     private const ALLOWED_MIME_PREFIXES = ['image/'];
 
+    private const ALLOWED_VIDEO_EXTENSIONS = ['mp4', 'webm'];
+
+    private const ALLOWED_VIDEO_MIMES = ['video/mp4', 'video/webm', 'application/mp4', 'video/x-m4v', 'application/octet-stream'];
+
     /**
      * Store an uploaded file under public/uploads/{folder}/ (cPanel-friendly, no storage link).
      */
@@ -461,6 +465,132 @@ class PublicUploader
                 'file' => 'Upload folder is not writable. On cPanel, set public/uploads to chmod 775 (or 755 if owned by the PHP user).',
             ]);
         }
+    }
+
+    /**
+     * Store a validated product video (.mp4 / .webm) under public/uploads/{folder}/ with disk headroom guard.
+     */
+    public static function storeVideo(UploadedFile $file, string $folder = 'products/videos', int $maxBytes = 20 * 1024 * 1024, string $inputKey = 'video'): string
+    {
+        if (! $file->isValid()) {
+            throw ValidationException::withMessages([
+                $inputKey => self::videoErrorMessage($file, $maxBytes),
+            ]);
+        }
+
+        $size = (int) ($file->getSize() ?: @filesize($file->getRealPath()) ?: 0);
+        if ($size <= 0) {
+            throw ValidationException::withMessages([
+                $inputKey => 'The uploaded video file is empty.',
+            ]);
+        }
+        if ($size > $maxBytes) {
+            $maxMb = max(1, (int) floor($maxBytes / 1048576));
+            throw ValidationException::withMessages([
+                $inputKey => "The video exceeds the {$maxMb} MB server limit. Compress the clip or use a YouTube link instead.",
+            ]);
+        }
+
+        $ext = strtolower(preg_replace('/[^a-z0-9]/', '', (string) $file->getClientOriginalExtension()));
+        if (! in_array($ext, self::ALLOWED_VIDEO_EXTENSIONS, true)) {
+            throw ValidationException::withMessages([
+                $inputKey => 'Only MP4 and WebM video files are allowed.',
+            ]);
+        }
+
+        $realPath = $file->getRealPath();
+        if (! $realPath || ! is_file($realPath)) {
+            throw ValidationException::withMessages([
+                $inputKey => 'The uploaded video could not be read from temporary storage.',
+            ]);
+        }
+
+        if (function_exists('finfo_open')) {
+            $finfo = @finfo_open(FILEINFO_MIME_TYPE);
+            $mime = $finfo ? strtolower((string) @finfo_file($finfo, $realPath)) : '';
+            if ($finfo) {
+                @finfo_close($finfo);
+            }
+            if ($mime !== '' && ! in_array($mime, self::ALLOWED_VIDEO_MIMES, true)) {
+                throw ValidationException::withMessages([
+                    $inputKey => "Unsupported video MIME type ({$mime}). Please upload an MP4 or WebM file.",
+                ]);
+            }
+        }
+
+        self::assertValidVideoHeader($realPath, $ext, $inputKey);
+
+        try {
+            if (! app(StorefrontImageService::class)->hasSufficientDiskSpace($size + (16 * 1024 * 1024))) {
+                throw ValidationException::withMessages([
+                    $inputKey => 'Insufficient hosting storage headroom to save this video. Free disk space or use a YouTube link.',
+                ]);
+            }
+        } catch (ValidationException $e) {
+            throw $e;
+        } catch (\Throwable) {
+            // Skip headroom pre-check if filesystem stats are unavailable on host.
+        }
+
+        $folder = trim($folder, '/');
+        $dir = public_path('uploads/' . $folder);
+        self::ensureDirectory($dir);
+
+        $filename = Str::uuid()->toString() . '.' . $ext;
+        $dest = $dir . DIRECTORY_SEPARATOR . $filename;
+
+        try {
+            $file->move($dir, $filename);
+        } catch (\Throwable) {
+            if (! @copy($realPath, $dest) && ! @rename($realPath, $dest)) {
+                throw ValidationException::withMessages([
+                    $inputKey => 'Could not save the video. On cPanel, ensure public/uploads is writable (chmod 775).',
+                ]);
+            }
+        }
+
+        if (! is_file($dest)) {
+            throw ValidationException::withMessages([
+                $inputKey => 'Video upload did not land on disk. Check folder permissions on public/uploads/' . $folder . '.',
+            ]);
+        }
+
+        return 'uploads/' . $folder . '/' . $filename;
+    }
+
+    private static function assertValidVideoHeader(string $path, string $ext, string $inputKey): void
+    {
+        $handle = @fopen($path, 'rb');
+        $header = $handle ? @fread($handle, 32) : '';
+        if ($handle) {
+            @fclose($handle);
+        }
+
+        $valid = match ($ext) {
+            'mp4' => is_string($header) && strlen($header) >= 8 && substr($header, 4, 4) === 'ftyp',
+            'webm' => is_string($header) && str_starts_with($header, "\x1A\x45\xDF\xA3"),
+            default => false,
+        };
+
+        if (! $valid) {
+            throw ValidationException::withMessages([
+                $inputKey => 'The uploaded file is not a valid MP4 or WebM video container.',
+            ]);
+        }
+    }
+
+    private static function videoErrorMessage(UploadedFile $file, int $maxBytes): string
+    {
+        $maxMb = max(1, (int) floor($maxBytes / 1048576));
+
+        return match ($file->getError()) {
+            UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE => "The video exceeds the PHP upload limit (max {$maxMb} MB). Compress the video or paste a YouTube link.",
+            UPLOAD_ERR_PARTIAL => 'The video upload was interrupted. Please retry.',
+            UPLOAD_ERR_NO_TMP_DIR => 'PHP temporary folder is missing on the server for video uploads.',
+            UPLOAD_ERR_CANT_WRITE => 'Server could not write the uploaded video. Check disk space and permissions.',
+            UPLOAD_ERR_EXTENSION => 'A PHP extension blocked the video upload.',
+            default => 'The video failed to upload (error ' . $file->getError() . ').',
+        };
     }
 
     private static function errorMessage(UploadedFile $file): string

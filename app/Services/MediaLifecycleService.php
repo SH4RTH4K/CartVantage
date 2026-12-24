@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Banner;
 use App\Models\Category;
+use App\Models\Product;
 use App\Models\ProductImage;
 use App\Models\ProductVariant;
 use App\Models\Setting;
@@ -41,6 +42,11 @@ class MediaLifecycleService
         $total += ProductVariant::query()
             ->whereIn('image_path', $candidates)
             ->when(! empty($ignore['product_ids']), fn ($q) => $q->whereNotIn('product_id', $ignore['product_ids']))
+            ->count();
+
+        $total += Product::query()
+            ->whereIn('video_path', $candidates)
+            ->when(! empty($ignore['product_ids']), fn ($q) => $q->whereNotIn('id', $ignore['product_ids']))
             ->count();
 
         $total += Category::query()

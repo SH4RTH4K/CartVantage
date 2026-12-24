@@ -24,6 +24,7 @@ use App\Services\SitemapService;
 use App\Services\SkuConfigurationService;
 use App\Services\StorefrontPageCache;
 use App\Services\VariantConfigurationService;
+use App\Support\ProductVideo;
 use App\Support\PublicUploader;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -143,6 +144,7 @@ class ProductController extends Controller
             'is_published' => true, 'regular_price' => 0, 'stock_quantity' => 0,
             'allow_backorder' => false, 'sourced_stock_quantity' => 0,
             'specifications' => [], 'variants' => [], 'images' => [],
+            'youtube_video_url' => '', 'video_path' => '', 'video_url' => null,
         ];
 
         $isDuplicate = false;
@@ -175,6 +177,9 @@ class ProductController extends Controller
                         'variants' => $variants,
                         'custom_variant_groups' => $customGroups,
                         'images' => [],
+                        'youtube_video_url' => $source->youtube_video_url ?? '',
+                        'video_path' => '',
+                        'video_url' => null,
                     ]
                 );
             }
@@ -197,6 +202,7 @@ class ProductController extends Controller
             'variantPresets' => app(VariantConfigurationService::class)->presets(),
             'skuConfig' => $this->skuConfigSummary(),
             'isDuplicate' => $isDuplicate,
+            'maxVideoUploadMb' => ProductVideo::maxVideoUploadMb(),
             'returnTo' => ProductCatalogService::returnUrl($request->input('return_to')),
         ]);
     }
@@ -213,10 +219,28 @@ class ProductController extends Controller
         $data['slug'] = ($data['slug'] ?? '') ?: $data['name'];
         $this->applyFlags($request, $data, null);
         $data['specifications'] = $this->normalizeSpecifications($request);
+        if (array_key_exists('youtube_video_url', $data)) {
+            $data['youtube_video_url'] = ProductVideo::normalizeYoutubeUrl($data['youtube_video_url']);
+        }
+
+        $rawVideo = $request->file('video');
+        $hasVideoFile = $rawVideo instanceof \Illuminate\Http\UploadedFile
+            && $rawVideo->getError() !== UPLOAD_ERR_NO_FILE;
+        $storedVideoPath = null;
 
         try {
+            if ($hasVideoFile) {
+                $storedVideoPath = PublicUploader::storeVideo(
+                    $rawVideo,
+                    'products/videos',
+                    ProductVideo::maxVideoUploadBytes(),
+                    'video',
+                );
+                $data['video_path'] = $storedVideoPath;
+            }
+
             $data = app(ProductPricingService::class)->prepare($data);
-            $productData = Arr::except($data, ['external_product_id', 'supplier_product_code']);
+            $productData = Arr::except($data, ['external_product_id', 'supplier_product_code', 'video', 'remove_video']);
             $product = DB::transaction(function () use ($productData, $data, $request) {
                 $this->validateSupplierAssignment($productData['supplier_id'] ?? null, true);
                 $product = Product::create($productData);
@@ -229,8 +253,14 @@ class ProductController extends Controller
                 return $product;
             });
         } catch (ValidationException $e) {
+            if ($storedVideoPath) {
+                PublicUploader::delete($storedVideoPath);
+            }
             throw $e;
         } catch (\Throwable $e) {
+            if ($storedVideoPath) {
+                PublicUploader::delete($storedVideoPath);
+            }
             throw $this->productSaveFailure($e, 'create product', null, $request->user()?->id);
         }
 
@@ -262,6 +292,9 @@ class ProductController extends Controller
                 'variants' => $variants,
                 'custom_variant_groups' => $customGroups,
                 'specifications' => $product->specifications ?? [],
+                'youtube_video_url' => $product->youtube_video_url ?? '',
+                'video_path' => $product->video_path ?? '',
+                'video_url' => $product->video_path ? asset(ltrim((string) $product->video_path, '/')) : null,
             ]),
             'categories' => app(CategoryHierarchyService::class)->options(),
             'suppliers' => $this->supplierOptions($product->supplier_id),
@@ -278,6 +311,7 @@ class ProductController extends Controller
             'variantPresets' => app(VariantConfigurationService::class)->presets(),
             'skuConfig' => $this->skuConfigSummary(),
             'isDuplicate' => false,
+            'maxVideoUploadMb' => ProductVideo::maxVideoUploadMb(),
             'pricing' => app(ProductPricingService::class)->context($product),
             'returnTo' => ProductCatalogService::returnUrl($request->input('return_to')),
         ]);
@@ -296,9 +330,36 @@ class ProductController extends Controller
         $data['slug'] = ($data['slug'] ?? '') ?: $product->slug;
         $this->applyFlags($request, $data, $product);
         $data['specifications'] = $this->normalizeSpecifications($request);
+        if (array_key_exists('youtube_video_url', $data)) {
+            $data['youtube_video_url'] = ProductVideo::normalizeYoutubeUrl($data['youtube_video_url']);
+        }
+
+        $oldVideoPath = $product->video_path;
+        $storedNewVideoPath = null;
+        $shouldReleaseOldVideo = false;
+        $rawVideo = $request->file('video');
+        $hasVideoFile = $rawVideo instanceof \Illuminate\Http\UploadedFile
+            && $rawVideo->getError() !== UPLOAD_ERR_NO_FILE;
+
+        if ($request->boolean('remove_video') && ! $hasVideoFile) {
+            abort_unless($request->user()->hasPermission('products.delete'), 403);
+            $data['video_path'] = null;
+            $shouldReleaseOldVideo = true;
+        }
 
         try {
-            DB::transaction(function () use ($product, $data, $request) {
+            if ($hasVideoFile) {
+                $storedNewVideoPath = PublicUploader::storeVideo(
+                    $rawVideo,
+                    'products/videos',
+                    ProductVideo::maxVideoUploadBytes(),
+                    'video',
+                );
+                $data['video_path'] = $storedNewVideoPath;
+                $shouldReleaseOldVideo = true;
+            }
+
+            DB::transaction(function () use ($product, $data, $request, $oldVideoPath, $storedNewVideoPath, $shouldReleaseOldVideo) {
                 $links = $product->supplierLinks()->orderBy('id')->get(['id', 'supplier_product_row_id']);
                 // Match the supplier sync lock order so an edit and sync cannot
                 // overwrite each other or deadlock over product/link rows.
@@ -330,7 +391,7 @@ class ProductController extends Controller
                     $product->forceFill(['sku_managed' => true]);
                 }
                 $data = app(ProductPricingService::class)->prepare($data, $product);
-                $productData = Arr::except($data, ['external_product_id', 'supplier_product_code']);
+                $productData = Arr::except($data, ['external_product_id', 'supplier_product_code', 'video', 'remove_video']);
                 $product->update($productData);
                 $this->syncSupplierProductReference($product, $data, $request->user());
                 app(InventoryStockService::class)->recordProductEdit($request->user(), $product, $beforeStock);
@@ -345,10 +406,20 @@ class ProductController extends Controller
                 $product->refresh();
                 $this->syncVariants($product, $request);
                 $this->storeImages($product, $request);
+                if ($shouldReleaseOldVideo && $oldVideoPath && $oldVideoPath !== $storedNewVideoPath) {
+                    $pid = $product->id;
+                    DB::afterCommit(static fn () => app(MediaLifecycleService::class)->release($oldVideoPath, ['product_ids' => [$pid]]));
+                }
             });
         } catch (ValidationException $e) {
+            if ($storedNewVideoPath) {
+                PublicUploader::delete($storedNewVideoPath);
+            }
             throw $e;
         } catch (\Throwable $e) {
+            if ($storedNewVideoPath) {
+                PublicUploader::delete($storedNewVideoPath);
+            }
             throw $this->productSaveFailure($e, 'update product', $product->id, $request->user()?->id);
         }
         app(StorefrontPageCache::class)->invalidate();
@@ -360,6 +431,7 @@ class ProductController extends Controller
     {
         $paths = $product->images()->pluck('path')
             ->merge($product->variants()->pluck('image_path'))
+            ->push($product->video_path)
             ->filter()
             ->all();
         $productId = $product->id;
@@ -461,6 +533,7 @@ class ProductController extends Controller
         abort_unless($data['bulk_action'] === 'delete', 422);
         $paths = ProductImage::query()->whereIn('product_id', $ids)->pluck('path')
             ->merge(ProductVariant::query()->whereIn('product_id', $ids)->pluck('image_path'))
+            ->merge(Product::query()->whereIn('id', $ids)->pluck('video_path'))
             ->filter()
             ->all();
         Product::whereIn('id', $ids)->delete();
@@ -552,6 +625,100 @@ class ProductController extends Controller
         app(StorefrontPageCache::class)->invalidate();
 
         return back()->with('status', 'Primary image updated.');
+    }
+
+    public function uploadVideo(Request $request, Product $product): JsonResponse|RedirectResponse
+    {
+        $rawVideo = $request->file('video');
+        if (! $rawVideo instanceof \Illuminate\Http\UploadedFile || $rawVideo->getError() === UPLOAD_ERR_NO_FILE) {
+            throw ValidationException::withMessages([
+                'video' => 'Please choose an MP4 or WebM video file before uploading.',
+            ]);
+        }
+
+        if (! $rawVideo->isValid()) {
+            // Surface PHP INI_SIZE / NO_TMP_DIR diagnostics directly rather than generic Laravel validation failure.
+            PublicUploader::storeVideo($rawVideo, 'products/videos', ProductVideo::maxVideoUploadBytes(), 'video');
+        }
+
+        $request->validate([
+            'video' => ['required', 'file', 'max:'.ProductVideo::maxVideoUploadKilobytes()],
+        ]);
+
+        $storedVideoPath = null;
+        $oldVideoPath = null;
+
+        try {
+            $storedVideoPath = PublicUploader::storeVideo(
+                $rawVideo,
+                'products/videos',
+                ProductVideo::maxVideoUploadBytes(),
+                'video',
+            );
+
+            DB::transaction(function () use ($product, $storedVideoPath, &$oldVideoPath): void {
+                $locked = Product::whereKey($product->id)->lockForUpdate()->firstOrFail();
+                $oldVideoPath = $locked->video_path;
+                $locked->forceFill(['video_path' => $storedVideoPath])->save();
+                if ($oldVideoPath && $oldVideoPath !== $storedVideoPath) {
+                    $pid = $locked->id;
+                    DB::afterCommit(static fn () => app(MediaLifecycleService::class)->release($oldVideoPath, ['product_ids' => [$pid]]));
+                }
+            });
+        } catch (ValidationException $e) {
+            if ($storedVideoPath && $storedVideoPath !== $oldVideoPath) {
+                PublicUploader::delete($storedVideoPath);
+            }
+            throw $e;
+        } catch (\Throwable $e) {
+            if ($storedVideoPath && $storedVideoPath !== $oldVideoPath) {
+                PublicUploader::delete($storedVideoPath);
+            }
+            throw $this->productSaveFailure($e, 'upload video', $product->id, $request->user()?->id, 'video');
+        }
+
+        $product->refresh();
+        app(StorefrontPageCache::class)->invalidate();
+        app(SitemapService::class)->invalidate();
+        $videoUrl = $product->video_path ? asset(ltrim((string) $product->video_path, '/')) : null;
+        $message = 'Product video uploaded and saved.';
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'message' => $message,
+                'video_path' => $product->video_path,
+                'video_url' => $videoUrl,
+            ]);
+        }
+
+        return back()->with('status', $message);
+    }
+
+    public function destroyVideo(Request $request, Product $product): JsonResponse|RedirectResponse
+    {
+        DB::transaction(function () use ($product): void {
+            $locked = Product::whereKey($product->id)->lockForUpdate()->firstOrFail();
+            $oldVideoPath = $locked->video_path;
+            $locked->forceFill(['video_path' => null])->save();
+            if ($oldVideoPath) {
+                $pid = $locked->id;
+                DB::afterCommit(static fn () => app(MediaLifecycleService::class)->release($oldVideoPath, ['product_ids' => [$pid]]));
+            }
+        });
+
+        app(StorefrontPageCache::class)->invalidate();
+        app(SitemapService::class)->invalidate();
+        $message = 'Product video removed.';
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'message' => $message,
+                'video_path' => null,
+                'video_url' => null,
+            ]);
+        }
+
+        return back()->with('status', $message);
     }
 
     public function auditImages(Request $request, ProductImageHealthService $health, SupplierImageMirrorService $mirror): RedirectResponse|\Illuminate\Http\JsonResponse
@@ -718,6 +885,7 @@ class ProductController extends Controller
             'has_variants' => $product->variants_count > 0,
             'variants_count' => (int) $product->variants_count,
             'images_count' => (int) $product->images_count,
+            'has_video' => filled($product->youtube_video_url) || filled($product->video_path),
             'image_health' => $imageHealth,
             'has_seo' => trim((string) $product->meta_title) !== '' && trim((string) $product->meta_description) !== '',
             'image_url' => $product->imageUrl(),
@@ -1244,7 +1412,7 @@ class ProductController extends Controller
     }
 
     /** Log unexpected persistence/upload exceptions and convert them into explicit user-facing messages. */
-    private function productSaveFailure(\Throwable $e, string $actionLabel, ?int $productId, ?int $actorId): ValidationException
+    private function productSaveFailure(\Throwable $e, string $actionLabel, ?int $productId, ?int $actorId, string $errorField = 'images'): ValidationException
     {
         $ref = strtoupper(substr(bin2hex(random_bytes(3)), 0, 6));
         Log::error("Product {$actionLabel} failed [#{$ref}]", [
@@ -1265,7 +1433,7 @@ class ProductController extends Controller
         };
 
         return ValidationException::withMessages([
-            'images' => "Unable to {$actionLabel}: {$hint} (Ref: #{$ref})",
+            $errorField => "Unable to {$actionLabel}: {$hint} (Ref: #{$ref})",
         ]);
     }
 

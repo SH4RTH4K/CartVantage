@@ -378,6 +378,8 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::post('products/{product:id}/images', [AdminProductController::class, 'uploadImages'])->middleware('permission:products.edit')->name('products.images.store');
         Route::patch('products/{product:id}/images/{image}/primary', [AdminProductController::class, 'setPrimaryImage'])->middleware('permission:products.edit')->name('products.images.primary');
         Route::delete('products/{product:id}/images/{image}', [AdminProductController::class, 'destroyImage'])->middleware('permission:products.delete')->name('products.images.destroy');
+        Route::post('products/{product:id}/video', [AdminProductController::class, 'uploadVideo'])->middleware('permission:products.edit')->name('products.video.store');
+        Route::delete('products/{product:id}/video', [AdminProductController::class, 'destroyVideo'])->middleware('permission:products.delete')->name('products.video.destroy');
         Route::patch('products/{product:id}/toggle', [AdminProductController::class, 'toggle'])->middleware('permission:products.edit')->name('products.toggle');
         Route::post('products/audit-images', [AdminProductController::class, 'auditImages'])->middleware('permission:products.edit')->name('products.audit-images');
         Route::post('products/bulk', [AdminProductController::class, 'bulk'])->name('products.bulk');

@@ -1398,6 +1398,7 @@ body:has(.template-1-storefront) {
 }
 
 .template-1-gallery-thumbs button {
+  position: relative;
   width: 74px;
   height: 88px;
   overflow: hidden;
@@ -1427,7 +1428,7 @@ body:has(.template-1-storefront) {
   padding: 10px;
 }
 
-.template-1-gallery-main button {
+.template-1-gallery-main button.pdp-zoom-trigger-btn {
   position: absolute;
   right: 16px;
   bottom: 16px;
@@ -1439,6 +1440,11 @@ body:has(.template-1-storefront) {
   background: #fff;
   color: #555;
   box-shadow: 0 3px 12px rgb(0 0 0 / .12);
+}
+
+.template-1-gallery-main[data-media-kind="video"] img,
+.template-1-gallery-main[data-media-kind="youtube"] img {
+  padding: 0;
 }
 
 .template-1-product-info h1 {

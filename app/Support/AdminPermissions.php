@@ -81,7 +81,14 @@ class AdminPermissions
     private const OPERATIONS = [
         'DashboardController' => ['index' => 'dashboard.view', 'quickSearch' => ['orders.view', 'products.view', 'customers.view', 'coupons.view', 'messages.view']],
         'AnalyticsController' => ['index' => 'analytics.view', 'export' => 'analytics.execute'],
-        'ProductController' => ['export' => 'products.view', 'auditImages' => 'products.edit', 'uploadImages' => 'products.edit', 'setPrimaryImage' => 'products.edit'],
+        'ProductController' => [
+            'export' => 'products.view',
+            'auditImages' => 'products.edit',
+            'uploadImages' => 'products.edit',
+            'setPrimaryImage' => 'products.edit',
+            'uploadVideo' => 'products.edit',
+            'destroyVideo' => 'products.delete',
+        ],
         'InventoryController' => [
             'index' => 'inventory.view', 'adjust' => 'inventory.edit', 'updateStock' => 'inventory.edit',
             'resume' => 'inventory.execute', 'export' => 'inventory.execute',

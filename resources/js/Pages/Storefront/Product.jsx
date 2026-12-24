@@ -28,6 +28,51 @@ const productGallerySrcSet = (image) => {
   return `${productGalleryImageUrl(image, 320)} 320w, ${productGalleryImageUrl(image, 640)} 640w, ${productGalleryImageUrl(image, 960)} 960w`;
 };
 
+const extractYoutubeId = (rawUrl) => {
+  const raw = String(rawUrl || '').trim();
+  if (!raw || /[\r\n\t<>"'\\]/.test(raw)) return null;
+  if (/^(javascript|data|vbscript):/i.test(raw)) return null;
+
+  const candidate = /^https?:\/\//i.test(raw)
+    ? raw
+    : /^(?:www\.|m\.|music\.)?(?:youtube\.com|youtube-nocookie\.com|youtu\.be)\//i.test(raw)
+      ? `https://${raw}`
+      : '';
+  if (!candidate) return null;
+
+  try {
+    const parsed = new URL(candidate);
+    if (!['http:', 'https:'].includes(parsed.protocol)) return null;
+    if (parsed.username || parsed.password) return null;
+    const host = parsed.hostname.toLowerCase();
+    const allowed = [
+      'youtube.com',
+      'www.youtube.com',
+      'm.youtube.com',
+      'music.youtube.com',
+      'youtube-nocookie.com',
+      'www.youtube-nocookie.com',
+      'youtu.be',
+    ];
+    if (!allowed.includes(host)) return null;
+
+    let id = '';
+    const trimmedPath = parsed.pathname.replace(/^\/+|\/+$/g, '');
+    if (host === 'youtu.be') {
+      id = trimmedPath.split('/')[0] || '';
+    } else {
+      id = parsed.searchParams.get('v') || '';
+      if (!id) {
+        const match = trimmedPath.match(/^(?:embed|shorts|live|v)\/([A-Za-z0-9_-]{11})(?:[/?#]|$)/);
+        if (match) id = match[1];
+      }
+    }
+    return /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null;
+  } catch {
+    return null;
+  }
+};
+
 const escapeDescriptionHtml = (value) => String(value)
   .replace(/&/g, '&amp;')
   .replace(/</g, '&lt;')
@@ -368,7 +413,11 @@ function ProductGalleryStage({
   priceData,
   mainImageUrl,
   zoomImageUrl,
+  primaryImageThumbUrl = '',
   activeImageRecord,
+  activeVideoSlide = null,
+  youtubeActivated = false,
+  onActivateYoutube,
   imageError,
   imageLoaded,
   mainImgRef,
@@ -383,14 +432,15 @@ function ProductGalleryStage({
   const [zoomOrigin, setZoomOrigin] = useState({ x: 50, y: 50 });
   const [zoomActivated, setZoomActivated] = useState(false);
   const [zoomFallback, setZoomFallback] = useState(false);
+  const isVideoActive = Boolean(activeVideoSlide);
 
   useEffect(() => {
     setIsHoverZooming(false);
     setZoomOrigin({ x: 50, y: 50 });
     setZoomFallback(false);
-  }, [mainImageUrl, activeImageRecord?.id]);
+  }, [mainImageUrl, activeImageRecord?.id, activeVideoSlide?.key]);
 
-  const canHoverZoom = Boolean(hoverZoomEnabled && mainImageUrl && !imageError && supportsFinePointerHover(''));
+  const canHoverZoom = Boolean(!isVideoActive && hoverZoomEnabled && mainImageUrl && !imageError && supportsFinePointerHover(''));
 
   const updateZoomOrigin = (clientX, clientY, target) => {
     if (!target || typeof target.getBoundingClientRect !== 'function') return;
@@ -402,14 +452,14 @@ function ProductGalleryStage({
   };
 
   const handlePointerEnter = (event) => {
-    if (!hoverZoomEnabled || !mainImageUrl || imageError || !supportsFinePointerHover(event.pointerType)) return;
+    if (isVideoActive || !hoverZoomEnabled || !mainImageUrl || imageError || !supportsFinePointerHover(event.pointerType)) return;
     setZoomActivated(true);
     setIsHoverZooming(true);
     updateZoomOrigin(event.clientX, event.clientY, event.currentTarget);
   };
 
   const handlePointerMove = (event) => {
-    if (!hoverZoomEnabled || !mainImageUrl || imageError || !supportsFinePointerHover(event.pointerType)) {
+    if (isVideoActive || !hoverZoomEnabled || !mainImageUrl || imageError || !supportsFinePointerHover(event.pointerType)) {
       if (isHoverZooming) setIsHoverZooming(false);
       return;
     }
@@ -425,28 +475,92 @@ function ProductGalleryStage({
   const resolvedZoomSrc = zoomFallback ? mainImageUrl : (zoomImageUrl || mainImageUrl);
   const containerClass = isTemplateOne
     ? 'template-1-gallery-main pdp-zoom-stage'
-    : 'pdp-zoom-stage flex-1 min-w-0 w-full md:w-auto self-start relative rounded-2xl border border-gray-100 bg-white aspect-square flex items-center justify-center p-6 overflow-hidden group';
+    : `pdp-zoom-stage flex-1 min-w-0 w-full md:w-auto self-start relative rounded-2xl border border-gray-100 ${isVideoActive ? 'bg-black p-0 sm:p-2' : 'bg-white p-6'} aspect-square flex items-center justify-center overflow-hidden group`;
 
   return (
     <div
       className={containerClass}
-      data-zoom-enabled={hoverZoomEnabled ? 'true' : 'false'}
+      data-zoom-enabled={hoverZoomEnabled && !isVideoActive ? 'true' : 'false'}
       data-zoom-active={isHoverZooming ? 'true' : 'false'}
-      style={{ cursor: mainImageUrl && !imageError && (hoverZoomEnabled || lightboxEnabled) ? 'zoom-in' : 'default' }}
+      data-media-kind={activeVideoSlide?.kind || 'image'}
+      style={{ cursor: !isVideoActive && mainImageUrl && !imageError && (hoverZoomEnabled || lightboxEnabled) ? 'zoom-in' : 'default' }}
       onPointerEnter={handlePointerEnter}
       onPointerMove={handlePointerMove}
       onPointerLeave={handlePointerLeave}
       onClick={() => {
-        if (lightboxEnabled && mainImageUrl && !imageError) onOpenLightbox?.();
+        if (!isVideoActive && lightboxEnabled && mainImageUrl && !imageError) onOpenLightbox?.();
       }}
     >
-      {!isTemplateOne && priceData.onSale && (
+      {!isTemplateOne && !isVideoActive && priceData.onSale && (
         <span className={`absolute top-4 left-4 z-10 bg-[#c83e0b] text-white text-xs font-black px-2.5 py-1 rounded-md shadow-sm shadow-[#c83e0b]/30 transition-opacity duration-200 ${isHoverZooming ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}>
           {money(priceData.discountAmount)} OFF
         </span>
       )}
 
-      {mainImageUrl && !imageError ? (
+      {isVideoActive ? (
+        activeVideoSlide.kind === 'video' ? (
+          <div className="pdp-video-frame relative w-full h-full flex items-center justify-center rounded-xl bg-black overflow-hidden">
+            <video
+              key={activeVideoSlide.src}
+              controls
+              playsInline
+              preload="metadata"
+              poster={activeVideoSlide.poster || primaryImageThumbUrl || undefined}
+              aria-label={`${productName} product video`}
+              className="w-full h-full max-h-full object-contain bg-black"
+            >
+              <source src={activeVideoSlide.src} />
+              Your browser does not support embedded video playback.
+            </video>
+          </div>
+        ) : youtubeActivated ? (
+          <div className="pdp-video-frame relative w-full h-full flex items-center justify-center rounded-xl bg-black overflow-hidden">
+            <div className="w-full aspect-video max-h-full">
+              <iframe
+                key={activeVideoSlide.embedUrl}
+                src={activeVideoSlide.embedUrl}
+                title={`${productName} YouTube video`}
+                className="w-full h-full border-0"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                allowFullScreen
+              />
+            </div>
+          </div>
+        ) : (
+          <div className="pdp-youtube-facade relative w-full h-full flex items-center justify-center rounded-xl bg-slate-950 overflow-hidden">
+            <div className="relative w-full aspect-video max-h-full overflow-hidden bg-slate-900">
+              {(activeVideoSlide.poster || primaryImageThumbUrl) && (
+                <img
+                  src={activeVideoSlide.poster || primaryImageThumbUrl}
+                  alt={`${productName} YouTube video preview`}
+                  onError={(e) => {
+                    if (primaryImageThumbUrl && e.currentTarget.src !== primaryImageThumbUrl) {
+                      e.currentTarget.src = primaryImageThumbUrl;
+                    }
+                  }}
+                  className="pdp-zoom-base w-full h-full object-cover opacity-90"
+                />
+              )}
+              <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/25 to-black/20 flex flex-col items-center justify-center p-4">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onActivateYoutube?.();
+                  }}
+                  aria-label={`Play ${productName} YouTube video`}
+                  className="pdp-video-play-btn inline-flex items-center gap-2.5 rounded-full bg-red-600 hover:bg-red-700 text-white font-bold px-5 py-3 min-h-[48px] shadow-xl transition-transform hover:scale-105 cursor-pointer"
+                >
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M8 5v14l11-7z" />
+                  </svg>
+                  <span className="text-sm">Play YouTube Video</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )
+      ) : mainImageUrl && !imageError ? (
         <>
           {!imageLoaded && (
             <div className="absolute inset-0 pointer-events-none bg-gray-100/70 animate-pulse" aria-hidden="true" />
@@ -500,8 +614,8 @@ function ProductGalleryStage({
               aria-label="Open product image zoom viewer"
               title="View full-size image"
               className={isTemplateOne
-                ? ''
-                : 'absolute bottom-3 right-3 z-10 inline-flex h-10 w-10 items-center justify-center rounded-full border border-gray-200 bg-white/95 text-gray-700 shadow-sm transition hover:border-orange-300 hover:text-[#c83e0b]'}
+                ? 'pdp-zoom-trigger-btn'
+                : 'pdp-zoom-trigger-btn absolute bottom-3 right-3 z-10 inline-flex h-10 w-10 items-center justify-center rounded-full border border-gray-200 bg-white/95 text-gray-700 shadow-sm transition hover:border-orange-300 hover:text-[#c83e0b]'}
             >
               <svg width="16" height="16" className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <circle cx="11" cy="11" r="7" />
@@ -827,6 +941,8 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
   const [imageError, setImageError] = useState(false);
   const [imageLoaded, setImageLoaded] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [activeMediaKey, setActiveMediaKey] = useState(null);
+  const [youtubeActivated, setYoutubeActivated] = useState(false);
   const [inWishlist, setInWishlist] = useState(false);
   const [showQuickOrder, setShowQuickOrder] = useState(false);
   const failedImageKeys = useRef(new Set());
@@ -861,11 +977,19 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
     const resolved = matchedImage || imageOrPath;
     const nextPath = typeof resolved === 'string' ? resolved : (resolved?.path || '');
     const nextId = typeof resolved === 'object' ? (resolved?.id || null) : null;
+    setActiveMediaKey(null);
+    setYoutubeActivated(false);
     setActiveImage(nextPath);
     setActiveImageId(nextId);
     setImageError(false);
     setImageLoaded(false);
     if (typeof resolved === 'object') preloadGalleryImage(resolved);
+  };
+
+  const selectVideoSlide = slide => {
+    if (!slide) return;
+    setActiveMediaKey(slide.key);
+    setYoutubeActivated(false);
   };
 
   const handleMainImageError = () => {
@@ -1062,6 +1186,46 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
   const zoomImageUrl = activeImageRecord?.id
     ? productGalleryImageUrl(activeImageRecord, 1280)
     : mainImageUrl;
+  const primaryImageThumbUrl = useMemo(() => {
+    const first = product.images?.find(image => image.is_primary) || product.images?.[0];
+    return first ? productGalleryImageUrl(first, 640) : '';
+  }, [product.images]);
+  const videoSlides = useMemo(() => {
+    const items = [];
+    const uploadedPath = product.video_url || (product.video_path ? imageUrl(product.video_path, product.name) : '');
+    if (uploadedPath) {
+      items.push({
+        key: 'uploaded-video',
+        kind: 'video',
+        label: 'Product video',
+        badge: 'VIDEO',
+        src: uploadedPath,
+        poster: primaryImageThumbUrl,
+        thumbUrl: product.images?.[0] ? productGalleryImageUrl(product.images[0], 320) : '',
+      });
+    }
+    const ytId = product.youtube_video_id || extractYoutubeId(product.youtube_video_url);
+    if (ytId) {
+      const ytPoster = product.youtube_poster_url || `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`;
+      items.push({
+        key: 'youtube-video',
+        kind: 'youtube',
+        label: 'YouTube video',
+        badge: 'YouTube',
+        youtubeId: ytId,
+        embedUrl: `https://www.youtube-nocookie.com/embed/${ytId}?autoplay=1&rel=0`,
+        poster: ytPoster,
+        thumbUrl: ytPoster || (product.images?.[0] ? productGalleryImageUrl(product.images[0], 320) : ''),
+      });
+    }
+    return items;
+  }, [product.video_url, product.video_path, product.youtube_video_id, product.youtube_video_url, product.youtube_poster_url, product.name, product.images, primaryImageThumbUrl]);
+  const activeVideoSlide = useMemo(() => {
+    const selected = videoSlides.find(slide => slide.key === activeMediaKey);
+    if (selected) return selected;
+    if (!hasValidMainSource && videoSlides.length > 0) return videoSlides[0];
+    return null;
+  }, [videoSlides, activeMediaKey, hasValidMainSource]);
   const reviewCount = reviews?.total ?? product.reviews_count ?? 0;
 
   useEffect(() => {
@@ -1106,7 +1270,7 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
             <div className="template-1-gallery">
               <div className="template-1-gallery-thumbs">
                 {(product.images || []).map((image, idx) => {
-                  const isCurrent = (image.id && activeImageId) ? image.id === activeImageId : activeImage === image.path;
+                  const isCurrent = !activeVideoSlide && ((image.id && activeImageId) ? image.id === activeImageId : activeImage === image.path);
                   return (
                   <button
                     key={image.id || image.path}
@@ -1122,6 +1286,31 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
                   </button>
                   );
                 })}
+                {videoSlides.map(slide => {
+                  const isCurrent = activeVideoSlide?.key === slide.key;
+                  return (
+                    <button
+                      key={slide.key}
+                      type="button"
+                      aria-label={`Play ${slide.label}`}
+                      aria-current={isCurrent ? 'true' : undefined}
+                      className={isCurrent ? 'is-active' : ''}
+                      onClick={() => selectVideoSlide(slide)}
+                    >
+                      {slide.thumbUrl ? (
+                        <img src={slide.thumbUrl} alt="" width="320" height="320" loading="lazy" decoding="async" />
+                      ) : (
+                        <div className="w-full h-full bg-slate-900" />
+                      )}
+                      <span className="absolute inset-0 bg-black/35 flex flex-col items-center justify-center text-white gap-0.5 pointer-events-none">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                          <path d="M8 5v14l11-7z" />
+                        </svg>
+                        <span className="text-[9px] font-bold uppercase tracking-wider">{slide.badge}</span>
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
               <ProductGalleryStage
                 isTemplateOne
@@ -1129,7 +1318,11 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
                 priceData={priceData}
                 mainImageUrl={mainImageUrl}
                 zoomImageUrl={zoomImageUrl}
+                primaryImageThumbUrl={primaryImageThumbUrl}
                 activeImageRecord={activeImageRecord}
+                activeVideoSlide={activeVideoSlide}
+                youtubeActivated={youtubeActivated}
+                onActivateYoutube={() => setYoutubeActivated(true)}
                 imageError={imageError}
                 imageLoaded={imageLoaded}
                 mainImgRef={mainImgRef}
@@ -1421,15 +1614,15 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
           {/* Gallery */}
           <div className="flex flex-col-reverse md:flex-row gap-4 select-none min-w-0 lg:self-start">
             
-            {product.images?.length > 1 && (
+            {((product.images?.length || 0) + videoSlides.length) > 1 && (
               <div className="flex md:flex-col gap-3 overflow-x-auto md:overflow-y-auto pb-2 md:pb-0 md:pr-2 custom-scrollbar shrink-0 max-h-[500px] w-full md:w-auto min-w-0">
-                {product.images.map((img, idx) => {
-                  const isCurrent = (img.id && activeImageId) ? img.id === activeImageId : activeImage === img.path;
+                {(product.images || []).map((img, idx) => {
+                  const isCurrent = !activeVideoSlide && ((img.id && activeImageId) ? img.id === activeImageId : activeImage === img.path);
                   return (
                   <button 
                     key={img.id || img.path}
                     type="button" 
-                    aria-label={`View image ${idx + 1} of ${product.images.length}`}
+                    aria-label={`View image ${idx + 1} of ${(product.images || []).length}`}
                     aria-current={isCurrent && !imageError ? 'true' : undefined}
                     onClick={() => selectImage(img)}
                     onMouseEnter={() => preloadGalleryImage(img)}
@@ -1452,6 +1645,39 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
                   </button>
                   );
                 })}
+                {videoSlides.map(slide => {
+                  const isCurrent = activeVideoSlide?.key === slide.key;
+                  return (
+                    <button
+                      key={slide.key}
+                      type="button"
+                      aria-label={`Play ${slide.label}`}
+                      aria-current={isCurrent ? 'true' : undefined}
+                      onClick={() => selectVideoSlide(slide)}
+                      className={`relative rounded-xl border-2 shrink-0 overflow-hidden w-20 h-20 bg-slate-900 transition-all cursor-pointer ${isCurrent ? 'border-[#f15a24]' : 'border-gray-100 hover:border-[#f15a24]/50'}`}
+                    >
+                      {slide.thumbUrl && (
+                        <img
+                          src={slide.thumbUrl}
+                          width="320"
+                          height="320"
+                          loading="lazy"
+                          decoding="async"
+                          className="w-full h-full object-cover opacity-80"
+                          alt=""
+                        />
+                      )}
+                      <span className="absolute inset-0 bg-black/35 flex flex-col items-center justify-center text-white gap-0.5 pointer-events-none">
+                        <span className={`inline-flex h-7 w-7 items-center justify-center rounded-full ${slide.kind === 'youtube' ? 'bg-red-600' : 'bg-black/70 border border-white/40'}`}>
+                          <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                            <path d="M8 5v14l11-7z" />
+                          </svg>
+                        </span>
+                        <span className="text-[9px] font-bold uppercase tracking-wide">{slide.badge}</span>
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             )}
 
@@ -1460,7 +1686,11 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
               priceData={priceData}
               mainImageUrl={mainImageUrl}
               zoomImageUrl={zoomImageUrl}
+              primaryImageThumbUrl={primaryImageThumbUrl}
               activeImageRecord={activeImageRecord}
+              activeVideoSlide={activeVideoSlide}
+              youtubeActivated={youtubeActivated}
+              onActivateYoutube={() => setYoutubeActivated(true)}
               imageError={imageError}
               imageLoaded={imageLoaded}
               mainImgRef={mainImgRef}

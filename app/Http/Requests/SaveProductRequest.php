@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Support\ProductVideo;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -44,6 +45,19 @@ class SaveProductRequest extends FormRequest
             'meta_title' => ['nullable', 'string', 'max:180'],
             'meta_description' => ['nullable', 'string', 'max:500'],
             'meta_keywords' => ['nullable', 'string', 'max:500'],
+            'youtube_video_url' => [
+                'nullable',
+                'string',
+                'max:255',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    $raw = trim((string) $value);
+                    if ($raw !== '' && ProductVideo::extractYoutubeId($raw) === null) {
+                        $fail('Enter a valid YouTube link (youtube.com/watch?v=..., youtu.be/..., youtube.com/shorts/..., or youtube.com/live/...).');
+                    }
+                },
+            ],
+            'video' => ['nullable', 'file', 'max:'.ProductVideo::maxVideoUploadKilobytes()],
+            'remove_video' => ['nullable', 'boolean'],
             'size_variants' => ['nullable', 'array'],
             'size_variants.*.id' => ['nullable', 'integer'],
             'size_variants.*.value' => ['nullable', 'string', 'max:60'],

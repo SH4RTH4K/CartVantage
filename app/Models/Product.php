@@ -90,6 +90,8 @@ class Product extends Model
         'rating',
         'reviews_count',
         'specifications',
+        'youtube_video_url',
+        'video_path',
         'meta_title',
         'meta_description',
         'meta_keywords',

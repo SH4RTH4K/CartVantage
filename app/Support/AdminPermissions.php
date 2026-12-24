@@ -61,6 +61,7 @@ class AdminPermissions
         'admins' => ['Users', ['view', 'add', 'edit', 'delete']],
         'roles' => ['Roles & Permissions (Super Admin only)', ['view', 'add', 'edit', 'delete']],
         'settings' => ['Store Settings / Payments / Shipping / SEO / Tracking', ['view', 'edit', 'execute']],
+        'error_redirects' => ['Error Pages & Smart Redirects', ['view', 'edit']],
         'seo_completion' => ['Product SEO Completion', ['view', 'execute']],
         'translation_settings' => ['Translation API Settings', ['view', 'edit', 'execute']],
     ];
@@ -178,6 +179,7 @@ class AdminPermissions
             'optimizeRepository' => 'git_repository.execute', 'pruneRecoveryBranches' => 'git_repository.execute',
         ],
         'SettingController' => ['edit' => 'settings.view', 'updateSection' => 'settings.edit', 'syncBrand' => 'settings.edit', 'testMail' => 'settings.execute'],
+        'ErrorRedirectController' => ['index' => 'error_redirects.view', 'update' => 'error_redirects.edit', 'reset' => 'error_redirects.edit'],
         'SeoCompletionController' => ['index' => 'seo_completion.view', 'redirectAlias' => 'seo_completion.view', 'translate' => 'seo_completion.execute', 'store' => 'seo_completion.execute'],
         'TranslationSettingsController' => ['index' => 'translation_settings.view', 'update' => 'translation_settings.edit', 'test' => 'translation_settings.execute'],
         'DropshippingController' => [
@@ -243,7 +245,7 @@ class AdminPermissions
             'dropshipping.manage' => ['dropshipping', 'supplier_connections', 'pricing_rules', 'category_mapping', 'supplier_products', 'imported_products', 'sync_runs', 'variation_mapping', 'media_cleanup', 'storage_usage', 'database_migration'],
             'media.manage' => ['media'], 'fraud_guard.manage' => ['fraud_guard', 'blocked_ips', 'blocked_devices', 'blocked_phones'],
             'admins.manage' => ['admins'],
-            'settings.manage' => ['settings', 'sku_configuration', 'product_cta', 'contact_fields', 'system_health', 'backups', 'optimized_images', 'recovery_trash', 'git_repository', 'seo_completion'],
+            'settings.manage' => ['settings', 'error_redirects', 'sku_configuration', 'product_cta', 'contact_fields', 'system_health', 'backups', 'optimized_images', 'recovery_trash', 'git_repository', 'seo_completion'],
         ];
         $expanded = $permissions;
         foreach ($permissions as $permission) {
@@ -277,9 +279,17 @@ class AdminPermissions
     public static function landingUrl(User $user): string
     {
         if ($user->isSuperAdmin() || $user->hasPermission('dashboard.view')) return route('admin.dashboard');
+        $navigableMethods = [
+            'index', 'edit', 'editPassword', 'ordering',
+            'apiSettings', 'pricingRules', 'categoryMapping', 'supplierProducts',
+            'importedProducts', 'syncRuns', 'variationMapping', 'mediaCleanup',
+            'storageUsage', 'databaseMigration', 'report', 'history', 'trash',
+        ];
         foreach (app('router')->getRoutes() as $route) {
             if (! in_array('admin', $route->gatherMiddleware(), true) || ! in_array('GET', $route->methods(), true)
                 || str_contains($route->uri(), '{')) continue;
+            $method = explode('@', $route->getActionName(), 2)[1] ?? '';
+            if (! in_array($method, $navigableMethods, true)) continue;
             $permissions = self::forRoute($route);
             if ($permissions && collect($permissions)->contains(fn ($permission) => str_ends_with($permission, '.view')
                 && ! str_starts_with($permission, 'roles.') && $user->hasPermission($permission))) {

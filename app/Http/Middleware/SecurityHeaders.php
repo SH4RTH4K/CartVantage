@@ -30,17 +30,17 @@ class SecurityHeaders
         return $nonce;
     }
 
-    /** Apply standard security headers, CSP, HSTS, and 404/private noindex directives to any response. */
+    /** Apply standard security headers, CSP, HSTS, and 4xx/5xx/private noindex directives to any response. */
     public static function applyHeaders(Request $request, Response $response): Response
     {
         $nonce = self::prepareNonce($request);
 
         try {
-            if ($response->getStatusCode() === 404 || app(\App\Services\StorefrontSeoService::class)->isPrivate($request)) {
+            if ($response->getStatusCode() >= 400 || app(\App\Services\StorefrontSeoService::class)->isPrivate($request)) {
                 $response->headers->set('X-Robots-Tag', 'noindex, nofollow');
             }
         } catch (\Throwable) {
-            if ($response->getStatusCode() === 404) {
+            if ($response->getStatusCode() >= 400) {
                 $response->headers->set('X-Robots-Tag', 'noindex, nofollow');
             }
         }

@@ -97,6 +97,7 @@ class SettingController extends Controller
             'canViewFlashSale' => (bool) $user?->hasPermission('flash_sale.view'),
             'canViewSeoCompletion' => (bool) $user?->hasPermission('seo_completion.view'),
             'canViewProductCta' => (bool) $user?->hasPermission('product_cta.view'),
+            'canViewErrorRedirects' => (bool) $user?->hasPermission('error_redirects.view'),
             'canConfigureVariants' => (bool) $user?->hasPermission('variant_configuration.view'),
         ]);
     }
@@ -614,6 +615,10 @@ class SettingController extends Controller
             if (! isset($batch['not_found_redirect_seconds']) || $batch['not_found_redirect_seconds'] === '') {
                 $batch['not_found_redirect_seconds'] = '6';
             }
+            $errorConfig = app(\App\Services\ErrorRedirectConfigService::class)->getConfig();
+            $errorConfig['rules']['404']['enabled'] = $batch['not_found_auto_redirect_enabled'] === '1';
+            $errorConfig['rules']['404']['delay_seconds'] = max(0, min(30, (int) $batch['not_found_redirect_seconds']));
+            $batch[\App\Services\ErrorRedirectConfigService::SETTING_KEY] = json_encode($errorConfig, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
             $batch['product_page_hover_zoom_enabled'] = $request->boolean('product_page_hover_zoom_enabled', true) ? '1' : '0';
             $batch['product_page_lightbox_enabled'] = $request->boolean('product_page_lightbox_enabled', true) ? '1' : '0';
             if (! isset($batch['product_page_zoom_scale']) || $batch['product_page_zoom_scale'] === '') {

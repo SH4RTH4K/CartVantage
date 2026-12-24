@@ -217,6 +217,11 @@ const navGroups = [
         perm: 'settings.view',
       },
       {
+        key: 'error-redirects', label: 'Error Pages & Redirects', href: '/admin/settings/error-redirects', pattern: /^\/admin\/settings\/error-redirects(?:\/|$)/, keywords: '404 401 403 405 419 429 500 503 maintenance error redirect',
+        icon: 'M12 9v2m0 4h.01M10.29 3.86l-7.5 13A1 1 0 003.65 18.5h16.7a1 1 0 00.86-1.5l-7.5-13a1 1 0 00-1.72 0z',
+        perm: 'error_redirects.view',
+      },
+      {
         key: 'admins-password', label: 'Change Password', href: '/admin/admins/password', pattern: /^\/admin\/admins\/password(?:\/|$)/, keywords: 'profile password security',
         icon: 'M12 11c1.657 0 3 1.343 3 3v3H9v-3c0-1.657 1.343-3 3-3zm0 0V7a4 4 0 00-8 0v4h12z',
         perm: null,

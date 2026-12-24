@@ -762,6 +762,7 @@ export default function Settings({
   canViewFlashSale = false,
   canViewSeoCompletion = false,
   canViewProductCta = false,
+  canViewErrorRedirects = false,
   canConfigureVariants = false,
 }) {
   const resolvedTypographyDefaults = propTypographyDefaults || typographyDefaults;
@@ -2027,9 +2028,16 @@ export default function Settings({
                         </div>
 
                         <div className="pt-4 border-t border-gray-100 space-y-3">
-                          <div>
-                            <h5 className="text-xs font-bold uppercase tracking-wider text-gray-700">Broken Link (404) &amp; Smart Home Redirect</h5>
-                            <p className="text-xs text-gray-500 mt-0.5">Show a helpful recovery page with similar products and automatically redirect visitors back to Home on missing product or category URLs.</p>
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div>
+                              <h5 className="text-xs font-bold uppercase tracking-wider text-gray-700">Broken Link (404) &amp; Smart Home Redirect</h5>
+                              <p className="text-xs text-gray-500 mt-0.5">Show a helpful recovery page with similar products and automatically redirect visitors back to Home on missing product or category URLs.</p>
+                            </div>
+                            {canViewErrorRedirects && (
+                              <a href="/admin/settings/error-redirects" className="text-xs font-semibold text-orange-600 hover:underline shrink-0">
+                                Manage All Error Pages &amp; Redirects ↗
+                              </a>
+                            )}
                           </div>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
                             <label className="flex items-start gap-3 cursor-pointer min-w-0 sm:pt-5">

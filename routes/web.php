@@ -20,6 +20,7 @@ use App\Http\Controllers\Admin\CourierController;
 use App\Http\Controllers\Admin\CustomerController as AdminCustomerController;
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\DropshippingController;
+use App\Http\Controllers\Admin\ErrorRedirectController;
 use App\Http\Controllers\Admin\FakeOrderGuardController;
 use App\Http\Controllers\Admin\FeatureController as AdminFeatureController;
 use App\Http\Controllers\Admin\FlashSaleController as AdminFlashSaleController;
@@ -503,6 +504,9 @@ Route::prefix('admin')->name('admin.')->group(function () {
             Route::post('settings/seo-completion', [SeoCompletionController::class, 'store'])->name('seo-completion.store');
         });
         Route::get('settings', [SettingController::class, 'edit'])->name('settings.edit');
+        Route::get('settings/error-redirects', [ErrorRedirectController::class, 'index'])->name('error-redirects.index');
+        Route::put('settings/error-redirects', [ErrorRedirectController::class, 'update'])->name('error-redirects.update');
+        Route::post('settings/error-redirects/reset', [ErrorRedirectController::class, 'reset'])->name('error-redirects.reset');
         Route::post('settings/brand/sync', [SettingController::class, 'syncBrand'])->name('settings.brand.sync');
         Route::get('settings/translation', [TranslationSettingsController::class, 'index'])->name('translation-settings.index');
         Route::put('settings/translation', [TranslationSettingsController::class, 'update'])->name('translation-settings.update');

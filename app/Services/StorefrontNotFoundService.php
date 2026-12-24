@@ -139,11 +139,29 @@ class StorefrontNotFoundService
     {
         SecurityHeaders::prepareNonce($request);
 
-        $context = $this->extractRecoveryContext($request);
-        $autoRedirectEnabled = setting('not_found_auto_redirect_enabled', '1') !== '0';
-        $redirectSeconds = max(0, min(30, (int) setting('not_found_redirect_seconds', '6')));
+        $configService = app(ErrorRedirectConfigService::class);
+        $config = $configService->getConfig();
+        $rule404 = $config['rules']['404'];
+        $default404Rule = ErrorRedirectConfigService::defaults()['rules']['404'];
 
-        [$suggestedProducts, $suggestedCategories] = $this->resolveSuggestions($context['tokens']);
+        $context = $this->extractRecoveryContext($request);
+        $autoRedirectEnabled = (bool) ($rule404['enabled'] ?? true);
+        $redirectSeconds = max(0, min(30, (int) ($rule404['delay_seconds'] ?? 6)));
+
+        $targetMode = (string) ($rule404['target_mode'] ?? 'home');
+        $redirectUrl = match ($targetMode) {
+            'shop' => '/shop',
+            'login' => '/login',
+            'custom' => ErrorRedirectConfigService::sanitizeInternalPath($rule404['custom_url'] ?? '') ?: '/',
+            'previous' => $this->resolveSafePrevious($request),
+            default => '/',
+        };
+
+        $showSuggestions = (bool) ($config['global']['show_suggestions_on_404'] ?? true);
+        $showSearch = (bool) ($config['global']['show_search_on_errors'] ?? true);
+        [$suggestedProducts, $suggestedCategories] = $showSuggestions
+            ? $this->resolveSuggestions($context['tokens'])
+            : [[], []];
 
         $siteName = 'CartVantage';
         try {
@@ -153,22 +171,34 @@ class StorefrontNotFoundService
         }
 
         $copy = $this->copyForContext($context['contextType']);
+        $headline = trim((string) ($rule404['title'] ?? '')) !== '' && trim((string) $rule404['title']) !== $default404Rule['title']
+            ? (string) $rule404['title']
+            : $copy['headline'];
+        $message = trim((string) ($rule404['message'] ?? '')) !== '' && trim((string) $rule404['message']) !== $default404Rule['message']
+            ? (string) $rule404['message']
+            : $copy['message'];
+        $ctaLabel = trim((string) ($rule404['cta_label'] ?? '')) ?: 'Go to Home Now';
 
         $payload = [
             'contextType' => $context['contextType'],
             'requestedPath' => $context['requestedPath'],
             'suggestedQuery' => $context['suggestedQuery'],
-            'headline' => $copy['headline'],
-            'message' => $copy['message'],
+            'headline' => $headline,
+            'message' => $message,
             'suggestedProducts' => $suggestedProducts,
             'suggestedCategories' => $suggestedCategories,
             'autoRedirectEnabled' => $autoRedirectEnabled && $redirectSeconds > 0,
             'redirectSeconds' => $redirectSeconds,
+            'redirectUrl' => $redirectUrl,
+            'redirectMode' => $targetMode,
+            'ctaLabel' => $ctaLabel,
+            'showSearch' => $showSearch,
+            'showSupportCta' => (bool) ($config['global']['show_support_cta'] ?? true),
             'homeUrl' => '/',
             'shopUrl' => '/shop',
             'seo' => [
                 'title' => $copy['seoTitle'].' | '.$siteName,
-                'description' => $copy['message'],
+                'description' => $message,
                 'robots' => 'noindex, nofollow',
             ],
         ];
@@ -204,6 +234,23 @@ class StorefrontNotFoundService
         $middleware = app(HandleInertiaRequests::class);
         Inertia::version(fn () => $middleware->version($request));
         Inertia::share($middleware->share($request));
+    }
+
+    private function resolveSafePrevious(Request $request): string
+    {
+        $referer = trim((string) $request->headers->get('referer', ''));
+        if ($referer === '') {
+            return '/';
+        }
+        $refererHost = strtolower((string) parse_url($referer, PHP_URL_HOST));
+        if ($refererHost !== '' && $refererHost !== strtolower($request->getHost())) {
+            return '/';
+        }
+        $path = (string) parse_url($referer, PHP_URL_PATH);
+        $query = parse_url($referer, PHP_URL_QUERY);
+        $candidate = ErrorRedirectConfigService::sanitizeInternalPath($path.($query ? '?'.$query : ''));
+
+        return $candidate !== '' && $candidate !== '/'.ltrim($request->path(), '/') ? $candidate : '/';
     }
 
     /**

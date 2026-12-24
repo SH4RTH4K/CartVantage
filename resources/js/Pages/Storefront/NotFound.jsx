@@ -20,6 +20,11 @@ export default function NotFound({
   suggestedCategories = [],
   autoRedirectEnabled = true,
   redirectSeconds = 6,
+  redirectUrl = '',
+  redirectMode = 'home',
+  ctaLabel = 'Go to Home Now',
+  showSearch = true,
+  showSupportCta = false,
   homeUrl = '/',
   shopUrl = '/shop',
   seo = null,
@@ -28,6 +33,7 @@ export default function NotFound({
   const isTemplateOne = app?.settings?.storefront_template === 'template-1';
   const configuredEnabled = app?.settings?.not_found_auto_redirect_enabled;
   const configuredSeconds = app?.settings?.not_found_redirect_seconds;
+  const targetDestination = redirectUrl || homeUrl || '/';
 
   const effectiveSeconds = Math.max(
     0,
@@ -59,7 +65,7 @@ export default function NotFound({
 
     if (secondsLeft <= 0) {
       setRedirecting(true);
-      router.visit(homeUrl || '/');
+      router.visit(targetDestination);
       return undefined;
     }
 
@@ -68,7 +74,7 @@ export default function NotFound({
     }, 1000);
 
     return () => window.clearTimeout(timer);
-  }, [canAutoRedirect, isPaused, redirecting, secondsLeft, homeUrl]);
+  }, [canAutoRedirect, isPaused, redirecting, secondsLeft, targetDestination]);
 
   const pauseCountdown = () => {
     if (canAutoRedirect && !isPaused) {
@@ -149,7 +155,7 @@ export default function NotFound({
                     <button
                       type="button"
                       onClick={togglePause}
-                      className="px-3 py-1.5 rounded-lg text-xs font-bold border border-gray-300 bg-white text-gray-700 hover:bg-gray-100 transition-colors shrink-0"
+                      className="px-3.5 py-2 min-h-[44px] rounded-lg text-xs font-bold border border-gray-300 bg-white text-gray-700 hover:bg-gray-100 transition-colors shrink-0"
                     >
                       {isPaused ? 'Resume Redirect' : 'Pause Redirect'}
                     </button>
@@ -164,47 +170,58 @@ export default function NotFound({
               </div>
             )}
 
-            <form onSubmit={handleSearchSubmit} className="pt-1 flex flex-col sm:flex-row gap-2.5">
-              <label htmlFor="not-found-search" className="sr-only">Search available products</label>
-              <input
-                id="not-found-search"
-                type="search"
-                value={searchQuery}
-                onFocus={pauseCountdown}
-                onChange={(e) => {
-                  pauseCountdown();
-                  setSearchQuery(e.target.value);
-                }}
-                placeholder="Search products, brands, or categories..."
-                className="w-full flex-1 rounded-xl border border-gray-300 bg-white px-4 py-3 text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-gray-900/15 focus:border-gray-500"
-              />
-              <button
-                type="submit"
-                className="px-5 py-3 rounded-xl text-sm font-bold bg-gray-900 hover:bg-gray-800 text-white transition-colors shrink-0"
-              >
-                Search Products
-              </button>
-            </form>
+            {showSearch && (
+              <form onSubmit={handleSearchSubmit} className="pt-1 flex flex-col sm:flex-row gap-2.5">
+                <label htmlFor="not-found-search" className="sr-only">Search available products</label>
+                <input
+                  id="not-found-search"
+                  type="search"
+                  value={searchQuery}
+                  onFocus={pauseCountdown}
+                  onChange={(e) => {
+                    pauseCountdown();
+                    setSearchQuery(e.target.value);
+                  }}
+                  placeholder="Search products, brands, or categories..."
+                  className="w-full flex-1 rounded-xl border border-gray-300 bg-white px-4 py-3 text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-gray-900/15 focus:border-gray-500"
+                />
+                <button
+                  type="submit"
+                  className="px-5 py-3 rounded-xl text-sm font-bold bg-gray-900 hover:bg-gray-800 text-white transition-colors shrink-0"
+                >
+                  Search Products
+                </button>
+              </form>
+            )}
 
             <div className="pt-1 flex flex-wrap items-center gap-2.5 sm:gap-3">
               <Link
-                href={homeUrl || '/'}
-                className={`inline-flex items-center justify-center px-5 py-2.5 rounded-xl text-sm font-bold shadow-sm transition-colors ${primaryAccentClass}`}
+                href={targetDestination}
+                className={`inline-flex items-center justify-center px-5 py-2.5 min-h-[44px] rounded-xl text-sm font-bold shadow-sm transition-colors ${primaryAccentClass}`}
               >
-                Go to Home Now
+                {ctaLabel || 'Go to Home Now'}
               </Link>
               <Link
                 href={shopUrl || '/shop'}
                 onClick={pauseCountdown}
-                className="inline-flex items-center justify-center px-5 py-2.5 rounded-xl text-sm font-bold border border-gray-300 bg-white text-gray-800 hover:bg-gray-50 transition-colors"
+                className="inline-flex items-center justify-center px-5 py-2.5 min-h-[44px] rounded-xl text-sm font-bold border border-gray-300 bg-white text-gray-800 hover:bg-gray-50 transition-colors"
               >
                 Browse Shop
               </Link>
+              {showSupportCta && (
+                <Link
+                  href="/contact"
+                  onClick={pauseCountdown}
+                  className="inline-flex items-center justify-center px-4 py-2.5 min-h-[44px] rounded-xl text-xs sm:text-sm font-semibold border border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-100 transition-colors"
+                >
+                  Contact Support
+                </Link>
+              )}
               {suggestedQuery && (
                 <Link
                   href={`${shopUrl || '/shop'}?q=${encodeURIComponent(suggestedQuery)}`}
                   onClick={pauseCountdown}
-                  className="inline-flex items-center justify-center px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-gray-100 text-gray-700 hover:bg-gray-200 transition-colors"
+                  className="inline-flex items-center justify-center px-4 py-2.5 min-h-[44px] rounded-xl text-xs sm:text-sm font-semibold bg-gray-100 text-gray-700 hover:bg-gray-200 transition-colors"
                 >
                   Search &ldquo;{suggestedQuery}&rdquo;
                 </Link>

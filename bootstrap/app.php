@@ -82,15 +82,9 @@ return Application::configure(basePath: dirname(__DIR__))
             ),
         );
 
-        // Render branded Storefront 404 recovery page (preserving HTTP 404 + X-Robots-Tag + CSP)
-        // for broken storefront links, deleted products/categories, and Inertia SPA visits.
-        $exceptions->render(function (\Symfony\Component\HttpKernel\Exception\NotFoundHttpException $e, Request $request) {
-            $service = app(\App\Services\StorefrontNotFoundService::class);
-
-            if (! $service->shouldRenderStorefrontNotFound($request)) {
-                return null;
-            }
-
-            return $service->render($request);
+        // Render branded recovery pages across Storefront & Admin for HTTP errors (401..503)
+        // while preserving exact HTTP status codes, SecurityHeaders, CSP nonces, X-Robots-Tag, and X-Inertia.
+        $exceptions->respond(function (\Symfony\Component\HttpFoundation\Response $response, \Throwable $e, Request $request) {
+            return app(\App\Services\HttpErrorRecoveryService::class)->handleExceptionResponse($response, $e, $request);
         });
     })->create();

@@ -696,7 +696,7 @@ export default function ProductForm({
   const attachedVideoLabels = [
     parsedYoutubeId ? 'YouTube' : null,
     parsedFacebookVideo ? (parsedFacebookVideo.isReel ? 'FB Reel' : 'Facebook') : null,
-    currentVideoUrl ? 'Video' : queuedVideoFile ? 'Video queued' : null,
+    queuedVideoFile ? 'Video queued' : (currentVideoUrl && !removeExistingVideo ? 'Video' : null),
   ].filter(Boolean);
   const safeMaxVideoMb = Math.max(1, Number(maxVideoUploadMb) || 20);
 
@@ -992,11 +992,15 @@ export default function ProductForm({
 
   const errorEntries = Object.entries(errors || {});
   const totalImagesCount = galleryImages.length + queuedImages.length;
+  const hasAnyVideo = Boolean(
+    parsedYoutubeId || parsedFacebookVideo || queuedVideoFile || (currentVideoUrl && !removeExistingVideo),
+  );
   const readiness = [
     ['Product name', Boolean(String(data.name || '').trim())],
     ['Category', Boolean(data.category_id)],
     ['Valid pricing', !pricingInvalid],
     ['Images', totalImagesCount > 0],
+    ['Video', hasAnyVideo, 'Uploaded MP4/WebM video, YouTube link, or Facebook Video/Reel URL'],
     ['SEO tags', Boolean(String(data.meta_title || '').trim() && String(data.meta_description || '').trim())],
   ];
 
@@ -2251,9 +2255,10 @@ export default function ProductForm({
               <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 space-y-2">
                 <p className="text-xs font-semibold text-gray-700">Catalog readiness</p>
                 <div className="flex flex-wrap gap-1.5">
-                  {readiness.map(([label, ok]) => (
+                  {readiness.map(([label, ok, title]) => (
                     <span
                       key={label}
+                      title={title || undefined}
                       className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${
                         ok ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-500'
                       }`}

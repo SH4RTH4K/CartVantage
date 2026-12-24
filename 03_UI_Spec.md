@@ -61,6 +61,7 @@ Controlled via `app.settings.storefront_template` (`template-1` | `template-2`, 
 | **Confirmation & Track** | `OrderConfirmation.jsx`, `Track.jsx` | Order number, status timeline, payment/delivery breakdown, printable invoice link (`/order/{order}/invoice?token=...`), confetti celebration; `/track` search form by order number + phone. |
 | **Customer Account & Auth** | `Account/Index.jsx`, `Account/Show.jsx`, `Auth/*.jsx` | Order list, single order detail, profile/password forms; Login, Register, OTP Verify, Forgot/Reset Password. |
 | **Landing Pages (Blade)** | `resources/views/landing/{chilora,nuraya,campaign,product}.blade.php` | Standalone high-conversion campaign pages (`resources/css/landing.css`) with embedded package selector, `partials/sourcing-notice`, and `partials/buy-now` COD order form. |
+| **Broken Link / 404 Recovery** | `NotFound.jsx` + `errors/404.blade.php` | Context badge (`Product Unavailable` / `Category Not Found` / `Article Not Found` / `Link Not Found`), requested path chip (`break-all`), live WCAG-pausable Home (`/`) countdown bar (`Pause Redirect` / `Resume Redirect`, auto-pausing on search focus/typing or browsing), prefilled inline `/shop?q=...` search bar, `Go to Home Now` / `Browse Shop` CTAs, active category pills, and responsive `grid-cols-2 lg:grid-cols-4` `<ProductCard />` alternatives across Templates 1 & 2. |
 
 ---
 

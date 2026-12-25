@@ -23,7 +23,7 @@ test('storefront-typography.css scopes color/transform button rules to CTA class
   assert.match(css, /clamp\(17px,\s*2\.2vw,\s*var\(--theme-section-size,\s*28px\)\)/);
 });
 
-test('ProductCard honors product_cta_action (cart vs checkout) and routes variant cards cleanly even when alreadyOrdered', async () => {
+test('ProductCard renders Add to Cart, Order Now, Details and opens variant picker for variable products', async () => {
   const filename = new URL('../../resources/js/Components/Storefront/ProductCard.jsx', import.meta.url);
   const raw = await readFile(filename, 'utf8');
   const codeSource = raw
@@ -33,6 +33,7 @@ test('ProductCard honors product_cta_action (cart vs checkout) and routes varian
 
   const posts = [];
   const visits = [];
+  const variantModals = [];
   const context = vm.createContext({
     React,
     useEffect,
@@ -41,6 +42,7 @@ test('ProductCard honors product_cta_action (cart vs checkout) and routes varian
       addEventListener() {},
       removeEventListener() {},
       dispatchEvent() {},
+      setTimeout: () => 0,
     },
     fetch: async () => ({ ok: true, json: async () => ({}) }),
     document: { querySelector: () => ({ getAttribute: () => 'csrf-123' }) },
@@ -56,7 +58,15 @@ test('ProductCard honors product_cta_action (cart vs checkout) and routes varian
     usePage: () => ({
       props: {
         cartItems: [{ product_id: 2 }],
-        app: { settings: { product_cta_action: 'cart', product_card_options_text: 'Choose Options', product_card_buy_text: 'Add Item' } },
+        app: {
+          settings: {
+            product_cta_action: 'checkout',
+            product_card_order_now_mode: 'checkout',
+            product_card_buy_text: 'Order Now',
+            product_card_add_cart_text: 'Add to Cart',
+            product_card_details_text: 'Details',
+          },
+        },
       },
     }),
     money: (val) => `৳${val}`,
@@ -67,6 +77,10 @@ test('ProductCard honors product_cta_action (cart vs checkout) and routes varian
     ProductAvailability: () => null,
     trackAddToCart: () => {},
     productAvailability: (p) => ({ canOrder: true, isOutOfStock: false, label: p?.name || '' }),
+    QuickVariantModal: (props) => {
+      variantModals.push(props);
+      return React.createElement('div', { 'data-variant-modal': props.actionMode });
+    },
   });
 
   vm.runInContext(`${code}\nglobalThis.Component = ProductCard;`, context);
@@ -83,18 +97,26 @@ test('ProductCard honors product_cta_action (cart vs checkout) and routes varian
     ));
   });
 
-  const simpleBtn = renderer.root.findAllByType('button').find(b => collectText(b).includes('Add Item'));
-  assert.ok(simpleBtn);
+  const simpleAddBtn = renderer.root.findAllByType('button').find(b => collectText(b).includes('Add to Cart'));
+  assert.ok(simpleAddBtn);
   await act(async () => {
-    simpleBtn.props.onClick({ preventDefault() {}, stopPropagation() {} });
+    simpleAddBtn.props.onClick({ preventDefault() {}, stopPropagation() {} });
   });
   assert.equal(posts.length, 1);
   assert.equal(posts[0].url, '/cart/add');
   assert.equal(visits.length, 0);
 
-  const variantLinks = renderer.root.findAllByType('a').filter(a => a.props.href === '/product/variant-widget-2');
-  assert.ok(variantLinks.some(a => collectText(a).includes('Choose Options')));
-  assert.equal(collectText(renderer.toJSON()).includes('Already Ordered'), false);
+  const variantButtons = renderer.root.findAllByType('button').filter(b => b.props['aria-label']?.includes('Variant Widget'));
+  assert.equal(variantButtons.length, 2);
+  await act(async () => {
+    variantButtons[0].props.onClick({ preventDefault() {}, stopPropagation() {} });
+  });
+  assert.equal(variantModals.at(-1).open, true);
+  assert.equal(variantModals.at(-1).actionMode, 'cart');
+
+  const detailsLinks = renderer.root.findAllByType('a').filter(a => a.props.href === '/product/variant-widget-2');
+  assert.ok(detailsLinks.some(a => collectText(a).includes('Details')));
+  assert.equal(collectText(renderer.toJSON()).includes('Already Ordered'), true);
 
   await act(async () => renderer.unmount());
 });

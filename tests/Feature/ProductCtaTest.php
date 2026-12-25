@@ -80,6 +80,44 @@ class ProductCtaTest extends TestCase
     }
 
     #[Test]
+    public function admin_updates_three_button_card_controls_and_rejects_invalid_values(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+
+        $this->actingAs($admin)->put('/admin/product-button', $this->validPayload([
+            'product_card_order_now_mode' => 'invalid_mode',
+        ]))->assertSessionHasErrors('product_card_order_now_mode');
+
+        $this->actingAs($admin)->put('/admin/product-button', $this->validPayload([
+            'product_card_add_cart_behavior' => 'invalid_behavior',
+        ]))->assertSessionHasErrors('product_card_add_cart_behavior');
+
+        $this->actingAs($admin)->put('/admin/product-button', $this->validPayload([
+            'product_card_show_add_to_cart' => true,
+            'product_card_add_cart_text' => 'Bag It',
+            'product_card_add_cart_bg_color' => '#111827',
+            'product_card_add_cart_text_color' => '#ffffff',
+            'product_card_add_cart_behavior' => 'open_drawer',
+            'product_card_show_order_now' => true,
+            'product_card_order_now_mode' => 'checkout',
+            'product_card_show_details' => false,
+            'product_card_details_text' => 'View Specs',
+            'product_card_details_bg_color' => '#f1f5f9',
+            'product_card_details_text_color' => '#0f172a',
+        ]))->assertSessionHasNoErrors();
+
+        auth()->logout();
+        $this->get('/')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('app.settings.product_card_add_cart_text', 'Bag It')
+                ->where('app.settings.product_card_add_cart_behavior', 'open_drawer')
+                ->where('app.settings.product_card_order_now_mode', 'checkout')
+                ->where('app.settings.product_card_show_details', false)
+                ->where('app.settings.product_card_details_text', 'View Specs'));
+    }
+
+    #[Test]
     public function storefront_shared_settings_prioritize_dedicated_whatsapp_number_over_global(): void
     {
         $admin = User::factory()->create(['role' => 'admin']);

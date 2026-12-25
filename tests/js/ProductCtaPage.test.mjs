@@ -129,6 +129,23 @@ test('product cta renders validation errors, filters sections, resets defaults, 
     assert.equal(calls[0].url, '/admin/product-button');
     assert.equal(calls[0].data.product_card_buy_text, 'Order Now');
     assert.equal(calls[0].data.product_card_options_text, 'Order Now');
+    assert.equal(calls[0].data.product_card_add_cart_text, 'Add to Cart');
+    assert.equal(calls[0].data.product_card_add_cart_behavior, 'toast_badge');
+    assert.equal(calls[0].data.product_card_details_text, 'Details');
+    assert.equal(calls[0].data.product_card_order_now_mode, 'quick_cod');
+
+    // Card section displays all 3 button configuration controls and live preview
+    const cardTab = renderer.root.findAllByType('button').find(b => collectText(b).trim() === 'Product Card');
+    assert.ok(cardTab);
+    await act(async () => {
+      cardTab.props.onClick();
+    });
+    const cardText = collectText(renderer.root);
+    assert.match(cardText, /Show Add to Cart Button/);
+    assert.match(cardText, /Add to Cart Feedback \(No Reload\)/);
+    assert.match(cardText, /Show Order Now Button/);
+    assert.match(cardText, /Show Details Button/);
+    assert.match(cardText, /Order Now Behavior/);
   } finally {
     if (renderer) await act(async () => renderer.unmount());
   }

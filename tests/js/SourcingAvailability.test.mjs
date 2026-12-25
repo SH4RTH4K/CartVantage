@@ -67,12 +67,15 @@ test('zero-stock sourcing card can add to cart and disabled sourcing restores th
   let renderer;
   try {
     await act(async () => { renderer = create(React.createElement(ctx.Component, { product })); });
-    assert.equal(renderer.root.findByType('button').props.disabled, false);
-    await act(async () => renderer.root.findByType('button').props.onClick({ preventDefault() {} }));
+    const buttons = renderer.root.findAllByType('button');
+    assert.equal(buttons.length, 2);
+    assert.equal(buttons.every(btn => btn.props.disabled === false), true);
+    await act(async () => buttons[0].props.onClick({ preventDefault() {}, stopPropagation() {} }));
     assert.equal(calls[0].url, '/cart/add');
     assert.deepEqual(JSON.parse(JSON.stringify(calls[0].data)), { product_id: 9, qty: 1 });
     await act(async () => renderer.update(React.createElement(ctx.Component, { product: { ...product, allow_backorder: false } })));
-    assert.equal(renderer.root.findByType('button').props.disabled, true);
+    const disabledButtons = renderer.root.findAllByType('button');
+    assert.equal(disabledButtons.every(btn => btn.props.disabled === true), true);
   } finally { if (renderer) await act(async () => renderer.unmount()); router.post = originalPost; }
 });
 

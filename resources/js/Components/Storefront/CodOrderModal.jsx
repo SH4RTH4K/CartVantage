@@ -1,9 +1,17 @@
 import { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { usePage, router } from '@inertiajs/react';
 import { trackInitiateCheckout } from '@/lib/tracking';
 import { useModalAccessibility } from '@/lib/useModalAccessibility';
 import ProductAvailability from './ProductAvailability';
 import { orderQuantityLimit, productAvailability } from '@/lib/productAvailability';
+
+const renderCodPortal = (node) => {
+  if (typeof createPortal === 'function' && typeof document !== 'undefined' && document?.body) {
+    return createPortal(node, document.body);
+  }
+  return node;
+};
 
 function getCsrf() {
   return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? '';
@@ -152,19 +160,28 @@ export default function CodOrderModal({ open, onClose, product, qty = 1, variant
 
   // Lock body & html scroll when modal is open
   useEffect(() => {
+    if (typeof document === 'undefined') return undefined;
+    const bodyStyle = document.body?.style;
+    const docStyle = document.documentElement?.style;
     if (open) {
-      document.body.style.overflow = 'hidden';
-      document.documentElement.style.overflow = 'hidden';
-      document.body.style.touchAction = 'none';
+      if (bodyStyle) {
+        bodyStyle.overflow = 'hidden';
+        bodyStyle.touchAction = 'none';
+      }
+      if (docStyle) docStyle.overflow = 'hidden';
     } else {
-      document.body.style.overflow = '';
-      document.documentElement.style.overflow = '';
-      document.body.style.touchAction = '';
+      if (bodyStyle) {
+        bodyStyle.overflow = '';
+        bodyStyle.touchAction = '';
+      }
+      if (docStyle) docStyle.overflow = '';
     }
     return () => {
-      document.body.style.overflow = '';
-      document.documentElement.style.overflow = '';
-      document.body.style.touchAction = '';
+      if (bodyStyle) {
+        bodyStyle.overflow = '';
+        bodyStyle.touchAction = '';
+      }
+      if (docStyle) docStyle.overflow = '';
     };
   }, [open]);
 
@@ -269,11 +286,11 @@ export default function CodOrderModal({ open, onClose, product, qty = 1, variant
 
   if (!open && !success) return null;
 
-  return (
+  return renderCodPortal(
     <>
       {/* Backdrop */}
       <div
-        className={cls('fixed inset-0 z-[100] bg-black/60 backdrop-blur-sm transition-opacity duration-300', open ? 'opacity-100' : 'opacity-0 pointer-events-none')}
+        className={cls('fixed inset-0 z-[1060] bg-black/60 backdrop-blur-sm transition-opacity duration-300', open ? 'opacity-100' : 'opacity-0 pointer-events-none')}
         onClick={handleClose}
       />
 
@@ -285,7 +302,7 @@ export default function CodOrderModal({ open, onClose, product, qty = 1, variant
         aria-modal="true"
         aria-label="Quick COD Order"
         className={cls(
-          'fixed z-[101] bg-white shadow-2xl transition-all duration-300 ease-out flex flex-col overscroll-contain touch-pan-y',
+          'fixed z-[1061] bg-white shadow-2xl transition-all duration-300 ease-out flex flex-col overscroll-contain touch-pan-y',
           // Mobile: bottom sheet with safe-area support
           'bottom-0 left-0 right-0 rounded-t-3xl max-h-[92vh] max-h-[92dvh] pb-[env(safe-area-inset-bottom,0px)]',
           // Desktop: centered modal
@@ -350,7 +367,14 @@ export default function CodOrderModal({ open, onClose, product, qty = 1, variant
                         Save {money(productDiscountAmount, sym)} ({productDiscountPercent}%)
                       </span>
                     )}
-                    {variant && <span className="text-[11px] text-gray-500 bg-gray-200/70 px-1.5 py-0.5 rounded-md truncate max-w-[120px]">{variant}</span>}
+                    {variant && (
+                      <span
+                        title={variant}
+                        className="text-[11px] font-medium text-gray-700 bg-gray-200/80 px-2 py-0.5 rounded-md break-words"
+                      >
+                        {variant}
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>

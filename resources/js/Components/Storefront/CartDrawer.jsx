@@ -1,25 +1,58 @@
 import SourcingNotice from '@/Components/Storefront/SourcingNotice';
 import { requiresSourcing } from '@/lib/productAvailability';
 import { useModalAccessibility } from '@/lib/useModalAccessibility';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, router, usePage } from '@inertiajs/react';
 import { money, imageUrl } from '@/lib/utils';
 import { trackAddToCart } from '@/lib/tracking';
+import { subscribeCart, updateCartItem, removeCartItem } from '@/lib/cartStore';
 
 export default function CartDrawer({ isOpen, onClose }) {
   const { props } = usePage();
-  const { cartItems = [], cartSubtotal = 0 } = props;
+  const { cartItems: propCartItems = [], cartSubtotal: propCartSubtotal = 0 } = props;
+  const [storeCart, setStoreCart] = useState(null);
   const [processingKey, setProcessingKey] = useState(null);
   const drawerRef = useRef(null);
 
+  useEffect(() => {
+    if (typeof subscribeCart !== 'function') return undefined;
+    return subscribeCart((state) => {
+      if (Array.isArray(state?.items)) {
+        setStoreCart({
+          items: state.items,
+          subtotal: Number(state.subtotal) || 0,
+        });
+      }
+    });
+  }, []);
+
+  const cartItems = storeCart ? storeCart.items : propCartItems;
+  const cartSubtotal = storeCart ? storeCart.subtotal : propCartSubtotal;
+
   useModalAccessibility({ open: isOpen, containerRef: drawerRef, onClose });
 
-  const updateQuantity = (item, qty) => {
+  const updateQuantity = async (item, qty) => {
     if (qty < 1) {
       removeItem(item.key);
       return;
     }
     setProcessingKey(item.key);
+    if (typeof updateCartItem === 'function') {
+      try {
+        await updateCartItem(item.key, qty);
+        if (qty > item.qty) {
+          trackAddToCart({ id: item.product_id, name: item.name, price: item.unit_price }, qty - item.qty, item.variant || null);
+        }
+      } catch (err) {
+        if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && err?.message) {
+          const EventCtor = typeof window.CustomEvent === 'function' ? window.CustomEvent : null;
+          if (EventCtor) window.dispatchEvent(new EventCtor('cart:error', { detail: { message: err.message } }));
+        }
+      } finally {
+        setProcessingKey(null);
+      }
+      return;
+    }
     router.post('/cart/update', { key: item.key, qty }, {
       preserveScroll: true,
       onSuccess: () => {
@@ -29,8 +62,16 @@ export default function CartDrawer({ isOpen, onClose }) {
     });
   };
 
-  const removeItem = (key) => {
+  const removeItem = async (key) => {
     setProcessingKey(key);
+    if (typeof removeCartItem === 'function') {
+      try {
+        await removeCartItem(key);
+      } finally {
+        setProcessingKey(null);
+      }
+      return;
+    }
     router.post('/cart/remove', { key }, {
       preserveScroll: true,
       onFinish: () => setProcessingKey(null)

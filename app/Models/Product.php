@@ -366,6 +366,93 @@ class Product extends Model
         return $quantity <= $this->availableStockForVariant($variantLabel);
     }
 
+    /**
+     * Validate and normalize a requested variant label against this product's configured groups.
+     *
+     * @throws \InvalidArgumentException When required variant groups are missing or an invalid option is passed.
+     */
+    public function validateRequestedVariant(?string $variantLabel = null): ?string
+    {
+        $variants = $this->relationLoaded('variants')
+            ? $this->variants
+            : $this->variants()->orderBy('position')->orderBy('id')->get();
+
+        $trimmed = $variantLabel !== null ? trim($variantLabel) : '';
+        if ($variants->isEmpty()) {
+            if ($trimmed !== '') {
+                throw new \InvalidArgumentException("Selected variant option is not available for \"{$this->name}\".");
+            }
+
+            return null;
+        }
+
+        $groups = $variants->groupBy(fn (ProductVariant $v) => trim((string) $v->type) ?: 'Option');
+        $pairs = self::parseVariantSelection($trimmed);
+        if ($pairs === []) {
+            $groupList = $groups->keys()->implode(' and ');
+            throw new \InvalidArgumentException("Please select {$groupList} for \"{$this->name}\".");
+        }
+
+        $groupLookup = [];
+        foreach ($groups as $groupName => $options) {
+            $groupLookup[mb_strtolower($groupName)] = $groupName;
+        }
+
+        $matchedByGroup = [];
+        foreach ($pairs as $pairKey => $pairValue) {
+            if (! str_starts_with($pairKey, '__val_')) {
+                $matchedGroupName = $groupLookup[mb_strtolower($pairKey)] ?? null;
+                if ($matchedGroupName === null) {
+                    throw new \InvalidArgumentException("Selected variant option is not available for \"{$this->name}\".");
+                }
+                $option = $groups[$matchedGroupName]->first(
+                    fn (ProductVariant $v) => strcasecmp((string) $v->value, $pairValue) === 0
+                );
+                if (! $option) {
+                    throw new \InvalidArgumentException("Selected variant option is not available for \"{$this->name}\".");
+                }
+                $matchedByGroup[$matchedGroupName] = $matchedGroupName.': '.$option->value;
+
+                continue;
+            }
+
+            $matched = false;
+            foreach ($groups as $groupName => $options) {
+                if (isset($matchedByGroup[$groupName])) {
+                    continue;
+                }
+                $option = $options->first(
+                    fn (ProductVariant $v) => strcasecmp((string) $v->value, $pairValue) === 0
+                );
+                if ($option) {
+                    $matchedByGroup[$groupName] = $groupName.': '.$option->value;
+                    $matched = true;
+                    break;
+                }
+            }
+            if (! $matched) {
+                throw new \InvalidArgumentException("Selected variant option is not available for \"{$this->name}\".");
+            }
+        }
+
+        $missingGroups = [];
+        $normalizedParts = [];
+        foreach ($groups as $groupName => $options) {
+            if (! isset($matchedByGroup[$groupName])) {
+                $missingGroups[] = $groupName;
+            } else {
+                $normalizedParts[] = $matchedByGroup[$groupName];
+            }
+        }
+
+        if ($missingGroups !== []) {
+            $groupList = implode(' and ', $missingGroups);
+            throw new \InvalidArgumentException("Please select {$groupList} for \"{$this->name}\".");
+        }
+
+        return implode(', ', $normalizedParts);
+    }
+
     /** Sum of price_delta for selected options (server-authoritative). */
     public function variantPriceAdjustment(?string $variantLabel): float
     {

@@ -3,9 +3,13 @@ import { Link, usePage, router } from '@inertiajs/react';
 import { money, imageUrl } from '@/lib/utils';
 import { subscribeWishlist, toggleWishlistItem } from '@/lib/wishlist';
 import PulseHeart from './PulseHeart';
+import CodOrderModal from './CodOrderModal';
+import QuickVariantModal from './QuickVariantModal';
 import { trackAddToCart } from '@/lib/tracking';
 import ProductAvailability from './ProductAvailability';
 import { productAvailability } from '@/lib/productAvailability';
+import { prefetchProductVariants } from '@/lib/variantCache';
+import { addCartItem, optimisticAddCartItem, subscribeCart } from '@/lib/cartStore';
 
 let productPageModule;
 const preloadProductPage = () => {
@@ -19,6 +23,24 @@ export default function ProductCard({ product, highlightDiscount = true, priorit
   const [imageError, setImageError] = useState(false);
   const [inWishlist, setInWishlist] = useState(false);
   const [wishlistCount, setWishlistCount] = useState(0);
+  const [storeAlreadyOrdered, setStoreAlreadyOrdered] = useState(null);
+  const [variantModalOpen, setVariantModalOpen] = useState(false);
+
+  useEffect(() => {
+    if (typeof subscribeCart !== 'function') return undefined;
+    return subscribeCart((state) => {
+      if (Array.isArray(state?.items)) {
+        const has = state.items.some(item => Number(item.product_id) === Number(product.id));
+        setStoreAlreadyOrdered(prev => (prev === has ? prev : has));
+      }
+    });
+  }, [product.id]);
+  const [variantActionMode, setVariantActionMode] = useState('cart');
+  const [codModalOpen, setCodModalOpen] = useState(false);
+  const [codSelection, setCodSelection] = useState(null);
+  const [actionSubmitting, setActionSubmitting] = useState(false);
+  const [addedFeedback, setAddedFeedback] = useState(false);
+  const [actionError, setActionError] = useState('');
 
   useEffect(() => subscribeWishlist((wishlist) => {
     setInWishlist(wishlist.some(p => p.id === product.id));
@@ -50,23 +72,183 @@ export default function ProductCard({ product, highlightDiscount = true, priorit
   const rating = Math.max(0, Math.min(5, Math.round(parseFloat(product.rating) || 0)));
   const cardBg = app.settings?.product_card_bg_color || '#FFFFFF';
   const cardText = app.settings?.product_card_text_color || '#111827';
-  const btnBg = app.settings?.product_card_btn_bg_color || '#f15a24';
-  const btnTextColor = app.settings?.product_card_btn_text_color || '#ffffff';
-  const alreadyOrdered = cartItems.some(item => Number(item.product_id) === Number(product.id));
-  const buyText = alreadyOrdered ? 'Already Ordered' : (app.settings?.product_card_buy_text || 'Order Now');
-  const optionsText = app.settings?.product_card_options_text || buyText;
-  const ctaAction = app.settings?.product_cta_action === 'checkout' ? 'checkout' : 'cart';
+  const orderNowBg = app.settings?.product_card_btn_bg_color || '#f15a24';
+  const orderNowFg = app.settings?.product_card_btn_text_color || '#ffffff';
+  const addCartBg = app.settings?.product_card_add_cart_bg_color || '#0b1c21';
+  const addCartFg = app.settings?.product_card_add_cart_text_color || '#ffffff';
+  const detailsBg = app.settings?.product_card_details_bg_color || '#f8fafc';
+  const detailsFg = app.settings?.product_card_details_text_color || '#334155';
+
+  const propAlreadyOrdered = (Array.isArray(cartItems) ? cartItems : []).some(item => Number(item.product_id) === Number(product.id));
+  const alreadyOrdered = storeAlreadyOrdered !== null ? storeAlreadyOrdered : propAlreadyOrdered;
+  const showAddToCart = app.settings?.product_card_show_add_to_cart !== false;
+  const showOrderNow = app.settings?.product_card_show_order_now !== false;
+  const showDetails = app.settings?.product_card_show_details !== false;
+  const addCartText = app.settings?.product_card_add_cart_text || 'Add to Cart';
+  const orderNowText = alreadyOrdered ? 'Already Ordered' : (app.settings?.product_card_buy_text || 'Order Now');
+  const detailsText = app.settings?.product_card_details_text || 'Details';
+  const orderNowMode = app.settings?.product_card_order_now_mode
+    || (app.settings?.product_cta_action === 'checkout' ? 'checkout' : 'quick_cod');
+
   const hasVariants = Boolean(product.variants_exists);
   const { canOrder: inStock } = productAvailability(product);
-  const buttonStyle = {
-    backgroundColor: inStock ? btnBg : '#b7bfed',
-    color: btnTextColor,
+  const productHref = `/product/${product.url_key || product.slug || product.id}`;
+  const QuickVariantModalComponent = typeof QuickVariantModal !== 'undefined' ? QuickVariantModal : null;
+  const CodOrderModalComponent = typeof CodOrderModal !== 'undefined' ? CodOrderModal : null;
+  const triggerVariantPrefetch = () => {
+    if (hasVariants && inStock && typeof prefetchProductVariants === 'function') {
+      prefetchProductVariants(product);
+    }
   };
-  const buttonClassName = 'storefront-product-button w-full min-w-0 rounded-xl text-[11px] sm:text-[13px] font-bold py-2.5 sm:py-3 transition-all hover:brightness-95 active:scale-[0.99] flex items-center justify-center gap-1.5 shadow-sm text-center';
-  const previewCart = (e) => {
+
+  const submitCartAdd = async ({ targetProduct = product, variant = null, qty = 1, unitPrice: resolvedPrice = null, closeModalOnSuccess = false } = {}) => {
+    setActionError('');
+    const payload = {
+      product_id: targetProduct.id,
+      qty,
+      ...(variant ? { variant } : {}),
+    };
+
+    if (typeof optimisticAddCartItem === 'function') {
+      if (closeModalOnSuccess) setVariantModalOpen(false);
+      setAddedFeedback(true);
+      if (typeof window !== 'undefined' && typeof window.setTimeout === 'function') {
+        window.setTimeout(() => setAddedFeedback(false), 1800);
+      }
+      try {
+        await optimisticAddCartItem(payload, {
+          product: targetProduct,
+          unitPrice: resolvedPrice ?? unitPrice,
+        });
+        trackAddToCart({
+          id: targetProduct.id,
+          name: targetProduct.name,
+          price: resolvedPrice ?? targetProduct.sale_price ?? targetProduct.regular_price,
+          category: targetProduct.category?.name,
+        }, qty, variant || null);
+      } catch (error) {
+        const msg = error?.errors?.variant?.[0] || error?.errors?.cart?.[0] || error?.message || 'Could not add product to cart.';
+        setActionError(Array.isArray(msg) ? msg[0] : msg);
+        setAddedFeedback(false);
+      }
+      return;
+    }
+
+    setActionSubmitting(true);
+    if (typeof addCartItem === 'function') {
+      try {
+        await addCartItem(payload);
+        trackAddToCart({
+          id: targetProduct.id,
+          name: targetProduct.name,
+          price: targetProduct.sale_price ?? targetProduct.regular_price,
+          category: targetProduct.category?.name,
+        }, qty, variant || null);
+        setAddedFeedback(true);
+        if (closeModalOnSuccess) setVariantModalOpen(false);
+        if (typeof window !== 'undefined' && typeof window.setTimeout === 'function') {
+          window.setTimeout(() => setAddedFeedback(false), 1800);
+        }
+      } catch (error) {
+        const msg = error?.errors?.variant?.[0] || error?.errors?.cart?.[0] || error?.message || 'Could not add product to cart.';
+        setActionError(Array.isArray(msg) ? msg[0] : msg);
+      } finally {
+        setActionSubmitting(false);
+      }
+      return;
+    }
+
+    router.post('/cart/add', payload, {
+      preserveScroll: true,
+      onSuccess: () => {
+        trackAddToCart({
+          id: targetProduct.id,
+          name: targetProduct.name,
+          price: targetProduct.sale_price ?? targetProduct.regular_price,
+          category: targetProduct.category?.name,
+        }, qty, variant || null);
+        setAddedFeedback(true);
+        if (closeModalOnSuccess) setVariantModalOpen(false);
+        if (typeof window !== 'undefined' && typeof window.setTimeout === 'function') {
+          window.setTimeout(() => setAddedFeedback(false), 1800);
+        }
+      },
+      onError: (errors) => {
+        const msg = errors?.variant || errors?.cart || 'Could not add product to cart.';
+        setActionError(msg);
+      },
+      onFinish: () => {
+        setActionSubmitting(false);
+      },
+    });
+  };
+
+  const submitBuyNow = ({ targetProduct = product, variant = null, qty = 1 } = {}) => {
+    setActionError('');
+    setActionSubmitting(true);
+    router.post('/cart/buy-now', {
+      product_id: targetProduct.id,
+      qty,
+      ...(variant ? { variant } : {}),
+    }, {
+      preserveScroll: true,
+      onError: (errors) => {
+        const msg = errors?.variant || errors?.cart || 'Unable to proceed to checkout.';
+        setActionError(msg);
+      },
+      onFinish: () => {
+        setActionSubmitting(false);
+      },
+    });
+  };
+
+  const handleAddToCartClick = (e) => {
     e.preventDefault();
-    window.dispatchEvent(new Event('open-cart-drawer'));
+    e.stopPropagation?.();
+    if (!inStock || actionSubmitting) return;
+    setActionError('');
+    if (hasVariants && QuickVariantModalComponent) {
+      triggerVariantPrefetch();
+      setVariantActionMode('cart');
+      setVariantModalOpen(true);
+      return;
+    }
+    submitCartAdd({ targetProduct: product, qty: 1 });
   };
+
+  const handleOrderNowClick = (e) => {
+    e.preventDefault();
+    e.stopPropagation?.();
+    if (!inStock || actionSubmitting) return;
+    setActionError('');
+    if (hasVariants && QuickVariantModalComponent) {
+      triggerVariantPrefetch();
+      setVariantActionMode('order');
+      setVariantModalOpen(true);
+      return;
+    }
+    if (orderNowMode === 'quick_cod' && CodOrderModalComponent) {
+      setCodSelection({ product, qty: 1, variant: null, unitPrice });
+      setCodModalOpen(true);
+      return;
+    }
+    submitBuyNow({ targetProduct: product, qty: 1 });
+  };
+
+  const primaryActionsCount = (showAddToCart ? 1 : 0) + (showOrderNow ? 1 : 0);
+  const addCartStyle = {
+    backgroundColor: inStock ? addCartBg : '#cbd5e1',
+    color: inStock ? addCartFg : '#475569',
+  };
+  const orderNowStyle = {
+    backgroundColor: inStock ? orderNowBg : '#b7bfed',
+    color: inStock ? orderNowFg : '#ffffff',
+  };
+  const detailsStyle = {
+    backgroundColor: detailsBg,
+    color: detailsFg,
+  };
+  const baseBtnClass = 'min-w-0 min-h-[38px] sm:min-h-[36px] rounded-xl text-[11px] sm:text-xs font-bold px-2.5 py-2 transition-all hover:brightness-95 active:scale-[0.99] flex items-center justify-center gap-1.5 text-center disabled:hover:brightness-100 disabled:active:scale-100 disabled:cursor-not-allowed cursor-pointer';
 
   return (
     <article 
@@ -76,8 +258,6 @@ export default function ProductCard({ product, highlightDiscount = true, priorit
       <div className="relative shrink-0 aspect-square">
         <Link
           href={`/product/${product.url_key || product.slug || product.id}`}
-          prefetch="hover"
-          cacheFor="10s"
           onPointerEnter={preloadProductPage}
           className="block w-full h-full overflow-hidden bg-gray-50 rounded-[14px]"
         >
@@ -138,8 +318,6 @@ export default function ProductCard({ product, highlightDiscount = true, priorit
           <div className="min-w-0">
             <Link
               href={`/product/${product.url_key || product.slug || product.id}`}
-              prefetch="hover"
-              cacheFor="10s"
               onPointerEnter={preloadProductPage}
               className="storefront-product-title block text-[13px] sm:text-[14px] hover:opacity-80 font-bold transition-colors leading-tight line-clamp-2"
               style={{ color: cardText }}
@@ -169,59 +347,120 @@ export default function ProductCard({ product, highlightDiscount = true, priorit
           </div>
         </div>
         
-        <div className="mt-auto flex items-center">
-          {hasVariants && inStock ? (
-            <Link 
-              href={`/product/${product.url_key || product.slug || product.id}`}
-              prefetch="hover"
-              cacheFor="10s"
+        <div
+          className="mt-auto space-y-1.5 pt-1 storefront-product-actions"
+          onPointerEnter={triggerVariantPrefetch}
+          onFocus={triggerVariantPrefetch}
+        >
+          {primaryActionsCount > 0 && (
+            <div className={`grid gap-1.5 ${primaryActionsCount === 2 ? 'grid-cols-1 min-[460px]:grid-cols-2' : 'grid-cols-1'}`}>
+              {showAddToCart && (
+                <button
+                  type="button"
+                  disabled={!inStock || actionSubmitting}
+                  onClick={handleAddToCartClick}
+                  style={addCartStyle}
+                  aria-label={inStock ? `${addCartText} — ${product.name}` : `Out of stock — ${product.name}`}
+                  className={`storefront-product-btn-cart ${baseBtnClass} shadow-xs`}
+                >
+                  <svg className="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth="2.1" viewBox="0 0 24 24" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" />
+                  </svg>
+                  <span className="min-w-0 truncate">{!inStock ? 'Out of Stock' : (addedFeedback ? 'Added ✓' : addCartText)}</span>
+                </button>
+              )}
+
+              {showOrderNow && (
+                <button
+                  type="button"
+                  disabled={!inStock || actionSubmitting}
+                  onClick={handleOrderNowClick}
+                  style={orderNowStyle}
+                  aria-label={inStock ? `${orderNowText} — ${product.name}` : `Out of stock — ${product.name}`}
+                  className={`storefront-product-button storefront-product-btn-order ${baseBtnClass} shadow-sm`}
+                >
+                  <svg className="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth="2.1" viewBox="0 0 24 24" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                  </svg>
+                  <span className="min-w-0 truncate">{inStock ? orderNowText : 'Out of Stock'}</span>
+                </button>
+              )}
+            </div>
+          )}
+
+          {showDetails && (
+            <Link
+              href={productHref}
               onPointerEnter={preloadProductPage}
-              style={buttonStyle}
-              className={buttonClassName}
+              style={detailsStyle}
+              className="storefront-product-btn-details w-full min-h-[36px] rounded-xl border border-gray-200 text-xs font-semibold px-3 py-1.5 transition-all hover:border-gray-300 hover:brightness-95 flex items-center justify-center gap-1.5 text-center"
             >
-              <svg className="w-4 h-4 sm:w-[18px] sm:h-[18px] shrink-0" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z"/>
+              <svg className="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                <path strokeLinecap="round" strokeLinejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
               </svg>
-              <span className="min-w-0 truncate">{alreadyOrdered ? optionsText : (app.settings?.product_card_options_text || buyText)}</span>
+              <span className="min-w-0 truncate">{detailsText}</span>
             </Link>
-          ) : (
-            <button 
-              type="button"
-              disabled={!inStock}
-              onClick={(e) => {
-                 e.preventDefault();
-                 if (alreadyOrdered) {
-                   if (ctaAction === 'checkout') {
-                     router.visit('/checkout');
-                   } else {
-                     previewCart(e);
-                   }
-                   return;
-                 }
-                 router.post('/cart/add', {
-                     product_id: product.id,
-                     qty: 1
-                 }, {
-                   preserveScroll: true,
-                   onSuccess: () => {
-                     trackAddToCart({ id: product.id, name: product.name, price: product.sale_price ?? product.regular_price, category: product.category?.name });
-                     if (ctaAction === 'checkout') {
-                       router.visit('/checkout');
-                     }
-                   },
-                 });
-              }}
-              style={buttonStyle}
-              className={`${buttonClassName} disabled:hover:brightness-100 disabled:active:scale-100 disabled:cursor-not-allowed cursor-pointer`}
-            >
-              <svg className="w-4 h-4 sm:w-[18px] sm:h-[18px] shrink-0" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z"/>
-              </svg>
-              <span className="min-w-0 truncate">{inStock ? buyText : 'Out of Stock'}</span>
-            </button>
+          )}
+
+          {actionError && !variantModalOpen && (
+            <p role="alert" className="text-[11px] font-semibold text-red-600 leading-tight px-1">
+              {actionError}
+            </p>
           )}
         </div>
       </div>
+
+      {variantModalOpen && QuickVariantModalComponent && (
+        <QuickVariantModalComponent
+          open={variantModalOpen}
+          onClose={() => { setVariantModalOpen(false); setActionError(''); }}
+          product={product}
+          actionMode={variantActionMode}
+          orderNowMode={orderNowMode}
+          submitting={actionSubmitting}
+          externalError={actionError}
+          onConfirmCart={({ product: hydratedProduct, variant, qty, unitPrice: variantUnitPrice }) => {
+            submitCartAdd({
+              targetProduct: hydratedProduct || product,
+              variant,
+              qty,
+              unitPrice: variantUnitPrice,
+              closeModalOnSuccess: true,
+            });
+          }}
+          onConfirmOrder={({ product: hydratedProduct, variant, qty, unitPrice: variantUnitPrice }) => {
+            if (orderNowMode === 'quick_cod' && CodOrderModalComponent) {
+              setVariantModalOpen(false);
+              setCodSelection({
+                product: hydratedProduct || product,
+                qty,
+                variant,
+                unitPrice: variantUnitPrice,
+              });
+              setCodModalOpen(true);
+              return;
+            }
+            submitBuyNow({
+              targetProduct: hydratedProduct || product,
+              variant,
+              qty,
+            });
+          }}
+        />
+      )}
+
+      {codModalOpen && CodOrderModalComponent && (
+        <CodOrderModalComponent
+          open={codModalOpen}
+          onClose={() => setCodModalOpen(false)}
+          product={codSelection?.product || product}
+          qty={codSelection?.qty || 1}
+          variant={codSelection?.variant || null}
+          unitPrice={codSelection?.unitPrice ?? unitPrice}
+          imageUrl={imageUrl}
+        />
+      )}
     </article>
   );
 }

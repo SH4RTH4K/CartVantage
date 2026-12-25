@@ -10,6 +10,7 @@ import { extractYoutubeId, parseFacebookVideo } from '@/lib/productVideo';
 import { subscribeWishlist, toggleWishlistItem } from '@/lib/wishlist';
 import { sanitizeHtml } from '@/lib/sanitizeHtml';
 import { trackViewItem, trackAddToCart } from '@/lib/tracking';
+import { addCartItem, optimisticAddCartItem } from '@/lib/cartStore';
 
 const LazyCodOrderModal = typeof React?.lazy === 'function' && typeof CodOrderModal === 'undefined'
   ? React.lazy(() => import('@/Components/Storefront/CodOrderModal'))
@@ -1180,8 +1181,49 @@ function ProductDetail({ product, related, sizes, colors, weights, variantGroups
     });
   };
 
-  const handleAddToCart = () => {
+  const handleAddToCart = async () => {
     const variant = getVariantString();
+    const payload = {
+      product_id: product.id,
+      variant: variant || null,
+      qty,
+    };
+
+    if (typeof optimisticAddCartItem === 'function') {
+      try {
+        await optimisticAddCartItem(payload, {
+          product,
+          unitPrice: priceData.price,
+        });
+        trackAddToCart(
+          { id: product.id, name: product.name, price: priceData.price, category: product.category?.name }, qty, variant || null
+        );
+      } catch {
+        // Error alert already emitted cleanly by cartStore rollback
+      }
+      return;
+    }
+
+    if (typeof addCartItem === 'function') {
+      try {
+        await addCartItem({
+          product_id: product.id,
+          variant: variant || null,
+          qty,
+        });
+        trackAddToCart(
+          { id: product.id, name: product.name, price: priceData.price, category: product.category?.name }, qty, variant || null
+        );
+      } catch (err) {
+        if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && err?.message) {
+          const EventCtor = typeof window.CustomEvent === 'function' ? window.CustomEvent : null;
+          if (EventCtor) {
+            window.dispatchEvent(new EventCtor('cart:error', { detail: { message: err.message } }));
+          }
+        }
+      }
+      return;
+    }
 
     router.post('/cart/add', {
       product_id: product.id,

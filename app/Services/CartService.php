@@ -89,7 +89,20 @@ class CartService
             return $this->cachedItems = collect();
         }
 
-        $products = Product::with(['images', 'variants'])
+        $products = Product::query()
+            ->select([
+                'id', 'category_id', 'name', 'slug', 'sku', 'unit',
+                'regular_price', 'sale_price', 'purchase_price',
+                'stock_quantity', 'sourced_stock_quantity', 'allow_backorder',
+                'is_free_shipping', 'is_published', 'updated_at',
+            ])
+            ->with([
+                'images' => fn ($q) => $q->select(['id', 'product_id', 'path', 'is_primary', 'position'])
+                    ->orderByDesc('is_primary')
+                    ->orderBy('position')
+                    ->orderBy('id'),
+                'variants:id,product_id,type,value,price_delta,stock',
+            ])
             ->whereIn('id', collect($lines)->pluck('product_id'))
             ->get()
             ->keyBy('id');
@@ -147,9 +160,32 @@ class CartService
 
     public function toArray(): array
     {
+        $items = $this->items()->map(static fn ($item) => [
+            'key' => $item->key,
+            'product_id' => $item->product_id,
+            'name' => $item->name,
+            'slug' => $item->slug,
+            'image' => $item->image,
+            'image_id' => $item->image_id,
+            'image_url' => $item->image_url,
+            'variant' => $item->variant,
+            'price' => $item->price,
+            'unit_price' => $item->unit_price,
+            'qty' => $item->qty,
+            'line_total' => $item->line_total,
+            'product' => $item->product ? [
+                'id' => $item->product->id,
+                'stock_quantity' => (int) $item->product->stock_quantity,
+                'sourced_stock_quantity' => (int) ($item->product->sourced_stock_quantity ?? 0),
+                'allow_backorder' => (bool) $item->product->allow_backorder,
+                'can_order' => (bool) $item->product->can_order,
+            ] : null,
+        ])->values()->all();
+
         return [
             'count'    => $this->count(),
             'subtotal' => $this->subtotal(),
+            'items'    => $items,
         ];
     }
 }

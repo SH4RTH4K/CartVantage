@@ -36,10 +36,12 @@ class QuickOrderController extends Controller
             'coupon_code' => ['required', 'string', 'max:50'],
         ]);
 
-        $product = Product::published()->findOrFail($validated['product_id']);
-        $variant = isset($validated['variant']) && trim((string) $validated['variant']) !== ''
-            ? trim((string) $validated['variant'])
-            : null;
+        $product = Product::published()->with('variants')->findOrFail($validated['product_id']);
+        try {
+            $variant = $product->validateRequestedVariant($validated['variant'] ?? null);
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['errors' => ['variant' => $e->getMessage()]], 422);
+        }
         $subtotal = $product->unitPriceForVariant($variant) * (int) $validated['qty'];
         $code = strtoupper(trim((string) $validated['coupon_code']));
 
@@ -112,10 +114,16 @@ class QuickOrderController extends Controller
         }
 
         // ─── Product & Pricing ────────────────────────────────────────────────
-        $product = Product::published()->findOrFail($validated['product_id']);
-        $variant = isset($validated['variant']) && trim((string) $validated['variant']) !== ''
-            ? trim((string) $validated['variant'])
-            : null;
+        $product = Product::published()->with('variants')->findOrFail($validated['product_id']);
+        try {
+            $variant = $product->validateRequestedVariant($validated['variant'] ?? null);
+        } catch (\InvalidArgumentException $e) {
+            return response()->json(['errors' => [
+                'variant' => $e->getMessage(),
+                'form' => $e->getMessage(),
+            ]], 422);
+        }
+        $validated['variant'] = $variant;
         $price = $product->unitPriceForVariant($variant);
         $qty = (int) $validated['qty'];
         $subtotal = $price * $qty;
@@ -204,6 +212,8 @@ class QuickOrderController extends Controller
         } catch (\RuntimeException $e) {
             return response()->json(['errors' => ['form' => $e->getMessage()]], 422);
         }
+
+        app(\App\Services\StorefrontPageCache::class)->invalidate();
 
         // Emails & Conversions API
         \App\Models\AbandonedCheckout::markRecoveredForOrder($request->session()->getId(), $order->customer_phone);

@@ -8,23 +8,24 @@ import { subscribeWishlist } from '@/lib/wishlist';
 import { trackSearch } from '@/lib/tracking';
 import { DesktopCategoryItem, MobileCategoryLinks } from '@/Components/Storefront/CategoryNavigation';
 import PageTransition from '@/Components/Storefront/PageTransition';
+import { subscribeCart, syncCartFromProps } from '@/lib/cartStore';
 
 const CartDrawer = lazy(() => import('@/Components/Storefront/CartDrawer'));
 const VisitorPopupModal = lazy(() => import('@/Components/Storefront/VisitorPopupModal'));
 const ParticleText = lazy(() => import('@/Components/Storefront/ParticleText'));
 const TrueFocus = lazy(() => import('@/Components/Storefront/TrueFocus'));
 
-function CartIcon({ count = 0, onClick }) {
+function CartIcon({ count = 0, pop = false, onClick }) {
   return (
-    <button type="button" onClick={onClick} className="relative flex flex-col items-center justify-center gap-1 text-gray-700 hover:text-[#f15a24] transition-colors" aria-label="Cart">
+    <button type="button" onClick={onClick} className="relative flex flex-col items-center justify-center gap-1 text-gray-700 hover:text-[#f15a24] transition-colors cursor-pointer" aria-label={`Cart (${count})`}>
       <div className="relative">
         <svg className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" d="M6 6h15l-1.5 9h-12L6 6Zm0 0-.7-3H3"/>
           <circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/>
         </svg>
         {count > 0 && (
-          <span className="absolute -top-2 -right-2 grid h-4 w-4 place-items-center rounded-full bg-[#f15a24] text-[9px] font-bold text-white">
-            {count}
+          <span className={`absolute -top-2 -right-2.5 grid min-w-[18px] h-[18px] px-1 place-items-center rounded-full bg-[#f15a24] text-[10px] leading-none font-bold text-white shadow-xs transition-transform duration-200 ${pop ? 'scale-125' : 'scale-100'}`}>
+            {count > 99 ? '99+' : count}
           </span>
         )}
       </div>
@@ -122,12 +123,83 @@ export default function StorefrontLayout({ children, title, description, activeC
   const [chatOpen, setChatOpen] = useState(false);
   const [showBackToTop, setShowBackToTop] = useState(false);
   const [wishlistCount, setWishlistCount] = useState(0);
+  const [liveCartCount, setLiveCartCount] = useState(cartCount);
+  const [cartBadgePop, setCartBadgePop] = useState(false);
+  const [cartToast, setCartToast] = useState(null);
   const [newsletterEmail, setNewsletterEmail] = useState('');
   const [newsletterFeedback, setNewsletterFeedback] = useState('');
   const chatRef = useRef(null);
   const desktopSearchRef = useRef(null);
   const mobileSearchRef = useRef(null);
   const stickyHeaderRef = useRef(null);
+  const prevCartCountRef = useRef(cartCount);
+  const toastTimerRef = useRef(null);
+  const addCartBehavior = app?.settings?.product_card_add_cart_behavior === 'open_drawer' ? 'open_drawer' : 'toast_badge';
+  const propCartItems = Array.isArray(props.cartItems) ? props.cartItems : [];
+  const propCartSig = `${Number(cartCount) || 0}::${Number(props.cartSubtotal ?? 0) || 0}::${propCartItems.map(i => `${i?.key ?? i?.product_id ?? ''}:${Number(i?.qty) || 0}`).join('|')}`;
+
+  useEffect(() => {
+    if (typeof syncCartFromProps === 'function') {
+      syncCartFromProps({
+        count: cartCount,
+        subtotal: props.cartSubtotal ?? 0,
+        items: propCartItems,
+      });
+    } else {
+      setLiveCartCount(prev => (prev === cartCount ? prev : cartCount));
+    }
+  }, [propCartSig]);
+
+  useEffect(() => {
+    if (typeof subscribeCart !== 'function') return undefined;
+    return subscribeCart((state) => {
+      const nextCount = Number(state?.count) || 0;
+      if (nextCount > prevCartCountRef.current) {
+        setCartBadgePop(true);
+        if (typeof window !== 'undefined' && typeof window.setTimeout === 'function') {
+          window.setTimeout(() => setCartBadgePop(false), 320);
+        }
+      }
+      prevCartCountRef.current = nextCount;
+      setLiveCartCount(nextCount);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined;
+    const showToast = (tone, message, countVal) => {
+      if (toastTimerRef.current && typeof window.clearTimeout === 'function') {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      setCartToast({ tone, message, count: countVal });
+      if (typeof window.setTimeout === 'function') {
+        toastTimerRef.current = window.setTimeout(() => setCartToast(null), 3500);
+      }
+    };
+
+    const onCartAdded = (event) => {
+      const detail = event?.detail || {};
+      if (detail.openDrawer || addCartBehavior === 'open_drawer') {
+        setCartOpen(true);
+        return;
+      }
+      showToast('success', detail.message || 'Added to cart', Number(detail.count) || 0);
+    };
+    const onCartError = (event) => {
+      const detail = event?.detail || {};
+      showToast('error', detail.message || 'Unable to update cart.', prevCartCountRef.current);
+    };
+
+    window.addEventListener('cart:added', onCartAdded);
+    window.addEventListener('cart:error', onCartError);
+    return () => {
+      window.removeEventListener('cart:added', onCartAdded);
+      window.removeEventListener('cart:error', onCartError);
+      if (toastTimerRef.current && typeof window.clearTimeout === 'function') {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, [addCartBehavior]);
 
   useEffect(() => {
     const updateBackToTopVisibility = () => setShowBackToTop(window.scrollY > 480);
@@ -771,7 +843,7 @@ export default function StorefrontLayout({ children, title, description, activeC
                 <span className="text-[10px] font-semibold">Wishlist</span>
               </Link>
 
-              <CartIcon count={cartCount} onClick={() => setCartOpen(true)} />
+              <CartIcon count={liveCartCount} pop={cartBadgePop} onClick={() => setCartOpen(true)} />
             </div>
           </div>
         </div>
@@ -1180,7 +1252,7 @@ export default function StorefrontLayout({ children, title, description, activeC
         <button onClick={() => setCartOpen(true)} className="flex flex-col items-center justify-center w-full h-full text-white/95 hover:text-white hover:bg-black/10 transition-colors relative">
           <div className="relative">
             <svg className="h-5 w-5 mb-1" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z"/></svg>
-            {cartCount > 0 && <span className="absolute -top-1 -right-2 bg-black text-white text-[9px] font-bold px-1.5 py-0.5 rounded-full">{cartCount}</span>}
+            {liveCartCount > 0 && <span className={`absolute -top-1 -right-2.5 bg-black text-white text-[9px] font-bold min-w-[18px] px-1 py-0.5 rounded-full leading-none transition-transform duration-200 ${cartBadgePop ? 'scale-125' : 'scale-100'}`}>{liveCartCount > 99 ? '99+' : liveCartCount}</span>}
           </div>
           <span className="text-[9px] font-bold tracking-wide">Cart</span>
         </button>
@@ -1193,6 +1265,47 @@ export default function StorefrontLayout({ children, title, description, activeC
           <span className="text-[9px] font-bold tracking-wide">Account</span>
         </Link>
       </div>
+      )}
+
+      {/* Non-reloading floating corner Cart notification */}
+      {cartToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`fixed z-[995] left-3 right-3 bottom-[72px] md:left-auto md:bottom-auto md:top-20 md:right-4 md:max-w-sm rounded-2xl border px-3.5 py-2.5 shadow-xl flex items-center justify-between gap-3 transition-all ${
+            cartToast.tone === 'error'
+              ? 'bg-red-50 border-red-200 text-red-800'
+              : 'bg-slate-900 border-slate-700 text-white'
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <span className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
+              cartToast.tone === 'error' ? 'bg-red-200 text-red-800' : 'bg-[#f15a24] text-white'
+            }`}>
+              {cartToast.tone === 'error' ? '!' : (cartToast.count > 0 ? cartToast.count : '✓')}
+            </span>
+            <p className="text-xs font-semibold truncate">{cartToast.message}</p>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {cartToast.tone !== 'error' && (
+              <button
+                type="button"
+                onClick={() => { setCartToast(null); setCartOpen(true); }}
+                className="rounded-lg bg-white/15 hover:bg-white/25 px-2.5 py-1 text-[11px] font-bold text-white transition-colors cursor-pointer"
+              >
+                View Cart
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setCartToast(null)}
+              aria-label="Dismiss notification"
+              className="p-1 opacity-75 hover:opacity-100 cursor-pointer"
+            >
+              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path strokeLinecap="round" d="m6 6 12 12M18 6 6 18"/></svg>
+            </button>
+          </div>
+        </div>
       )}
 
       {/* Cart Drawer (lazy-loaded on first open) */}

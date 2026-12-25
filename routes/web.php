@@ -87,6 +87,7 @@ Route::redirect('/category/watch', '/category/watches', 301);
 Route::redirect('/category/airpod', '/category/airpods', 301);
 Route::redirect('/category/others', '/category/miscellaneous-products', 301);
 Route::get('/category/{category}', [ShopController::class, 'index'])->name('shop.category');
+Route::get('/product/{product}/variants', [ProductController::class, 'variants'])->name('product.variants');
 Route::get('/product/{product}', [ProductController::class, 'show'])->name('product.show');
 Route::permanentRedirect('/home-02', '/')->name('home.two');
 Route::permanentRedirect('/home-03', '/')->name('home.three');

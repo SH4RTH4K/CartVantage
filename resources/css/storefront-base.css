@@ -445,17 +445,21 @@
 }
 .storefront-template-template-2 .storefront-product-price,
 .storefront-template-template-2 .storefront-product-card .font-mono { color: var(--template-2-orange); }
-.storefront-template-template-2 .storefront-product-button {
+.storefront-template-template-2 .storefront-product-button,
+.storefront-template-template-2 .storefront-product-btn-cart,
+.storefront-template-template-2 .storefront-product-btn-order,
+.storefront-template-template-2 .storefront-product-btn-details {
     font-family: var(--theme-button-font, 'Outfit', ui-sans-serif, system-ui, sans-serif);
-    font-size: var(--theme-button-size, 13px);
+    font-size: var(--theme-button-size, 12px);
     font-weight: var(--theme-button-weight, 700);
     font-style: var(--theme-button-style, normal);
     text-transform: var(--theme-button-transform, none);
     border-radius: 10px;
     box-shadow: none;
-    padding-block: 10px;
 }
-.storefront-template-template-2 .storefront-product-button:disabled {
+.storefront-template-template-2 .storefront-product-button:disabled,
+.storefront-template-template-2 .storefront-product-btn-cart:disabled,
+.storefront-template-template-2 .storefront-product-btn-order:disabled {
     background: #e2e8f0 !important;
     color: #64748b !important;
 }

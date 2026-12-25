@@ -27,17 +27,18 @@ class CartController extends Controller
             'variant' => ['nullable', 'string', 'max:120'],
         ]);
 
-        $product = Product::published()->findOrFail($data['product_id']);
+        $product = Product::published()->with('variants')->findOrFail($data['product_id']);
         $qty = (int) ($data['qty'] ?? 1);
-        $variant = isset($data['variant']) && trim((string) $data['variant']) !== ''
-            ? trim((string) $data['variant'])
-            : null;
+        [$variant, $variantError] = $this->resolveValidatedVariant($request, $product, $data['variant'] ?? null);
+        if ($variantError !== null) {
+            return $variantError;
+        }
         $inCart = $this->cart->qtyInCart($product->id, $variant);
 
         if (! $product->canOrderQuantityForVariant(1, $variant)) {
             $message = "\"{$product->name}\" is out of stock.";
             if (! $request->header('X-Inertia') && ($request->wantsJson() || $request->ajax())) {
-                return response()->json(['ok' => false, 'message' => $message], 422);
+                return response()->json(['ok' => false, 'message' => $message, 'errors' => ['cart' => $message]], 422);
             }
 
             return back()->withInput()->withErrors(['cart' => $message])->with('error', $message);
@@ -46,7 +47,7 @@ class CartController extends Controller
         if (! $product->canOrderQuantityForVariant($inCart + $qty, $variant)) {
             $message = "Only {$product->availableStockForVariant($variant)} of \"{$product->name}\" available.";
             if (! $request->header('X-Inertia') && ($request->wantsJson() || $request->ajax())) {
-                return response()->json(['ok' => false, 'message' => $message], 422);
+                return response()->json(['ok' => false, 'message' => $message, 'errors' => ['cart' => $message]], 422);
             }
 
             return back()->withInput()->withErrors(['cart' => $message])->with('error', $message);
@@ -56,15 +57,7 @@ class CartController extends Controller
         $message = "Added \"{$product->name}\" to cart.";
 
         if (! $request->header('X-Inertia') && ($request->wantsJson() || $request->ajax())) {
-            return response()->json([
-                'ok' => true,
-                'message' => $message,
-                'cart' => $this->cart->toArray(),
-                'drawer' => view('storefront.partials.cart-drawer-items', [
-                    'items' => $this->cart->items(),
-                    'subtotal' => $this->cart->subtotal(),
-                ])->render(),
-            ]);
+            return $this->jsonCartResponse($request, $message);
         }
 
         return back()->withInput()->with('cart_open', true)->with('status', $message);
@@ -95,14 +88,7 @@ class CartController extends Controller
         $this->cart->update($data['key'], (int) $data['qty']);
 
         if (! $request->header('X-Inertia') && ($request->wantsJson() || $request->ajax())) {
-            return response()->json([
-                'ok' => true,
-                'cart' => $this->cart->toArray(),
-                'drawer' => view('storefront.partials.cart-drawer-items', [
-                    'items' => $this->cart->items(),
-                    'subtotal' => $this->cart->subtotal(),
-                ])->render(),
-            ]);
+            return $this->jsonCartResponse($request);
         }
 
         return back();
@@ -119,11 +105,12 @@ class CartController extends Controller
             'variant' => ['nullable', 'string', 'max:120'],
         ]);
 
-        $product = Product::published()->findOrFail($data['product_id']);
+        $product = Product::published()->with('variants')->findOrFail($data['product_id']);
         $qty = (int) ($data['qty'] ?? 1);
-        $variant = isset($data['variant']) && trim((string) $data['variant']) !== ''
-            ? trim((string) $data['variant'])
-            : null;
+        [$variant, $variantError] = $this->resolveValidatedVariant($request, $product, $data['variant'] ?? null);
+        if ($variantError !== null) {
+            return $variantError;
+        }
 
         if (! $product->canOrderQuantityForVariant(1, $variant)) {
             $message = "\"{$product->name}\" is out of stock.";
@@ -158,6 +145,32 @@ class CartController extends Controller
         return redirect()->route('checkout.show');
     }
 
+    /**
+     * Validate variant selection for variable products and build consistent 422/redirect errors.
+     *
+     * @return array{0: ?string, 1: mixed}
+     */
+    private function resolveValidatedVariant(Request $request, Product $product, ?string $rawVariant): array
+    {
+        try {
+            return [$product->validateRequestedVariant($rawVariant), null];
+        } catch (\InvalidArgumentException $e) {
+            $message = $e->getMessage();
+            if (! $request->header('X-Inertia') && ($request->wantsJson() || $request->ajax())) {
+                return [null, response()->json([
+                    'ok' => false,
+                    'message' => $message,
+                    'errors' => ['variant' => $message],
+                ], 422)];
+            }
+
+            return [null, back()->withInput()->withErrors([
+                'variant' => $message,
+                'cart' => $message,
+            ])->with('error', $message)];
+        }
+    }
+
     public function remove(Request $request)
     {
         $data = $request->validate(['key' => ['required', 'string']]);
@@ -168,17 +181,31 @@ class CartController extends Controller
         }
 
         if (! $request->header('X-Inertia') && ($request->wantsJson() || $request->ajax())) {
-            return response()->json([
-                'ok' => true,
-                'cart' => $this->cart->toArray(),
-                'drawer' => view('storefront.partials.cart-drawer-items', [
-                    'items' => $this->cart->items(),
-                    'subtotal' => $this->cart->subtotal(),
-                ])->render(),
-            ]);
+            return $this->jsonCartResponse($request);
         }
 
         return back();
+    }
+
+    private function jsonCartResponse(Request $request, ?string $message = null)
+    {
+        $payload = [
+            'ok' => true,
+            'cart' => $this->cart->toArray(),
+        ];
+
+        if ($message !== null) {
+            $payload['message'] = $message;
+        }
+
+        if ($request->boolean('include_drawer')) {
+            $payload['drawer'] = view('storefront.partials.cart-drawer-items', [
+                'items' => $this->cart->items(),
+                'subtotal' => $this->cart->subtotal(),
+            ])->render();
+        }
+
+        return response()->json($payload);
     }
 
     public function removeMany(Request $request)

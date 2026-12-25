@@ -9,10 +9,13 @@ use App\Services\CategoryHierarchyService;
 use App\Services\ProductMetaDescriptionService;
 use App\Services\ProductMetaTitleService;
 use App\Services\ProductOfferService;
+use App\Services\StorefrontImageService;
+use App\Services\StorefrontPageCache;
 use App\Services\StorefrontSeoService;
 use App\Support\HtmlSanitizer;
 use App\Support\ProductVideo;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Inertia\Inertia;
 
 class ProductController extends Controller
@@ -143,5 +146,74 @@ class ProductController extends Controller
                 'canonical' => $canonical,
             ],
         ]));
+    }
+
+    public function variants(Product $product)
+    {
+        abort_unless($product->is_published, 404);
+
+        $cache = app(StorefrontPageCache::class);
+        $cacheKey = 'product-variants:v'.$cache->version().':'.$product->id;
+
+        $payload = Cache::remember($cacheKey, 120, function () use ($product): array {
+            $product->load([
+                'images' => fn ($q) => $q->orderByDesc('is_primary')->orderBy('position')->orderBy('id'),
+                'variants' => fn ($q) => $q->orderBy('position')->orderBy('id'),
+                'supplierLinks.supplierProduct',
+            ]);
+
+            $imagesService = app(StorefrontImageService::class);
+            $imagesService->attachProductImageUrls([$product], [320, 640]);
+
+            $tracksVariantStock = $product->tracksVariantStock();
+            $groups = $product->variants
+                ->groupBy(fn ($variant) => trim((string) $variant->type) ?: 'Option')
+                ->map(fn ($items, $type): array => [
+                    'name' => $type,
+                    'options' => $items->values()->map(function ($variant) use ($tracksVariantStock, $product): array {
+                        $stock = max(0, (int) $variant->stock);
+
+                        return [
+                            'id' => $variant->id,
+                            'type' => $variant->type,
+                            'value' => $variant->value,
+                            'color_code' => $variant->color_code,
+                            'image_path' => $variant->image_path,
+                            'image_url' => $variant->imageUrl(),
+                            'price_delta' => (float) $variant->price_delta,
+                            'stock' => $stock,
+                            'in_stock' => $product->allow_backorder || ! $tracksVariantStock || $stock > 0,
+                        ];
+                    })->all(),
+                ])
+                ->values()
+                ->all();
+
+            return [
+                'id' => $product->id,
+                'name' => $product->name,
+                'slug' => $product->slug,
+                'url_key' => $product->url_key,
+                'sku' => $product->sku
+                    ?: $product->supplierLinks->first()?->supplierProduct?->product_code
+                    ?: $product->supplierLinks->first()?->supplierProduct?->supplier_product_id,
+                'regular_price' => (float) $product->regular_price,
+                'sale_price' => $product->sale_price !== null ? (float) $product->sale_price : null,
+                'price' => (float) $product->price,
+                'on_sale' => (bool) $product->on_sale,
+                'is_free_shipping' => (bool) ($product->is_free_shipping ?? false),
+                'allow_backorder' => (bool) $product->allow_backorder,
+                'available_stock_quantity' => $product->availableStockQuantity(),
+                'can_order' => (bool) $product->can_order,
+                'availability_label' => $product->availability_label,
+                'tracks_variant_stock' => $tracksVariantStock,
+                'default_image_url' => $product->image_url ?? $product->imageUrl(),
+                'groups' => $groups,
+            ];
+        });
+
+        return response()
+            ->json($payload)
+            ->header('Cache-Control', 'public, max-age=120');
     }
 }

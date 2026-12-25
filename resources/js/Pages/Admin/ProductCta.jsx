@@ -32,6 +32,17 @@ const DEFAULT_SETTINGS = {
   product_card_buy_text: 'Order Now',
   product_card_options_text: 'Order Now',
   product_cta_action: 'checkout',
+  product_card_show_add_to_cart: true,
+  product_card_add_cart_text: 'Add to Cart',
+  product_card_add_cart_bg_color: '#0b1c21',
+  product_card_add_cart_text_color: '#ffffff',
+  product_card_add_cart_behavior: 'toast_badge',
+  product_card_show_order_now: true,
+  product_card_order_now_mode: 'quick_cod',
+  product_card_show_details: true,
+  product_card_details_text: 'Details',
+  product_card_details_bg_color: '#f8fafc',
+  product_card_details_text_color: '#334155',
 };
 
 const SECTION_TABS = [
@@ -84,6 +95,17 @@ function buildInitialData(settings) {
     product_card_buy_text: settings.product_card_buy_text || DEFAULT_SETTINGS.product_card_buy_text,
     product_card_options_text: settings.product_card_options_text || settings.product_card_buy_text || DEFAULT_SETTINGS.product_card_options_text,
     product_cta_action: settings.product_cta_action || DEFAULT_SETTINGS.product_cta_action,
+    product_card_show_add_to_cart: settings.product_card_show_add_to_cart ?? DEFAULT_SETTINGS.product_card_show_add_to_cart,
+    product_card_add_cart_text: settings.product_card_add_cart_text || DEFAULT_SETTINGS.product_card_add_cart_text,
+    product_card_add_cart_bg_color: settings.product_card_add_cart_bg_color || DEFAULT_SETTINGS.product_card_add_cart_bg_color,
+    product_card_add_cart_text_color: settings.product_card_add_cart_text_color || DEFAULT_SETTINGS.product_card_add_cart_text_color,
+    product_card_add_cart_behavior: settings.product_card_add_cart_behavior || DEFAULT_SETTINGS.product_card_add_cart_behavior,
+    product_card_show_order_now: settings.product_card_show_order_now ?? DEFAULT_SETTINGS.product_card_show_order_now,
+    product_card_order_now_mode: settings.product_card_order_now_mode || DEFAULT_SETTINGS.product_card_order_now_mode,
+    product_card_show_details: settings.product_card_show_details ?? DEFAULT_SETTINGS.product_card_show_details,
+    product_card_details_text: settings.product_card_details_text || DEFAULT_SETTINGS.product_card_details_text,
+    product_card_details_bg_color: settings.product_card_details_bg_color || DEFAULT_SETTINGS.product_card_details_bg_color,
+    product_card_details_text_color: settings.product_card_details_text_color || DEFAULT_SETTINGS.product_card_details_text_color,
   };
 }
 
@@ -600,17 +622,78 @@ export default function ProductCta({
                     </div>
                     <div>
                       <h3 className="font-bold text-gray-900 text-sm">Product Card Customization (Homepage &amp; Shop)</h3>
-                      <p className="text-xs text-gray-400">Card background, text color &amp; unified order button design</p>
+                      <p className="text-xs text-gray-400">Configure Add to Cart, Order Now (quick COD or checkout), Details link &amp; card colors</p>
                     </div>
                   </div>
 
+                  {/* 1. Add to Cart Button */}
+                  <div className="p-4 bg-gray-50/70 rounded-xl border border-gray-100 space-y-3">
+                    <Toggle
+                      enabled={data.product_card_show_add_to_cart}
+                      disabled={!canEdit}
+                      onChange={v => setData('product_card_show_add_to_cart', v)}
+                      label="Show Add to Cart Button"
+                      description="Opens quick Size/Color picker when product has variants, or adds directly to cart"
+                    />
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label htmlFor="cta-card-add-cart-text" className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">Add to Cart Text</label>
+                        <input
+                          id="cta-card-add-cart-text"
+                          type="text"
+                          value={data.product_card_add_cart_text}
+                          disabled={!canEdit}
+                          onChange={e => setData('product_card_add_cart_text', e.target.value)}
+                          placeholder="Add to Cart"
+                          className={inputClass}
+                        />
+                        {errors.product_card_add_cart_text && <p className="text-xs text-red-600 mt-1">{errors.product_card_add_cart_text}</p>}
+                      </div>
+                      <ColorField
+                        id="cta-card-add-cart-bg"
+                        label="Add Cart BG"
+                        value={data.product_card_add_cart_bg_color}
+                        disabled={!canEdit}
+                        error={errors.product_card_add_cart_bg_color}
+                        onChange={v => setData('product_card_add_cart_bg_color', v)}
+                      />
+                      <ColorField
+                        id="cta-card-add-cart-fg"
+                        label="Add Cart Text"
+                        value={data.product_card_add_cart_text_color}
+                        disabled={!canEdit}
+                        error={errors.product_card_add_cart_text_color}
+                        onChange={v => setData('product_card_add_cart_text_color', v)}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="cta-card-add-cart-behavior" className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">Add to Cart Feedback (No Reload)</label>
+                      <select
+                        id="cta-card-add-cart-behavior"
+                        value={data.product_card_add_cart_behavior}
+                        disabled={!canEdit}
+                        onChange={e => setData('product_card_add_cart_behavior', e.target.value)}
+                        className={inputClass}
+                      >
+                        <option value="toast_badge">Update Corner Cart + Floating Toast (Recommended)</option>
+                        <option value="open_drawer">Update Corner Cart + Slide Open Cart Drawer</option>
+                      </select>
+                      {errors.product_card_add_cart_behavior && <p className="text-xs text-red-600 mt-1">{errors.product_card_add_cart_behavior}</p>}
+                    </div>
+                  </div>
+
+                  {/* 2. Order Now Button */}
                   <div className="p-4 bg-gray-50/70 rounded-xl border border-gray-100 space-y-4">
-                    <h4 className="text-xs font-bold text-gray-700 uppercase tracking-wider flex items-center gap-1.5">
-                      Product Card Order Button
-                    </h4>
+                    <Toggle
+                      enabled={data.product_card_show_order_now}
+                      disabled={!canEdit}
+                      onChange={v => setData('product_card_show_order_now', v)}
+                      label="Show Order Now Button"
+                      description="Opens quick variant picker if needed, then express COD popup or checkout"
+                    />
 
                     <div>
-                      <label htmlFor="cta-card-buy-text" className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">Button Text (All Products)</label>
+                      <label htmlFor="cta-card-buy-text" className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">Order Now Text (All Products)</label>
                       <input
                         id="cta-card-buy-text"
                         type="text"
@@ -620,18 +703,17 @@ export default function ProductCta({
                           setData('product_card_buy_text', e.target.value);
                           setData('product_card_options_text', e.target.value);
                         }}
-                        placeholder="অর্ডার করুন / ORDER NOW / Buy Now"
+                        placeholder="অর্ডার করুন / ORDER NOW / Order Now"
                         className={inputClass}
                         required
                       />
                       {errors.product_card_buy_text && <p className="text-xs text-red-600 mt-1">{errors.product_card_buy_text}</p>}
-                      <p className="text-[11px] text-gray-400 mt-1">Applies equally to both simple and variable products for a consistent look.</p>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <ColorField
                         id="cta-card-btn-bg"
-                        label="Button Background Color"
+                        label="Order Now BG Color"
                         value={data.product_card_btn_bg_color}
                         disabled={!canEdit}
                         error={errors.product_card_btn_bg_color}
@@ -639,11 +721,68 @@ export default function ProductCta({
                       />
                       <ColorField
                         id="cta-card-btn-fg"
-                        label="Button Text Color"
+                        label="Order Now Text Color"
                         value={data.product_card_btn_text_color}
                         disabled={!canEdit}
                         error={errors.product_card_btn_text_color}
                         onChange={v => setData('product_card_btn_text_color', v)}
+                      />
+                    </div>
+
+                    <div>
+                      <label htmlFor="cta-card-order-now-mode" className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">Order Now Behavior</label>
+                      <select
+                        id="cta-card-order-now-mode"
+                        value={data.product_card_order_now_mode}
+                        disabled={!canEdit}
+                        onChange={e => setData('product_card_order_now_mode', e.target.value)}
+                        className={inputClass}
+                      >
+                        <option value="quick_cod">Express COD Popup (Stay on Page - Recommended)</option>
+                        <option value="checkout">Direct Checkout Page (/checkout)</option>
+                      </select>
+                      {errors.product_card_order_now_mode && <p className="text-xs text-red-600 mt-1">{errors.product_card_order_now_mode}</p>}
+                    </div>
+                  </div>
+
+                  {/* 3. Details Link Button */}
+                  <div className="p-4 bg-gray-50/70 rounded-xl border border-gray-100 space-y-3">
+                    <Toggle
+                      enabled={data.product_card_show_details}
+                      disabled={!canEdit}
+                      onChange={v => setData('product_card_show_details', v)}
+                      label="Show Details Button"
+                      description="Direct link to product page (remains active even when Out of Stock)"
+                    />
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label htmlFor="cta-card-details-text" className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">Details Text</label>
+                        <input
+                          id="cta-card-details-text"
+                          type="text"
+                          value={data.product_card_details_text}
+                          disabled={!canEdit}
+                          onChange={e => setData('product_card_details_text', e.target.value)}
+                          placeholder="Details"
+                          className={inputClass}
+                        />
+                        {errors.product_card_details_text && <p className="text-xs text-red-600 mt-1">{errors.product_card_details_text}</p>}
+                      </div>
+                      <ColorField
+                        id="cta-card-details-bg"
+                        label="Details BG"
+                        value={data.product_card_details_bg_color}
+                        disabled={!canEdit}
+                        error={errors.product_card_details_bg_color}
+                        onChange={v => setData('product_card_details_bg_color', v)}
+                      />
+                      <ColorField
+                        id="cta-card-details-fg"
+                        label="Details Text"
+                        value={data.product_card_details_text_color}
+                        disabled={!canEdit}
+                        error={errors.product_card_details_text_color}
+                        onChange={v => setData('product_card_details_text_color', v)}
                       />
                     </div>
                   </div>
@@ -668,7 +807,7 @@ export default function ProductCta({
                   </div>
 
                   <div className="pt-1">
-                    <label htmlFor="cta-action-select" className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">Direct Button Click Behavior (Simple Products)</label>
+                    <label htmlFor="cta-action-select" className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">Default Quick Action Mode (Fallback)</label>
                     <select
                       id="cta-action-select"
                       value={data.product_cta_action}
@@ -770,9 +909,14 @@ export default function ProductCta({
 
                 {/* Product Card Preview */}
                 <div className="space-y-3 pt-2">
-                  <p className="text-xs font-bold text-gray-400 uppercase tracking-wider">Product Card Preview</p>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-bold text-gray-400 uppercase tracking-wider">Product Card Preview</p>
+                    <span className="text-[10px] font-semibold text-gray-500 bg-gray-100 px-2 py-0.5 rounded-full">
+                      {data.product_card_order_now_mode === 'quick_cod' ? 'COD Popup' : 'Direct Checkout'}
+                    </span>
+                  </div>
 
-                  <div className="max-w-[240px] mx-auto">
+                  <div className="max-w-[260px] mx-auto">
                     <div
                       style={{
                         backgroundColor: data.product_card_bg_color || '#FFFFFF',
@@ -780,23 +924,58 @@ export default function ProductCta({
                       }}
                       className="rounded-2xl border border-gray-100 shadow-md overflow-hidden p-3 space-y-2.5 transition-colors"
                     >
-                      <div className="h-32 bg-gray-100 rounded-xl flex items-center justify-center text-gray-400 text-xs font-medium">
-                        Product Image
+                      <div className="h-32 bg-gray-100 rounded-xl flex items-center justify-center text-gray-400 text-xs font-medium relative">
+                        <span>Product Image</span>
+                        <span className="absolute bottom-2 left-2 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-semibold text-gray-700 shadow-xs">
+                          Color / Size
+                        </span>
                       </div>
                       <div>
-                        <p className="font-bold text-xs truncate">Sample Product</p>
+                        <p className="font-bold text-xs truncate">Sample Variable Product</p>
                         <p className="font-extrabold text-sm text-orange-600 mt-0.5">৳1,450</p>
                       </div>
-                      <button
-                        type="button"
-                        style={{
-                          backgroundColor: data.product_card_btn_bg_color || '#f15a24',
-                          color: data.product_card_btn_text_color || '#ffffff',
-                        }}
-                        className="w-full py-2.5 px-3 rounded-xl text-xs font-bold shadow-sm transition-all hover:brightness-95 flex items-center justify-center gap-1.5"
-                      >
-                        <span>{data.product_card_buy_text || 'Order Now'}</span>
-                      </button>
+                      <div className="space-y-1.5">
+                        {(data.product_card_show_add_to_cart || data.product_card_show_order_now) && (
+                          <div className={`grid gap-1.5 ${data.product_card_show_add_to_cart && data.product_card_show_order_now ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                            {data.product_card_show_add_to_cart && (
+                              <button
+                                type="button"
+                                style={{
+                                  backgroundColor: data.product_card_add_cart_bg_color || '#0b1c21',
+                                  color: data.product_card_add_cart_text_color || '#ffffff',
+                                }}
+                                className="w-full min-h-[36px] py-2 px-2 rounded-xl text-[11px] font-bold shadow-sm transition-all hover:brightness-95 flex items-center justify-center gap-1 truncate"
+                              >
+                                <span className="truncate">{data.product_card_add_cart_text || 'Add to Cart'}</span>
+                              </button>
+                            )}
+                            {data.product_card_show_order_now && (
+                              <button
+                                type="button"
+                                style={{
+                                  backgroundColor: data.product_card_btn_bg_color || '#f15a24',
+                                  color: data.product_card_btn_text_color || '#ffffff',
+                                }}
+                                className="w-full min-h-[36px] py-2 px-2 rounded-xl text-[11px] font-bold shadow-sm transition-all hover:brightness-95 flex items-center justify-center gap-1 truncate"
+                              >
+                                <span className="truncate">{data.product_card_buy_text || 'Order Now'}</span>
+                              </button>
+                            )}
+                          </div>
+                        )}
+                        {data.product_card_show_details && (
+                          <button
+                            type="button"
+                            style={{
+                              backgroundColor: data.product_card_details_bg_color || '#f8fafc',
+                              color: data.product_card_details_text_color || '#334155',
+                            }}
+                            className="w-full min-h-[34px] py-1.5 px-3 rounded-xl text-[11px] font-semibold border border-gray-200 transition-all hover:brightness-95 flex items-center justify-center gap-1.5"
+                          >
+                            <span>{data.product_card_details_text || 'Details'}</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>

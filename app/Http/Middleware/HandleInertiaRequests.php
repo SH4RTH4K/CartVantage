@@ -203,6 +203,17 @@ class HandleInertiaRequests extends Middleware
                     'product_card_buy_text'        => $productCardBuyText,
                     'product_card_options_text'    => $productCardOptionsText,
                     'product_cta_action'           => setting('product_cta_action', 'checkout'),
+                    'product_card_show_add_to_cart'    => setting('product_card_show_add_to_cart', '1') !== '0',
+                    'product_card_add_cart_text'       => setting('product_card_add_cart_text', 'Add to Cart'),
+                    'product_card_add_cart_bg_color'   => setting('product_card_add_cart_bg_color', '#0b1c21'),
+                    'product_card_add_cart_text_color' => setting('product_card_add_cart_text_color', '#ffffff'),
+                    'product_card_add_cart_behavior'   => setting('product_card_add_cart_behavior', 'toast_badge') === 'open_drawer' ? 'open_drawer' : 'toast_badge',
+                    'product_card_show_order_now'      => setting('product_card_show_order_now', '1') !== '0',
+                    'product_card_order_now_mode'      => setting('product_card_order_now_mode', 'quick_cod') === 'checkout' ? 'checkout' : 'quick_cod',
+                    'product_card_show_details'        => setting('product_card_show_details', '1') !== '0',
+                    'product_card_details_text'        => setting('product_card_details_text', 'Details'),
+                    'product_card_details_bg_color'    => setting('product_card_details_bg_color', '#f8fafc'),
+                    'product_card_details_text_color'  => setting('product_card_details_text_color', '#334155'),
                     'meta_pixel_consent_active'    => ! $isAdmin && (bool) tracking_meta_pixel_id() && tracking_meta_pixel_consent_required(),
                     
                     // Product Page Action Buttons

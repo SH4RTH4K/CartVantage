@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Setting;
+use App\Services\StorefrontPageCache;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
@@ -55,6 +56,17 @@ class ProductCtaController extends Controller
                 'product_card_buy_text'            => (string) setting('product_card_buy_text', 'Order Now'),
                 'product_card_options_text'        => (string) setting('product_card_options_text', setting('product_card_buy_text', 'Order Now')),
                 'product_cta_action'               => setting('product_cta_action', 'checkout') === 'cart' ? 'cart' : 'checkout',
+                'product_card_show_add_to_cart'    => setting('product_card_show_add_to_cart', '1') !== '0',
+                'product_card_add_cart_text'       => (string) setting('product_card_add_cart_text', 'Add to Cart'),
+                'product_card_add_cart_bg_color'   => (string) setting('product_card_add_cart_bg_color', '#0b1c21'),
+                'product_card_add_cart_text_color' => (string) setting('product_card_add_cart_text_color', '#ffffff'),
+                'product_card_add_cart_behavior'   => setting('product_card_add_cart_behavior', 'toast_badge') === 'open_drawer' ? 'open_drawer' : 'toast_badge',
+                'product_card_show_order_now'      => setting('product_card_show_order_now', '1') !== '0',
+                'product_card_order_now_mode'      => setting('product_card_order_now_mode', 'quick_cod') === 'checkout' ? 'checkout' : 'quick_cod',
+                'product_card_show_details'        => setting('product_card_show_details', '1') !== '0',
+                'product_card_details_text'        => (string) setting('product_card_details_text', 'Details'),
+                'product_card_details_bg_color'    => (string) setting('product_card_details_bg_color', '#f8fafc'),
+                'product_card_details_text_color'  => (string) setting('product_card_details_text_color', '#334155'),
             ],
             'codPaymentEnabled' => setting('pay_cod_enabled', '1') === '1',
             'canEdit'           => $user->hasPermission('product_cta.edit'),
@@ -65,6 +77,7 @@ class ProductCtaController extends Controller
     public function update(Request $request)
     {
         $hexRule = ['required', 'string', 'max:20', 'regex:' . self::HEX_REGEX];
+        $nullableHexRule = ['nullable', 'string', 'max:20', 'regex:' . self::HEX_REGEX];
         $phoneRule = ['nullable', 'string', 'max:30', 'regex:' . self::PHONE_REGEX];
 
         $data = $request->validate([
@@ -104,6 +117,17 @@ class ProductCtaController extends Controller
             'product_card_buy_text'            => ['required', 'string', 'max:60'],
             'product_card_options_text'        => ['nullable', 'string', 'max:60'],
             'product_cta_action'               => ['required', 'in:checkout,cart'],
+            'product_card_show_add_to_cart'    => ['nullable', 'boolean'],
+            'product_card_add_cart_text'       => ['nullable', 'string', 'max:60'],
+            'product_card_add_cart_bg_color'   => $nullableHexRule,
+            'product_card_add_cart_text_color' => $nullableHexRule,
+            'product_card_add_cart_behavior'   => ['nullable', 'in:toast_badge,open_drawer'],
+            'product_card_show_order_now'      => ['nullable', 'boolean'],
+            'product_card_order_now_mode'      => ['nullable', 'in:quick_cod,checkout'],
+            'product_card_show_details'        => ['nullable', 'boolean'],
+            'product_card_details_text'        => ['nullable', 'string', 'max:60'],
+            'product_card_details_bg_color'    => $nullableHexRule,
+            'product_card_details_text_color'  => $nullableHexRule,
         ], [
             '*.regex' => 'Enter a valid #RRGGBB hex color or valid phone digits.',
         ]);
@@ -113,14 +137,38 @@ class ProductCtaController extends Controller
             'product_page_whatsapp_enabled',
             'product_page_call_enabled',
         ];
+        $optionalBooleanKeys = [
+            'product_card_show_add_to_cart',
+            'product_card_show_order_now',
+            'product_card_show_details',
+        ];
+        $nullableKeys = [
+            'product_card_add_cart_text',
+            'product_card_add_cart_bg_color',
+            'product_card_add_cart_text_color',
+            'product_card_add_cart_behavior',
+            'product_card_order_now_mode',
+            'product_card_details_text',
+            'product_card_details_bg_color',
+            'product_card_details_text_color',
+        ];
 
-        DB::transaction(function () use ($data, $booleanKeys, $request) {
+        DB::transaction(function () use ($data, $booleanKeys, $optionalBooleanKeys, $nullableKeys, $request) {
             foreach ($booleanKeys as $boolKey) {
                 Setting::put($boolKey, $request->boolean($boolKey) ? '1' : '0');
             }
 
+            foreach ($optionalBooleanKeys as $optBoolKey) {
+                if ($request->exists($optBoolKey)) {
+                    Setting::put($optBoolKey, $request->boolean($optBoolKey) ? '1' : '0');
+                }
+            }
+
             foreach ($data as $key => $value) {
-                if (in_array($key, $booleanKeys, true)) {
+                if (in_array($key, $booleanKeys, true) || in_array($key, $optionalBooleanKeys, true)) {
+                    continue;
+                }
+                if (in_array($key, $nullableKeys, true) && ($value === null || trim((string) $value) === '')) {
                     continue;
                 }
                 Setting::put($key, trim((string) $value));
@@ -129,6 +177,8 @@ class ProductCtaController extends Controller
             // Simple and variable product-card buttons share one consistent label.
             Setting::put('product_card_options_text', trim($data['product_card_buy_text']));
         });
+
+        app(StorefrontPageCache::class)->invalidate();
 
         return back()->with('status', 'Storefront buttons & CTA settings saved successfully.');
     }
